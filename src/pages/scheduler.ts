@@ -1,0 +1,146 @@
+import { publishMessage } from '../shared/commitMessage.js'
+import { serializeContent } from '../shared/content.js'
+import { type DraftFile, serializeDraft } from '../shared/draftFile.js'
+import { slugOfFile } from '../shared/layout.js'
+import type { FileChange } from '../storage/port.js'
+import type { PageDefinition } from '../types.js'
+import type { PageDeps } from './deps.js'
+import { encodeText, type LiveFile, readDraft, readLive } from './files.js'
+import { mapLimit, READ_PARALLELISM } from './mapLimit.js'
+
+export type PublishDueResult = {
+  /** Due, but the live page changed after the change was scheduled: left as Needs review. */
+  blocked: string[]
+  /** Due, but no longer valid against the current config: now Needs review. */
+  invalid: string[]
+  published: string[]
+  /** No such page any more, or an unreadable draft file: left in place. */
+  skipped: string[]
+}
+
+/**
+ * A draft's `base` once it needs review. It is no live file's sha, so the draft counts as
+ * changed since it was made (status Needs review) until an editor publishes or schedules it.
+ */
+export const NEEDS_REVIEW_BASE = ''
+
+type Candidate = {
+  file: DraftFile
+  live: LiveFile
+  page: PageDefinition
+  /** The draft file's blob sha. */
+  sha: string
+  slug: string
+}
+
+type Loaded =
+  | { candidate: Candidate; slug: string; state: 'due' }
+  | { slug: string; state: 'not-due' | 'skipped' }
+
+const isDue = (file: DraftFile, now: Date): boolean =>
+  file.publishAt !== null && Date.parse(file.publishAt) <= now.getTime()
+
+/**
+ * Moves every scheduled draft due at `now` onto its page in one commit (one rebuild). Each is
+ * checked against the current config first; one that is invalid, or whose live page changed
+ * since it was scheduled, stays a draft and becomes Needs review. Plain drafts are left alone.
+ * A save between the reads and the commit makes the commit fail with `stale` and writes nothing;
+ * the next run tries again.
+ */
+export const publishDue = async (deps: PageDeps, now: Date): Promise<PublishDueResult> => {
+  const { layout, options, storage } = deps
+  const result: PublishDueResult = { blocked: [], invalid: [], published: [], skipped: [] }
+  const slugs = (await storage.list(layout.draftsDir))
+    .map(slugOfFile)
+    .filter((slug) => slug !== null)
+    // A copy made by `map`, so sorting changes nothing shared; `toSorted` needs a newer lib than ES2022.
+    // oxlint-disable-next-line unicorn/no-array-sort
+    .sort()
+
+  const loaded = await mapLimit(slugs, READ_PARALLELISM, async (slug): Promise<Loaded> => {
+    const page = options.pages.find((candidate) => candidate.slug === slug)
+    const stored = await readDraft(deps, slug)
+    if (!page || !stored.file || !stored.sha) {
+      return { slug, state: 'skipped' }
+    }
+    if (!isDue(stored.file, now)) {
+      return { slug, state: 'not-due' }
+    }
+    const live = await readLive(deps, slug)
+    return { slug, state: 'due', candidate: { file: stored.file, live, page, slug, sha: stored.sha } }
+  })
+
+  const toPublish: Candidate[] = []
+  const toMark: Candidate[] = []
+  for (const entry of loaded) {
+    if (entry.state === 'skipped') {
+      result.skipped.push(entry.slug)
+    } else if (entry.state === 'due') {
+      const { candidate } = entry
+      if (candidate.file.base !== candidate.live.sha) {
+        result.blocked.push(entry.slug)
+      } else if (
+        await deps.engine.validate({
+          content: candidate.file.content,
+          locale: null,
+          page: candidate.page,
+        })
+      ) {
+        toMark.push(candidate)
+      } else {
+        toPublish.push(candidate)
+      }
+    }
+  }
+  if (toPublish.length === 0 && toMark.length === 0) {
+    return result
+  }
+
+  const files: FileChange[] = []
+  const expect: Record<string, null | string> = {}
+  for (const { live, sha, slug } of [...toPublish, ...toMark]) {
+    expect[layout.pageFile(slug)] = live.sha
+    expect[layout.draftFile(slug)] = sha
+  }
+  // Every page before any draft is removed, so a failure in between never loses a draft's content.
+  for (const { file, slug } of toPublish) {
+    files.push({ bytes: encodeText(serializeContent(file.content)), path: layout.pageFile(slug) })
+  }
+  for (const { slug } of toPublish) {
+    files.push({ bytes: null, path: layout.draftFile(slug) })
+  }
+  for (const { file, slug } of toMark) {
+    const marked: DraftFile = { ...file, base: NEEDS_REVIEW_BASE }
+    files.push({ bytes: encodeText(serializeDraft(marked)), path: layout.draftFile(slug) })
+  }
+
+  await storage.commit({
+    author: toPublish.length === 1 ? toPublish[0]?.file.author ?? undefined : undefined,
+    expect,
+    files,
+    message: commitMessage(toPublish, toMark),
+    quiet: toPublish.length === 0,
+  })
+  result.published.push(...toPublish.map(({ slug }) => slug))
+  result.invalid.push(...toMark.map(({ slug }) => slug))
+  return result
+}
+
+const commitMessage = (published: Candidate[], marked: Candidate[]): string => {
+  const [only] = published
+  if (only && published.length === 1 && marked.length === 0) {
+    return publishMessage(only.file.note, only.page.label)
+  }
+  const lines = [
+    ...published.map(({ file, page }) =>
+      file.note ? `${page.label}: ${file.note}` : page.label,
+    ),
+    ...marked.map(({ page }) => `${page.label}: needs review`),
+  ]
+  const title =
+    published.length === 0
+      ? `Mark ${marked.length} scheduled ${marked.length === 1 ? 'page' : 'pages'} as needing review`
+      : `Publish ${published.length} scheduled ${published.length === 1 ? 'page' : 'pages'}`
+  return `${title}\n\n${lines.join('\n')}`
+}
+

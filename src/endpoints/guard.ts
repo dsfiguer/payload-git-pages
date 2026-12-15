@@ -1,0 +1,94 @@
+import type { PayloadHandler, PayloadRequest } from 'payload'
+
+import { requireAccess, requireAdminUser } from '../access.js'
+import { errorResponse, GitPagesError, isGitPagesError } from '../errors.js'
+import type { AccessAction } from '../options.js'
+import { type Actor, actorOf, createPageDeps, type PageDeps } from '../pages/deps.js'
+import { getRuntime, type Runtime } from '../runtime.js'
+import { type GitPagesT, gitPagesT } from '../translations.js'
+import type { PageDefinition } from '../types.js'
+
+export type RouteContext<Page extends PageDefinition | null> = {
+  actor: Actor
+  deps: PageDeps
+  page: Page
+  req: PayloadRequest
+  runtime: Runtime
+  t: GitPagesT
+}
+
+/** The response of a GitPagesError in the request's language. */
+export const failure = (req: PayloadRequest, error: GitPagesError): Response =>
+  errorResponse(error, gitPagesT(req.t))
+
+/**
+ * Turns the errors a handler throws into responses; others are left to Payload. Disabled
+ * plugin: 404 before anything else.
+ */
+export const respond = async (
+  req: PayloadRequest,
+  run: (runtime: Runtime) => Promise<Response>,
+): Promise<Response> => {
+  try {
+    const runtime = getRuntime(req.payload.config)
+    if (runtime.options.disabled) {
+      throw new GitPagesError('disabled')
+    }
+    return await run(runtime)
+  } catch (error) {
+    if (isGitPagesError(error)) {
+      return failure(req, error)
+    }
+    throw error
+  }
+}
+
+const guarded =
+  <Page extends PageDefinition | null>(
+    action: AccessAction,
+    resolvePage: (runtime: Runtime, req: PayloadRequest) => Page,
+    handle: (context: RouteContext<Page>) => Promise<Response>,
+  ): PayloadHandler =>
+  (req) =>
+    respond(req, async (runtime) => {
+      await requireAdminUser(req)
+      const page = resolvePage(runtime, req)
+      await requireAccess(runtime.options, { action, page, req })
+      return handle({
+        actor: actorOf(req.user),
+        deps: createPageDeps(runtime, req.payload),
+        page,
+        req,
+        runtime,
+        t: gitPagesT(req.t),
+      })
+    })
+
+/** A route under `:slug`: 401 without an admin user, 404 for an unknown page, 403 when refused. */
+export const pageRoute = (
+  action: AccessAction,
+  handle: (context: RouteContext<PageDefinition>) => Promise<Response>,
+): PayloadHandler =>
+  guarded(
+    action,
+    ({ options }, req) => {
+      const slug = req.routeParams?.slug
+      const page = options.pages.find((candidate) => candidate.slug === slug)
+      if (!page) {
+        throw new GitPagesError('not-found', { slug: typeof slug === 'string' ? slug : '' })
+      }
+      return page
+    },
+    handle,
+  )
+
+/** A route not tied to a page (the page list, images). */
+export const siteRoute = (
+  action: AccessAction,
+  handle: (context: RouteContext<null>) => Promise<Response>,
+): PayloadHandler =>
+  guarded(
+    action,
+    () => null,
+    handle,
+  )

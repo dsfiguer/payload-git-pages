@@ -1,6 +1,7 @@
 import type { Config } from 'payload'
 import { deepMergeSimple } from 'payload/shared'
 
+import { createEndpoints } from './endpoints/index.js'
 import { type GitPagesOptions, resolveOptions } from './options.js'
 import { createSchemaCollection } from './payload/schemaCollection.js'
 import { createRuntime } from './runtime.js'
@@ -43,6 +44,7 @@ export const gitPages =
       ...config,
       collections: [...(config.collections ?? []), createSchemaCollection(options, config)],
       custom: { ...config.custom, gitPages: runtime },
+      endpoints: [...(config.endpoints ?? []), ...createEndpoints()],
       i18n: {
         ...config.i18n,
         translations: deepMergeSimple(defaults, config.i18n?.translations ?? {}),

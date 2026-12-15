@@ -1,0 +1,122 @@
+import type { PayloadRequest } from 'payload'
+
+import { GitPagesError } from '../errors.js'
+import type { SaveInput } from '../pages/commands.js'
+import { localeCodes } from '../shared/locales.js'
+import { asObject, isObject, type JsonObject } from '../shared/objects.js'
+
+/** The largest JSON body accepted; page content is far smaller. */
+export const JSON_BODY_LIMIT: number = 5 * 1024 * 1024
+
+const COMMIT_SHA: RegExp = /^[0-9a-f]{40}$/
+
+/** Whether `value` is a full commit sha, as `GET .../versions` returns them. */
+export const isCommitSha = (value: unknown): value is string =>
+  typeof value === 'string' && COMMIT_SHA.test(value)
+
+const badRequest = (): GitPagesError => new GitPagesError('bad-request')
+
+/** The request body, or null once it is longer than `maxBytes` (the rest is not read). */
+export const readBody = async (
+  req: PayloadRequest,
+  maxBytes: number,
+): Promise<null | Uint8Array> => {
+  if (Number(req.headers.get('content-length')) > maxBytes) {
+    return null
+  }
+  const reader = req.body?.getReader()
+  if (!reader) {
+    return new Uint8Array()
+  }
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const next = await reader.read()
+    if (next.done) {
+      break
+    }
+    size += next.value.length
+    if (size > maxBytes) {
+      await reader.cancel()
+      return null
+    }
+    chunks.push(next.value)
+  }
+  const body = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    body.set(chunk, offset)
+    offset += chunk.length
+  }
+  return body
+}
+
+/** The JSON object in the request body; `bad-request` for anything else or a body over the cap. */
+export const readJsonBody = async (req: PayloadRequest): Promise<JsonObject> => {
+  const bytes = await readBody(req, JSON_BODY_LIMIT)
+  if (!bytes) {
+    throw badRequest()
+  }
+  let body: unknown
+  try {
+    body = JSON.parse(new TextDecoder().decode(bytes))
+  } catch {
+    throw badRequest()
+  }
+  if (!isObject(body)) {
+    throw badRequest()
+  }
+  return body
+}
+
+const isShaOrNull = (value: unknown): value is null | string =>
+  value === null || typeof value === 'string'
+
+/** `expectedDraftSha`: a sha, or null for "no draft when I loaded"; a missing key counts as null. */
+export const parseExpectedDraftSha = (body: JsonObject): null | string => {
+  const sha = body.expectedDraftSha ?? null
+  if (!isShaOrNull(sha)) {
+    throw badRequest()
+  }
+  return sha
+}
+
+export const parseNote = (body: JsonObject): string => {
+  if (body.note !== undefined && typeof body.note !== 'string') {
+    throw badRequest()
+  }
+  return body.note ?? ''
+}
+
+export const parsePublishAt = (body: JsonObject): string => {
+  if (typeof body.publishAt !== 'string') {
+    throw badRequest()
+  }
+  return body.publishAt
+}
+
+/** The page data, shas and locale of a draft, publish or schedule body. */
+export const parseSaveInput = (req: PayloadRequest, body: JsonObject): SaveInput => {
+  const codes = localeCodes(req.payload.config.localization)
+  const { data, expectedSha, from, locale = null } = body
+  const localeValid =
+    codes.length > 0 ? typeof locale === 'string' && codes.includes(locale) : locale === null
+  if (
+    !isObject(data) ||
+    !isObject(data.sections) ||
+    !isObject(data.seo) ||
+    !isShaOrNull(expectedSha) ||
+    !localeValid ||
+    (from !== undefined && !isCommitSha(from))
+  ) {
+    throw badRequest()
+  }
+  return {
+    data: { sections: asObject(data.sections), seo: asObject(data.seo) },
+    expectedDraftSha: parseExpectedDraftSha(body),
+    expectedSha,
+    ...(from === undefined ? {} : { from }),
+    locale: typeof locale === 'string' ? locale : null,
+  }
+}
+
