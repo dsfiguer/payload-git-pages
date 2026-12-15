@@ -1,11 +1,16 @@
 {
   "name": "@dsfiguer/payload-git-pages",
   "version": "0.0.0",
-  "description": "A Payload CMS plugin.",
+  "description": "Payload CMS plugin: define page sections in code, let editors fill them in the admin with live preview, and publish the content to git as JSON files.",
   "keywords": [
     "payload",
     "payload-plugin",
-    "payloadcms"
+    "payloadcms",
+    "git",
+    "github",
+    "json",
+    "nextjs",
+    "live-preview"
   ],
   "license": "MIT",
   "repository": {
@@ -30,6 +35,14 @@
     "./rsc": {
       "types": "./src/exports/rsc.ts",
       "default": "./src/exports/rsc.ts"
+    },
+    "./site": {
+      "types": "./src/exports/site.ts",
+      "default": "./src/exports/site.ts"
+    },
+    "./site-client": {
+      "types": "./src/exports/site-client.ts",
+      "default": "./src/exports/site-client.ts"
     }
   },
   "publishConfig": {
@@ -47,6 +60,14 @@
       "./rsc": {
         "types": "./dist/exports/rsc.d.ts",
         "default": "./dist/exports/rsc.js"
+      },
+      "./site": {
+        "types": "./dist/exports/site.d.ts",
+        "default": "./dist/exports/site.js"
+      },
+      "./site-client": {
+        "types": "./dist/exports/site-client.d.ts",
+        "default": "./dist/exports/site-client.js"
       }
     }
   },
@@ -101,6 +122,10 @@
     "vitest": "4.0.18"
   },
   "peerDependencies": {
+    "@payloadcms/next": ">=3.49.0 <4",
+    "@payloadcms/richtext-lexical": ">=3.49.0 <4",
+    "@payloadcms/ui": ">=3.49.0 <4",
+    "next": ">=15.3.2 <17",
     "payload": ">=3.49.0 <4",
     "react": "^19.0.0"
   }
