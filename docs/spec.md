@@ -1,0 +1,126 @@
+# Spec: @dsfiguer/payload-git-pages
+
+Reference implementation: /home/zim/Projects/payload-git-pages (0.5.0, never published). Same behaviour and admin look; new structure. Audit: /run/user/1000/ppw/payload-git-pages/audit.md.
+
+## 1. Name and purpose
+- Package `@dsfiguer/payload-git-pages`, repo `dsfiguer/payload-git-pages`, public.
+- Developers define page sections in code; editors fill them in a Payload admin editor with live preview; publishing writes `content/pages/<slug>.json`, committed to GitHub on a deployed site or written to disk locally. The site renders from those files, never from the database.
+
+## 2. Config options
+Plugin function `gitPages(options)`. Unknown keys are rejected with a "Did you mean" hint, at every level.
+
+| Option | Type | Default | What it does | Validation |
+|---|---|---|---|---|
+| `sections` | `SectionDefinition[]` | required | Section types. | Non-empty array; slugs unique, `^[a-z0-9-]+$`; `fields` checked as in "Field rules". |
+| `pages` | `PageDefinition[]` | required | Editable pages and their sections. | Non-empty array; slugs unique, `^[a-z0-9-]+$`; section ids unique per page, `^[a-z0-9-]+$`; each `type` is a section slug; `label` non-empty string. |
+| `preview.url` | `({ slug, locale }) => string` | no preview | Live preview URL; may be relative. `locale` is `null` without localization. | Function. |
+| `preview.breakpoints` | `{ label, width, height }[]` | Desktop 1440×900, Tablet 768×1024, Mobile 375×667 | Sizes offered above the preview besides Fit; `[]` for Fit only. | Labels non-empty and unique; width and height positive integers. |
+| `github` | `{ repo, token, branch?, dir?, skipCi? }` | local files | Save as commits to GitHub instead of local files. | `repo` is `owner/name`; `token` non-empty string. |
+| `github.branch` | `string` | `main` | Live branch; commits go here. | Non-empty, valid git ref name, no leading `refs/`. |
+| `github.dir` | `string` | `''` | Site folder inside the repo (monorepos). | Relative, no `..`, no leading `/`; trailing `/` trimmed. |
+| `github.skipCi` | `boolean` | `true` | Prefix `[skip ci]` on commits that don't change the site. | Boolean. |
+| `rootDir` | `string` | `process.cwd()` at request time | Base for `contentDir` and `media.dir` on local storage. | Absolute path. |
+| `contentDir` | `string` | `content/pages` | Page files, relative to the root. | Relative, no `..`, not empty. |
+| `media.dir` | `string` | `public/content-media` | Uploaded images, relative to the root. | Relative, no `..`, not empty. |
+| `media.publicPath` | `string` | `/content-media` | URL prefix the site serves images from. | Starts with `/`, no trailing `/`. |
+| `media.maxBytes` | `number` | `10485760` | Largest accepted upload. | Positive integer. |
+| `media.maxWidth` | `number` | `2400` | Wider uploads are scaled down. | Positive integer. |
+| `schedule.secret` | `string` | scheduling off | Enables scheduling; bearer token for the publish-due endpoint. | String, at least 16 characters. |
+| `access` | `({ action, page, req }) => boolean \| Promise<boolean>` | admin users | Narrows who may `read`, `edit` or `publish` each page. | Function. |
+| `admin.groupLabel` | `string \| Record<string, string>` | `Site pages` | Sidebar group label (per-language object allowed). | Non-empty. |
+| `disabled` | `boolean` | `false` | Turn behaviour off. | Boolean. |
+
+Changes from the old API: `git` → `github`; `livePreviewURL`/`previewBreakpoints` → `preview.url`/`preview.breakpoints`; `mediaDir`/`mediaPublicPath`/`maxImageSize`/`maxImageWidth` → `media.*`; `adminGroupLabel` → `admin.groupLabel`.
+
+Field rules (checked at startup): `upload`, `relationship`, `join` and `blocks` with `blockReferences` throw. Allowed: text, textarea, email, number, code, json, date, point, checkbox, select, radio, richText, group, array, blocks (inline), row, collapsible, tabs, ui. Rich text without its own `editor` gets the config's editor minus id-storing features (upload, relationship, internal links).
+
+Field helpers: `imageField({ name, label?, required?, localized?, admin? })`, `linkField({ name, label?, required?, localized? })` (URL must start with `/`, `#`, `http://`, `https://`, `mailto:` or `tel:`).
+
+## 3. Behaviour
+Config changes:
+- One hidden collection `git-pages-fields`: schema carrier for form state, validation and type generation. Never written to. One group per page, one field per section; section interfaces named `interfaceName` or PascalCase slug + `Section`.
+- Admin views `/admin/site-pages` (list) and `/admin/site-pages/:slug` (editor), both `exact`.
+- `afterNavLinks`: a "Site pages" nav group linking each page.
+- Endpoints under `/api/git-pages`:
+  - `GET /pages` list with status; `GET /pages/:slug` load (page, draft, shas, unknown content, status, last change).
+  - `POST /pages/:slug/draft` save draft; `POST /pages/:slug/draft/discard`.
+  - `POST /pages/:slug/publish` (`note?`, `expectedSha`, `expectedDraftSha`).
+  - `POST /pages/:slug/schedule` (`publishAt`); `POST /pages/:slug/unschedule`.
+  - `GET /pages/:slug/versions`; `GET /pages/:slug/versions/:sha`.
+  - `GET /media` list; `POST /media` upload; `GET /media/:file` serve.
+  - `GET|POST /publish-due` (bearer secret).
+- i18n namespace `git-pages`, English shipped, host translations win.
+- `config.custom.gitPages` holds no secrets the client can see (server-only `custom`).
+- `disabled: true`: collection, views, nav component and import-map entries stay registered; endpoints answer 404 and the nav group is hidden; views show "Site pages are turned off".
+
+Runtime (same as old unless noted):
+- Storage port with two adapters: local (fs writes via temp+rename, git CLI for history and "Not committed", in-process write lock) and GitHub (Git Data API, ETag cache, conditional ref update, retry on non-fast-forward). Built once at init.
+- Files: `<contentDir>/<slug>.json` live page; `<contentDir>/_drafts/<slug>.json` draft (with optional `publishAt` and `baseSha`). JSON stable: sorted keys, two-space indent, trailing newline. Localized values stored `{ "<locale>": value }`; array/block rows keep `id`.
+- Concurrency: every write sends the blob shas it loaded; a mismatch answers 409 "This page was changed since you opened it."
+- Save draft: no required-field check unless scheduled. Publish: validate every locale with Payload's field engine and fallback rules; write page; remove draft; one commit whose message is the editor's note (max 200 chars, `[skip ci]`/`[ci skip]` stripped) or "Publish <label>". No-op publish writes nothing.
+- Value-shape check (new): array/blocks values must be arrays, number values not objects unless `hasMany`; enforced in the plugin so the floor is 3.49.
+- Scheduling: a scheduled draft is validated when scheduled and on each save. publish-due publishes every due draft in one commit, re-validating each against the current config (new); invalid or live-file-changed drafts become Needs review.
+- Statuses: Published, Draft, Scheduled, Needs review, Unreadable (invalid JSON opens empty with a warning), Not committed (local only).
+- Unknown sections and fields in the JSON are kept on save and listed in a notice.
+- Versions: newest 50 commits of the page file, field-by-field diff against the saved page or another version, preview, Restore into the editor without saving.
+- Images: JPEG, PNG, WebP, AVIF, GIF up to `media.maxBytes`; scaled to `media.maxWidth`, metadata stripped via the config's `sharp` (animated stored as uploaded); content-hash file name; served by the admin route with nosniff and private cache; never deleted automatically.
+- Access: user of `admin.user` that passes its `access.admin`, then `access`. 401 without such a user; 403 when refused. Unreadable pages left out of the list.
+- `[skip ci]` prefix on draft, schedule, unschedule, discard and image commits when `github.skipCi`.
+- Dropped: legacy `_scheduled/` migration.
+
+Site exports:
+- `@dsfiguer/payload-git-pages/site`: `getPage(page, sections, raw, { locale, localization }?)`, `seoMetadata(seo)`, `sectionAttrs(id)`.
+- `@dsfiguer/payload-git-pages/site-client`: `useLivePage(initial, { allowedOrigins }?)`.
+- Root: `gitPages`, `imageField`, `linkField`, types (`SectionDefinition`, `PageDefinition`, `PageContent`, `ImageValue`, `Seo`, `GitPagesOptions`, `GitPagesTranslations`, `AccessArgs`).
+
+## 4. Error messages
+Option errors, form `[@dsfiguer/payload-git-pages] <option>: <problem>. <fix>`:
+- `<key>: unknown option. Did you mean "<x>"? Valid options: …`
+- `sections: expected a non-empty array. Define at least one section type.`
+- `sections[<i>].slug: "<slug>" is used twice. Give each section type its own slug.`
+- `sections[<i>].slug: "<slug>" is invalid. Use lowercase letters, digits and -.`
+- `sections.<slug>.fields.<path>: <type> fields store database ids. Use imageField() for images, or a text field.`
+- `sections.<slug>.fields.<path>: blockReferences are not supported. Define the blocks inline.`
+- `pages: expected a non-empty array. Define at least one page.`
+- `pages[<i>].slug: "<slug>" is used twice. Give each page its own slug.`
+- `pages.<slug>.sections: section id "<id>" is used twice. Give each section on a page its own id.`
+- `pages.<slug>.sections.<id>.type: no section type "<type>". Use one of: <slugs>.`
+- `preview.url: expected a function, received <kind>. Pass ({ slug, locale }) => string.`
+- `preview.breakpoints[<i>]: width and height must be positive whole numbers. Example: { label: 'Tablet', width: 768, height: 1024 }.`
+- `github.repo: "<value>" is not owner/name. Example: 'acme/site'.`
+- `github.token: missing. Pass a token with Contents read and write on the repo.`
+- `github.dir|contentDir|media.dir: "<value>" must be a relative path inside the repo. Remove leading / and any "..".`
+- `media.publicPath: "<value>" must start with /. Example: '/content-media'.`
+- `media.maxBytes|media.maxWidth: expected a positive whole number, received <value>. …`
+- `rootDir: "<value>" is not absolute. Resolve it with path.resolve(…).`
+- `schedule.secret: must be at least 16 characters. Generate one with openssl rand -hex 32.`
+- `access: expected a function, received <kind>. Pass ({ action, page, req }) => boolean.`
+
+Runtime errors: one `errors.ts`, each with code, HTTP status and i18n key; English text:
+- `stale` 409 "This page was changed since you opened it. Reload to see the latest."
+- `invalid` 400 "The page has errors: <summary>." (per-field errors shown on fields)
+- `not-found` 404 "No page <slug>."
+- `forbidden` 403 / `unauthorized` 401.
+- `read-only` 503 "This server can't write files. Edit locally, or set the github option."
+- `github-auth` 502 "GitHub refused the token. Check that it can read and write <repo>."
+- `github-not-found` 502 "GitHub can't find <repo> or branch <branch>."
+- `rate-limited` 429 with Retry-After "GitHub's rate limit is reached. Try again after <time>."
+- `upstream` 502 "GitHub didn't answer. Try again."
+- `bad-image` 400 "Upload a JPEG, PNG, WebP, AVIF or GIF." / `too-large` 413 "Images can be at most <size>."
+- `past-time` 400 "Pick a time in the future."
+- `bad-secret` 401 on publish-due.
+
+## 5. Payload floor
+`>=3.49.0 <4`. Every API used exists at 3.49.0 (payload-researcher). The one 3.90 behaviour (value-shape rejection, beforeChange/promise.ts:175@v3.96.0) is reimplemented in the plugin. Payload internals (traverse functions, buildFormState, DocumentInfoProvider, RenderFields) live in one folder and run in the compat matrix. Peers: `payload`, `@payloadcms/ui`, `@payloadcms/next`, `@payloadcms/richtext-lexical` at the same range, `next` per matrix, `react ^19`.
+
+## 6. Schema
+Yes: one hidden collection, `git-pages-fields` (SQL table with id and timestamps; needs a migration). `HAS_DATABASE` on.
+
+## 7. Admin UI
+Yes: list view, editor view (form + live preview + breakpoints, Content/SEO tabs, Edit/Versions tabs), publish dialog (note, schedule time), draft banners, versions view with diff, image field, nav group. Look identical to the old plugin. `HAS_ADMIN_UI` on.
+
+## 8. Outside services
+GitHub REST API (`api.github.com`), only with the `github` option. No other calls.
+
+## 9. Out of scope
+Remotes other than GitHub; content in the database; `upload`/`relationship`/`join` fields; cross-process write locking; automatic image cleanup; the legacy `_scheduled/` folder; translations other than English.
