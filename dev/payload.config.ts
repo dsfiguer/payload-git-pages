@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { payloadGitPages } from '@dsfiguer/payload-git-pages'
+import { gitPages, imageField } from '@dsfiguer/payload-git-pages'
 import { nodemailerAdapter } from '@payloadcms/email-nodemailer'
 import { lexicalEditor } from '@payloadcms/richtext-lexical'
 import { buildConfig } from 'payload'
@@ -49,10 +49,20 @@ export default buildConfig({
     await seed(payload)
   },
   plugins: [
-    payloadGitPages({
-      collections: {
-        posts: true,
-      },
+    gitPages({
+      pages: [{ slug: 'home', label: 'Home', sections: [{ id: 'hero', type: 'hero' }] }],
+      rootDir: path.join(temporaryDirectory, 'site'),
+      sections: [
+        {
+          slug: 'hero',
+          fields: [
+            { name: 'heading', type: 'text', required: true },
+            { name: 'body', type: 'textarea' },
+            imageField({ name: 'image' }),
+          ],
+          label: 'Hero',
+        },
+      ],
     }),
   ],
   secret: process.env.PAYLOAD_SECRET || 'test-secret_key',

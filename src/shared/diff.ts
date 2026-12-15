@@ -1,0 +1,304 @@
+import type {
+  ImageValue,
+  Localization,
+  PageDefinition,
+  SectionDefinition,
+  StoredContent,
+} from '../types.js'
+import {
+  type DataField,
+  dataFields,
+  type FieldShape,
+  isImageField,
+  labelOf,
+  rowFields,
+} from './fields.js'
+import { toImageValue } from './images.js'
+import { flattenData, isLocaleObject, localeCodes } from './locales.js'
+import { asObject, type JsonObject } from './objects.js'
+import { richTextPlain } from './richText.js'
+import { seoFields } from './seo.js'
+
+export type FieldChange =
+  | {
+      after: ImageValue | null
+      before: ImageValue | null
+      kind: 'image'
+      label: string
+      path: string
+    }
+  | { after: string; before: string; kind: 'text'; label: string; path: string }
+  | { after: string; before: string; kind: 'value'; label: string; path: string }
+  | { items: ItemChange[]; kind: 'array'; label: string; path: string }
+
+export type ItemChange = {
+  changes: FieldChange[]
+  index: number
+  status: 'added' | 'changed' | 'removed'
+}
+
+export type SectionDiff = { changes: FieldChange[]; id: string; label: string }
+
+export type WordPart = { op: 'add' | 'del' | 'same'; text: string }
+
+const asString = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+// Sizes follow the file and older keys (mediaId) mean nothing, so neither counts as a change.
+const imageKey = (value: ImageValue | null): null | string =>
+  value && JSON.stringify([value.src, value.alt, value.focalX, value.focalY])
+
+const TEXT_TYPES = new Set(['code', 'email', 'text', 'textarea'])
+
+const optionLabel = (field: DataField, value: unknown): string | undefined => {
+  if (field.type !== 'select' && field.type !== 'radio') {
+    return undefined
+  }
+  const match = field.options?.find(
+    (option) => (typeof option === 'string' ? option : asObject(option).value) === value,
+  )
+  const label = asObject(match).label
+  return typeof label === 'string' ? label : undefined
+}
+
+const asDisplayValue = (field: DataField, value: unknown): string => {
+  if (field.type === 'checkbox') {
+    return value ? 'Yes' : 'No'
+  }
+  if (value === null || value === undefined) {
+    return ''
+  }
+  return optionLabel(field, value) ?? (typeof value === 'string' ? value : JSON.stringify(value))
+}
+
+type DiffContext = { codes: readonly string[] }
+
+const diffValue = (
+  field: DataField,
+  before: unknown,
+  after: unknown,
+  label: string,
+  path: string,
+  context: DiffContext,
+  insideLocalized: boolean,
+): FieldChange[] => {
+  if (field.type === 'group') {
+    return diffFields(
+      field.fields ?? [],
+      asObject(before),
+      asObject(after),
+      path,
+      `${label} › `,
+      context,
+      insideLocalized,
+    )
+  }
+  if (field.type === 'array' || field.type === 'blocks') {
+    const beforeRows: unknown[] = Array.isArray(before) ? before : []
+    const afterRows: unknown[] = Array.isArray(after) ? after : []
+    const items: ItemChange[] = []
+    for (let index = 0; index < Math.max(beforeRows.length, afterRows.length); index++) {
+      let status: ItemChange['status'] = 'changed'
+      if (index >= beforeRows.length) {
+        status = 'added'
+      } else if (index >= afterRows.length) {
+        status = 'removed'
+      }
+      const changes = diffFields(
+        rowFields(field, asObject(afterRows[index] ?? beforeRows[index])) ?? [],
+        asObject(beforeRows[index]),
+        asObject(afterRows[index]),
+        `${path}.${index}`,
+        '',
+        context,
+        insideLocalized,
+      )
+      if (status !== 'changed' || changes.length) {
+        items.push({ changes, index, status })
+      }
+    }
+    return items.length ? [{ items, kind: 'array', label, path }] : []
+  }
+  if (isImageField(field)) {
+    return imageKey(toImageValue(before)) === imageKey(toImageValue(after))
+      ? []
+      : [{ after: toImageValue(after), before: toImageValue(before), kind: 'image', label, path }]
+  }
+  if (field.type === 'richText' || TEXT_TYPES.has(field.type)) {
+    const [from, to] =
+      field.type === 'richText'
+        ? [richTextPlain(before), richTextPlain(after)]
+        : [asString(before), asString(after)]
+    return from === to ? [] : [{ after: to, before: from, kind: 'text', label, path }]
+  }
+  const [from, to] = [asDisplayValue(field, before), asDisplayValue(field, after)]
+  return from === to ? [] : [{ after: to, before: from, kind: 'value', label, path }]
+}
+
+/** Field-by-field changes; with locale codes in `context`, localized fields compare per locale. */
+const diffFields = (
+  fields: readonly FieldShape[],
+  before: JsonObject,
+  after: JsonObject,
+  path: string,
+  labelPrefix: string,
+  context: DiffContext,
+  insideLocalized: boolean,
+): FieldChange[] => {
+  const changes: FieldChange[] = []
+  for (const field of dataFields(fields)) {
+    const label = labelPrefix + labelOf(field)
+    const fieldPath = `${path}.${field.name}`
+    if (context.codes.length > 0 && field.localized && !insideLocalized) {
+      const beforeValue = before[field.name]
+      const afterValue = after[field.name]
+      const beforeByLocale = isLocaleObject(beforeValue, context.codes) ? beforeValue : {}
+      const afterByLocale = isLocaleObject(afterValue, context.codes) ? afterValue : {}
+      for (const code of context.codes) {
+        changes.push(
+          ...diffValue(
+            field,
+            beforeByLocale[code],
+            afterByLocale[code],
+            `${label} (${code})`,
+            `${fieldPath}.${code}`,
+            context,
+            true,
+          ),
+        )
+      }
+    } else {
+      changes.push(
+        ...diffValue(
+          field,
+          before[field.name],
+          after[field.name],
+          label,
+          fieldPath,
+          context,
+          insideLocalized,
+        ),
+      )
+    }
+  }
+  return changes
+}
+
+/**
+ * Changes from `before` to `after` (stored, all locales). With `options.locale`, both are read in
+ * that locale (no fallback) and labels carry no locale; without, localized fields compare per
+ * locale, labelled `Heading (es)`.
+ */
+export const diffPage = (
+  page: PageDefinition,
+  sections: readonly SectionDefinition[],
+  before: StoredContent,
+  after: StoredContent,
+  options: { locale?: string; localization: Localization },
+): SectionDiff[] => {
+  const { localization, locale } = options
+  const read = (fields: readonly FieldShape[], value: unknown): JsonObject =>
+    locale && localization
+      ? flattenData(fields, asObject(value), {
+          locale,
+          localization: { ...localization, fallback: false },
+        })
+      : asObject(value)
+  const context: DiffContext = { codes: locale ? [] : localeCodes(localization) }
+  const diffs: SectionDiff[] = []
+  for (const { id, type } of page.sections) {
+    const definition = sections.find((section) => section.slug === type)
+    if (!definition) {
+      continue
+    }
+    const changes = diffFields(
+      definition.fields,
+      read(definition.fields, before.sections[id]),
+      read(definition.fields, after.sections[id]),
+      `sections.${id}`,
+      '',
+      context,
+      false,
+    )
+    if (changes.length) {
+      diffs.push({ id, changes, label: definition.label })
+    }
+  }
+  const seoChanges = diffFields(
+    seoFields,
+    read(seoFields, before.seo),
+    read(seoFields, after.seo),
+    'seo',
+    '',
+    context,
+    false,
+  )
+  if (seoChanges.length) {
+    diffs.push({ id: 'seo', changes: seoChanges, label: 'SEO' })
+  }
+  return diffs
+}
+
+export const changeSummary = (diffs: SectionDiff[]): string =>
+  diffs
+    .map(({ changes, label }) => {
+      const parts = changes.map((change) => {
+        if (change.kind !== 'array') {
+          return change.label.toLowerCase()
+        }
+        const count = change.items.length
+        return `${count} ${count === 1 ? 'item' : 'items'} changed`
+      })
+      return `${label}: ${parts.join(', ')}`
+    })
+    .join(' · ')
+
+// Plain O(n·m) LCS table; past this many cells, show the whole values instead.
+const MAX_LCS_CELLS = 1e6
+
+export const wordDiff = (before: string, after: string): WordPart[] => {
+  const from = before.split(/(\s+)/).filter(Boolean)
+  const to = after.split(/(\s+)/).filter(Boolean)
+  if (from.length * to.length > MAX_LCS_CELLS) {
+    return [
+      { op: 'del', text: before },
+      { op: 'add', text: after },
+    ]
+  }
+  const lengths: number[][] = Array.from({ length: from.length + 1 }, () =>
+    Array.from({ length: to.length + 1 }, () => 0),
+  )
+  const at = (row: number, column: number): number => lengths[row]?.[column] ?? 0
+  for (let row = from.length - 1; row >= 0; row--) {
+    for (let column = to.length - 1; column >= 0; column--) {
+      const cells = lengths[row]
+      if (cells) {
+        cells[column] =
+          from[row] === to[column]
+            ? at(row + 1, column + 1) + 1
+            : Math.max(at(row + 1, column), at(row, column + 1))
+      }
+    }
+  }
+  const parts: WordPart[] = []
+  let row = 0
+  let column = 0
+  while (row < from.length || column < to.length) {
+    const fromWord = from[row]
+    const toWord = to[column]
+    if (fromWord !== undefined && toWord !== undefined && fromWord === toWord) {
+      parts.push({ op: 'same', text: fromWord })
+      row++
+      column++
+    } else if (
+      fromWord !== undefined &&
+      (toWord === undefined || at(row + 1, column) >= at(row, column + 1))
+    ) {
+      parts.push({ op: 'del', text: fromWord })
+      row++
+    } else if (toWord !== undefined) {
+      parts.push({ op: 'add', text: toWord })
+      column++
+    }
+  }
+  return parts
+}

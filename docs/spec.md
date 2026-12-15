@@ -55,7 +55,7 @@ Config changes:
 
 Runtime (same as old unless noted):
 - Storage port with two adapters: local (fs writes via temp+rename, git CLI for history and "Not committed", in-process write lock) and GitHub (Git Data API, ETag cache, conditional ref update, retry on non-fast-forward). Built once at init.
-- Files: `<contentDir>/<slug>.json` live page; `<contentDir>/_drafts/<slug>.json` draft (with optional `publishAt` and `baseSha`). JSON stable: sorted keys, two-space indent, trailing newline. Localized values stored `{ "<locale>": value }`; array/block rows keep `id`.
+- Files: `<contentDir>/<slug>.json` live page; `<contentDir>/_drafts/<slug>.json` draft (with optional `publishAt` and `base` (the live file sha it was made from)). JSON stable: sorted keys, two-space indent, trailing newline. Localized values stored `{ "<locale>": value }`; array/block rows keep `id`.
 - Concurrency: every write sends the blob shas it loaded; a mismatch answers 409 "This page was changed since you opened it."
 - Save draft: no required-field check unless scheduled. Publish: validate every locale with Payload's field engine and fallback rules; write page; remove draft; one commit whose message is the editor's note (max 200 chars, `[skip ci]`/`[ci skip]` stripped) or "Publish <label>". No-op publish writes nothing.
 - Value-shape check (new): array/blocks values must be arrays, number values not objects unless `hasMany`; enforced in the plugin so the floor is 3.49.

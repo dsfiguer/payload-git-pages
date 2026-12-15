@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { payloadGitPages } from '@dsfiguer/payload-git-pages'
+import { gitPages } from '@dsfiguer/payload-git-pages'
 import { sqliteAdapter } from '@payloadcms/db-sqlite'
 import { buildConfig } from 'payload'
 
@@ -17,7 +17,12 @@ export default buildConfig({
   db: sqliteAdapter({
     client: { url: process.env.DATABASE_URI || process.env.DATABASE_URL || 'file:./fresh.db' },
   }),
-  plugins: [payloadGitPages({ collections: { posts: true } })],
+  plugins: [
+    gitPages({
+      pages: [{ slug: 'home', label: 'Home', sections: [{ id: 'hero', type: 'hero' }] }],
+      sections: [{ slug: 'hero', fields: [{ name: 'heading', type: 'text' }], label: 'Hero' }],
+    }),
+  ],
   secret: process.env.PAYLOAD_SECRET || 'fresh-install-secret',
   typescript: {
     outputFile: path.resolve(dirname, 'payload-types.ts'),

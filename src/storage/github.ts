@@ -1,0 +1,311 @@
+import { createHash } from 'node:crypto'
+
+import { GitPagesError } from '../errors.js'
+import { asObject } from '../shared/objects.js'
+import type { CommitInfo, CommitInput, StoragePort, StoredFile } from './port.js'
+
+export type GitHubStorageOptions = {
+  branch: string
+  /** Site folder inside the repo; '' for the repo root. */
+  dir: string
+  /** Replaces the global `fetch`, for tests. */
+  fetch?: typeof fetch
+  repo: string
+  skipCi: boolean
+  token: string
+}
+
+const RETRIES_ON_RACE = 3
+const CACHE_MAX_ENTRIES = 500
+const CACHE_MAX_BODY_LENGTH = 256 * 1024
+
+const fromBase64 = (base64: string): Uint8Array =>
+  new Uint8Array(Buffer.from(base64.replace(/\s/g, ''), 'base64'))
+
+const encodePath = (relative: string): string =>
+  relative.split('/').map(encodeURIComponent).join('/')
+
+type CachedBody = { body: string; etag: string }
+
+const messageOf = async (response: Response): Promise<string> => {
+  try {
+    return text(asObject(await response.json()).message) || response.statusText
+  } catch {
+    return response.statusText
+  }
+}
+
+const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+/** A string GitHub's answer must contain; anything else means it did not answer as documented. */
+const requireText = (value: unknown, what: string): string => {
+  if (typeof value !== 'string' || value === '') {
+    throw new GitPagesError('upstream', {}, { cause: new Error(`GitHub's answer has no ${what}`) })
+  }
+  return value
+}
+
+// 422 also means a protected branch or a bad ref; only the race is worth retrying.
+const isRace = async (response: Response, pattern: RegExp): Promise<boolean> => {
+  if (response.status !== 422) {
+    return false
+  }
+  const message = await messageOf(response)
+  if (!pattern.test(message)) {
+    throw new GitPagesError('upstream', {}, { cause: new Error(`GitHub answered 422: ${message}`) })
+  }
+  return true
+}
+
+const rowsOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
+
+/**
+ * Commits to one GitHub repo through the Git Data API. Reads cache their bodies by ETag: a
+ * repeated GET sends If-None-Match, and GitHub's 304 does not count against the rate limit.
+ * The cache is keyed by a hash of the token, so one token's cached reads never serve another's;
+ * the oldest entry goes first past CACHE_MAX_ENTRIES, and bodies over CACHE_MAX_BODY_LENGTH
+ * (images) are not kept.
+ */
+export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort => {
+  const { branch, dir, repo, skipCi, token } = options
+  const doFetch = options.fetch ?? globalThis.fetch.bind(globalThis)
+  const api = `https://api.github.com/repos/${repo}`
+  const inRepo = (relative: string): string => [dir, relative].filter(Boolean).join('/')
+  const tokenKey = createHash('sha256').update(token).digest('hex').slice(0, 16)
+  const cache = new Map<string, CachedBody>()
+
+  // The token only ever goes in the Authorization header.
+  const request = async (
+    method: string,
+    url: string,
+    body?: unknown,
+    accept = 'application/vnd.github+json',
+  ): Promise<Response> => {
+    const key = method === 'GET' ? `${tokenKey} ${accept} ${url}` : ''
+    const hit = key ? cache.get(key) : undefined
+    let response: Response
+    try {
+      response = await doFetch(url, {
+        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: {
+          Accept: accept,
+          Authorization: `Bearer ${token}`,
+          'X-GitHub-Api-Version': '2022-11-28',
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(hit ? { 'If-None-Match': hit.etag } : {}),
+        },
+        method,
+      })
+    } catch (error) {
+      throw new GitPagesError('upstream', {}, { cause: error })
+    }
+    if (hit && response.status === 304) {
+      cache.delete(key)
+      cache.set(key, hit)
+      return new Response(hit.body, { status: 200 })
+    }
+    const etag = response.headers.get('etag')
+    if (!key || !etag || response.status !== 200) {
+      return response
+    }
+    const responseText = await response.text()
+    cache.delete(key)
+    if (responseText.length <= CACHE_MAX_BODY_LENGTH) {
+      cache.set(key, { body: responseText, etag })
+      if (cache.size > CACHE_MAX_ENTRIES) {
+        const oldest = cache.keys().next().value
+        if (oldest !== undefined) {
+          cache.delete(oldest)
+        }
+      }
+    }
+    return new Response(responseText, { status: 200 })
+  }
+
+  const failure = async (response: Response): Promise<GitPagesError> => {
+    const detail = new Error(`GitHub answered ${response.status}: ${await messageOf(response)}`)
+    const { headers, status } = response
+    if (
+      (status === 403 || status === 429) &&
+      (headers.get('x-ratelimit-remaining') === '0' || headers.has('retry-after'))
+    ) {
+      // retry-after is seconds to wait; x-ratelimit-reset is epoch seconds.
+      const resetAt = headers.has('retry-after')
+        ? Date.now() + Number(headers.get('retry-after')) * 1000
+        : Number(headers.get('x-ratelimit-reset')) * 1000
+      const known = Number.isFinite(resetAt) && resetAt > 0
+      return new GitPagesError(
+        'rate-limited',
+        { time: known ? new Date(resetAt).toISOString() : 'soon' },
+        {
+          cause: detail,
+          retryAfterSeconds: known ? Math.max(1, Math.ceil((resetAt - Date.now()) / 1000)) : 60,
+        },
+      )
+    }
+    if (status === 401 || status === 403) {
+      return new GitPagesError('github-auth', { repo }, { cause: detail })
+    }
+    if (status === 404) {
+      return new GitPagesError('github-not-found', { branch, repo }, { cause: detail })
+    }
+    return new GitPagesError('upstream', {}, { cause: detail })
+  }
+
+  /** The JSON body of a successful answer; throws the mapped error otherwise. */
+  const call = async (method: string, url: string, body?: unknown): Promise<unknown> => {
+    const response = await request(method, url, body)
+    if (!response.ok) {
+      throw await failure(response)
+    }
+    return response.json()
+  }
+
+  const readFile = async (relative: string, ref: string): Promise<null | StoredFile> => {
+    const response = await request(
+      'GET',
+      `${api}/contents/${encodePath(inRepo(relative))}?ref=${encodeURIComponent(ref)}`,
+      undefined,
+      'application/vnd.github.object+json',
+    )
+    if (response.status === 404) {
+      return null
+    }
+    if (!response.ok) {
+      throw await failure(response)
+    }
+    const body: unknown = await response.json()
+    const file = asObject(body)
+    if (Array.isArray(body) || (file.type && file.type !== 'file')) {
+      return null
+    }
+    const sha = requireText(file.sha, 'sha')
+    if (file.encoding === 'base64') {
+      return { bytes: fromBase64(text(file.content)), sha }
+    }
+    // Files over 1 MB come back with `encoding: "none"`; fetch those as blobs.
+    const blob = asObject(await call('GET', `${api}/git/blobs/${sha}`))
+    return { bytes: fromBase64(text(blob.content)), sha }
+  }
+
+  const headSha = async (): Promise<string> => {
+    const body = asObject(await call('GET', `${api}/git/ref/heads/${encodePath(branch)}`))
+    return requireText(asObject(body.object).sha, 'branch sha')
+  }
+
+  const assertExpected = async (head: string, expect: CommitInput['expect']): Promise<void> => {
+    const entries = Object.entries(expect)
+    const current = await Promise.all(
+      entries.map(async ([relative]) => (await readFile(relative, head))?.sha ?? null),
+    )
+    if (entries.some(([, expected], index) => current[index] !== expected)) {
+      throw new GitPagesError('stale')
+    }
+  }
+
+  return {
+    async commit({ author, expect, files, message, quiet }) {
+      const blobs = new Map<string, string>()
+      for (const file of files) {
+        if (file.bytes) {
+          const blob = await call('POST', `${api}/git/blobs`, {
+            content: Buffer.from(file.bytes).toString('base64'),
+            encoding: 'base64',
+          })
+          blobs.set(file.path, requireText(asObject(blob).sha, 'blob sha'))
+        }
+      }
+      // For commits that change nothing on the site. A prefix, since Cloudflare Pages only reads
+      // it there (GitHub Actions and Netlify read it anywhere).
+      const fullMessage = quiet && skipCi ? `[skip ci] ${message}` : message
+
+      for (let attempt = 0; attempt < RETRIES_ON_RACE; attempt++) {
+        const head = await headSha()
+        await assertExpected(head, expect)
+        const headCommit = asObject(await call('GET', `${api}/git/commits/${head}`))
+        const tree = asObject(
+          await call('POST', `${api}/git/trees`, {
+            base_tree: requireText(asObject(headCommit.tree).sha, 'tree sha'),
+            tree: files.map((file) => ({
+              type: 'blob',
+              mode: '100644',
+              path: inRepo(file.path),
+              sha: blobs.get(file.path) ?? null,
+            })),
+          }),
+        )
+        const created = asObject(
+          await call('POST', `${api}/git/commits`, {
+            author,
+            message: fullMessage,
+            parents: [head],
+            tree: requireText(tree.sha, 'tree sha'),
+          }),
+        )
+        // Not forced: if the branch moved since `head`, GitHub refuses and we try again.
+        const response = await request('PATCH', `${api}/git/refs/heads/${encodePath(branch)}`, {
+          force: false,
+          sha: requireText(created.sha, 'commit sha'),
+        })
+        if (response.ok) {
+          return
+        }
+        if (!(await isRace(response, /fast.forward/i))) {
+          throw await failure(response)
+        }
+      }
+      throw new GitPagesError('stale')
+    },
+
+    kind: 'github',
+
+    async list(relative) {
+      const response = await request(
+        'GET',
+        `${api}/git/trees/${encodePath(branch)}:${encodePath(inRepo(relative))}`,
+      )
+      if (response.status === 404) {
+        return []
+      }
+      if (!response.ok) {
+        throw await failure(response)
+      }
+      return rowsOf(asObject(await response.json()).tree)
+        .map(asObject)
+        .filter((entry) => entry.type === 'blob')
+        .map((entry) => text(entry.path))
+    },
+
+    async log(relative, limit): Promise<CommitInfo[]> {
+      const query = new URLSearchParams({
+        path: inRepo(relative),
+        per_page: String(limit),
+        sha: branch,
+      })
+      const response = await request('GET', `${api}/commits?${query}`)
+      // 404 or 409: the ref is missing or has no commits.
+      if (response.status === 404 || response.status === 409) {
+        return []
+      }
+      if (!response.ok) {
+        throw await failure(response)
+      }
+      return rowsOf(await response.json())
+        .map(asObject)
+        .map((row) => {
+          const commit = asObject(row.commit)
+          const author = asObject(commit.author)
+          return {
+            authorName: text(author.name),
+            date: text(author.date),
+            message: text(commit.message),
+            sha: text(row.sha),
+          }
+        })
+    },
+
+    read: (relative, ref = branch) => readFile(relative, ref),
+
+    uncommitted: () => Promise.resolve(null),
+  }
+}

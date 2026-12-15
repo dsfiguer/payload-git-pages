@@ -1,0 +1,297 @@
+import type { Field, Payload, PayloadRequest } from 'payload'
+import { beforeChangeTraverseFields, beforeValidateTraverseFields, createLocalReq } from 'payload'
+
+import type { ResolvedOptions } from '../options.js'
+import { FIELDS_COLLECTION_SLUG } from '../shared/constants.js'
+import { flattenPage } from '../shared/content.js'
+import { dataFields, type FieldError, type FieldShape, labelOf } from '../shared/fields.js'
+import { checkImages } from '../shared/images.js'
+import { flattenData, localeCodes } from '../shared/locales.js'
+import { asObject, isObject, type JsonObject } from '../shared/objects.js'
+import { seoFields } from '../shared/seo.js'
+import { checkValueShape } from '../shared/valueShape.js'
+import type { PageDefinition, StoredContent } from '../types.js'
+
+/** One locale of a page, as the editor posts it. */
+export type PageData = { sections: JsonObject; seo: JsonObject }
+
+export type MergeInput = {
+  /** What the editor posted, in `locale`. Unknown sections and keys are dropped. */
+  data: PageData
+  locale: null | string
+  page: PageDefinition
+  /** The page as stored, every locale. */
+  stored: StoredContent
+}
+
+export type MergeResult = { errors: FieldError[]; stored: StoredContent }
+
+export type ValidateInput = {
+  /** The page as stored, every locale. */
+  content: StoredContent
+  /** The editor's locale: only its errors come back by path. */
+  locale: null | string
+  page: PageDefinition
+}
+
+export type ValidateResult = {
+  /** Errors in the editor's locale, by content path. */
+  errors: FieldError[]
+  /** Names the first error in any locale, for the `invalid` error message. */
+  summary: string
+}
+
+export type FieldEngine = {
+  /**
+   * Posted data merged into the stored page by Payload, without required-field validation, as
+   * native drafts save. The plugin's value-shape and image checks run first; their errors, and
+   * Payload's own, come back in `errors`.
+   */
+  merge: (input: MergeInput) => Promise<MergeResult>
+  /** Payload's validation of the page in every locale, each read as the site will read it; null when valid. */
+  validate: (input: ValidateInput) => Promise<null | ValidateResult>
+}
+
+const collectionOf = (payload: Payload) => {
+  const collection = payload.collections[FIELDS_COLLECTION_SLUG as keyof typeof payload.collections]
+  if (!collection) {
+    throw new Error(
+      `[@dsfiguer/payload-git-pages] The ${FIELDS_COLLECTION_SLUG} collection is missing.`,
+    )
+  }
+  return collection.config
+}
+
+/** The sanitized fields of `page`'s group in the schema collection (`sections` and `seo`). */
+const pageFieldsOf = (payload: Payload, page: PageDefinition): Field[] => {
+  const group = collectionOf(payload).fields.find(
+    (field) => 'name' in field && field.name === page.slug,
+  )
+  if (!group || !('fields' in group)) {
+    throw new Error(
+      `[@dsfiguer/payload-git-pages] Page "${page.slug}" is missing from ${FIELDS_COLLECTION_SLUG}.`,
+    )
+  }
+  return group.fields
+}
+
+const clone = (value: object): JsonObject => asObject(JSON.parse(JSON.stringify(value)))
+
+const withoutPagePrefix = (errors: FieldError[], page: PageDefinition): FieldError[] => {
+  const prefix = `${page.slug}.`
+  return errors.map(({ message, path }) => ({
+    message,
+    path: path.startsWith(prefix) ? path.slice(prefix.length) : path,
+  }))
+}
+
+/**
+ * Runs Payload's beforeValidate and beforeChange field traversal on one locale's page data, the
+ * way Payload does for a document update. These exports are not documented as public API and
+ * their argument objects are internal, hence the casts; the compat matrix fails if a release
+ * changes them.
+ */
+const traverse = async (
+  payload: Payload,
+  page: PageDefinition,
+  stored: StoredContent,
+  incoming: PageData,
+  locale: null | string,
+  skipValidation: boolean,
+): Promise<{ data: JsonObject; errors: FieldError[] }> => {
+  const fields = pageFieldsOf(payload, page)
+  const { localization } = payload.config
+  const req: PayloadRequest = await createLocalReq({ locale: locale ?? undefined }, payload)
+  // The stored page in this locale, without fallback: what Payload's form would show.
+  const doc = flattenData(
+    fields,
+    clone(stored),
+    localization && locale ? { locale, localization: { ...localization, fallback: false } } : null,
+  )
+  const data = clone(incoming)
+  const common = {
+    collection: collectionOf(payload),
+    context: {},
+    fields,
+    global: null,
+    operation: 'update' as const,
+    overrideAccess: true,
+    parentIndexPath: '',
+    parentIsLocalized: false,
+    parentPath: page.slug,
+    parentSchemaPath: `${FIELDS_COLLECTION_SLUG}.${page.slug}`,
+    req,
+  }
+  await beforeValidateTraverseFields({
+    ...common,
+    data,
+    doc,
+    siblingData: data,
+    siblingDoc: doc,
+  })
+  const errors: FieldError[] = []
+  const mergeLocaleActions: (() => Promise<void> | void)[] = []
+  const withLocales = clone(stored)
+  await beforeChangeTraverseFields({
+    ...common,
+    data,
+    doc,
+    docWithLocales: withLocales,
+    errors,
+    fieldLabelPath: '',
+    mergeLocaleActions,
+    siblingData: data,
+    siblingDoc: doc,
+    siblingDocWithLocales: withLocales,
+    skipValidation,
+  })
+  if (errors.length === 0) {
+    for (const action of mergeLocaleActions) {
+      await action()
+    }
+  }
+  return { data, errors: withoutPagePrefix(errors, page) }
+}
+
+/** The label of the field at a content path (`items.0.title`), for messages. */
+const fieldLabel = (fields: readonly FieldShape[], segments: string[]): string => {
+  let current = fields
+  let label = ''
+  for (const segment of segments) {
+    if (/^\d+$/.test(segment)) {
+      continue
+    }
+    const field = dataFields(current).find(({ name }) => name === segment)
+    if (!field) {
+      break
+    }
+    label = labelOf(field)
+    current = field.blocks ? field.blocks.flatMap((block) => block.fields) : (field.fields ?? [])
+  }
+  return label
+}
+
+const pickFields = (data: JsonObject, fields: readonly FieldShape[]): JsonObject => {
+  const names = new Set(dataFields(fields).map(({ name }) => name))
+  return Object.fromEntries(Object.entries(data).filter(([key]) => names.has(key)))
+}
+
+const localeLabelOf = (
+  localization: Payload['config']['localization'],
+  locale: null | string,
+): null | string => {
+  if (!localization || !locale) {
+    return locale
+  }
+  const entry = (localization.locales as ({ code: string; label?: unknown } | string)[]).find(
+    (candidate) => (typeof candidate === 'string' ? candidate : candidate.code) === locale,
+  )
+  return typeof entry === 'object' && typeof entry.label === 'string' ? entry.label : locale
+}
+
+/**
+ * The validation and merge of page content with Payload's field engine. Built once at init
+ * (`payload` is not available before) and passed to the commands. The one place that depends on
+ * Payload internals.
+ */
+export const createFieldEngine = (payload: Payload, options: ResolvedOptions): FieldEngine => {
+  const mediaPrefix = `${options.media.publicPath}/`
+
+  const merge = async ({ data, locale, page, stored }: MergeInput): Promise<MergeResult> => {
+    const errors: FieldError[] = []
+    const sections: JsonObject = {}
+    for (const { id, type } of page.sections) {
+      const definition = options.sections.find(({ slug }) => slug === type)
+      const posted: unknown = data.sections[id]
+      if (!definition || posted === undefined) {
+        continue
+      }
+      if (!isObject(posted)) {
+        errors.push({ message: 'Must be a group.', path: `sections.${id}` })
+        continue
+      }
+      const known = pickFields(posted, definition.fields)
+      const path = `sections.${id}`
+      const shapeErrors = checkValueShape(definition.fields, known, path)
+      errors.push(...shapeErrors)
+      sections[id] = shapeErrors.length
+        ? known
+        : checkImages(definition.fields, known, path, mediaPrefix, errors)
+    }
+    const knownSeo = pickFields(asObject(data.seo), seoFields)
+    const seoShapeErrors = checkValueShape(seoFields, knownSeo, 'seo')
+    errors.push(...seoShapeErrors)
+    const seo = seoShapeErrors.length
+      ? knownSeo
+      : checkImages(seoFields, knownSeo, 'seo', mediaPrefix, errors)
+    if (errors.length > 0) {
+      return { errors, stored }
+    }
+
+    const merged = await traverse(payload, page, stored, { sections, seo }, locale, true)
+    if (merged.errors.length > 0) {
+      return { errors: merged.errors, stored }
+    }
+    const result: StoredContent = { sections: { ...stored.sections }, seo: { ...stored.seo } }
+    const mergedSections = asObject(merged.data.sections)
+    for (const id of Object.keys(sections)) {
+      result.sections[id] = { ...stored.sections[id], ...asObject(mergedSections[id]) }
+    }
+    result.seo = { ...stored.seo, ...pickFields(asObject(merged.data.seo), seoFields) }
+    return { errors: [], stored: result }
+  }
+
+  const validate = async ({
+    content,
+    locale,
+    page,
+  }: ValidateInput): Promise<null | ValidateResult> => {
+    const { localization } = payload.config
+    const codes = localeCodes(localization)
+    const found: { error: FieldError; locale: null | string }[] = []
+    for (const code of codes.length > 0 ? codes : [null]) {
+      const flat = flattenPage(
+        page,
+        options.sections,
+        content,
+        code && localization ? { locale: code, localization } : undefined,
+      )
+      const shapeErrors = [
+        ...Object.entries(flat.sections).flatMap(([id, data]) => {
+          const type = page.sections.find((section) => section.id === id)?.type
+          const definition = options.sections.find(({ slug }) => slug === type)
+          return definition ? checkValueShape(definition.fields, data, `sections.${id}`) : []
+        }),
+        ...checkValueShape(seoFields, flat.seo, 'seo'),
+      ]
+      const errors =
+        shapeErrors.length > 0
+          ? shapeErrors
+          : (await traverse(payload, page, { sections: {}, seo: {} }, flat, code, false)).errors
+      found.push(...errors.map((error) => ({ error, locale: code })))
+    }
+    const first = found[0]
+    if (!first) {
+      return null
+    }
+    const [root, id, ...rest] = first.error.path.split('.')
+    const definition =
+      root === 'sections'
+        ? options.sections.find(
+            ({ slug }) => slug === page.sections.find((section) => section.id === id)?.type,
+          )
+        : undefined
+    const where = root === 'seo' ? 'SEO' : (definition?.label ?? id)
+    const field =
+      root === 'seo'
+        ? fieldLabel(seoFields, [id ?? '', ...rest])
+        : fieldLabel(definition?.fields ?? [], rest)
+    const localeLabel = localeLabelOf(localization, first.locale)
+    return {
+      errors: found.filter((entry) => entry.locale === locale).map((entry) => entry.error),
+      summary: `${page.label}${localeLabel ? ` (${localeLabel})` : ''}: ${where} → ${field}: ${first.error.message}`,
+    }
+  }
+
+  return { merge, validate }
+}

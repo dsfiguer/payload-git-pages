@@ -1,28 +1,174 @@
-import type { CollectionSlug } from 'payload'
+import path from 'node:path'
 
-export type PayloadGitPagesOptions = {
+import type { PayloadRequest } from 'payload'
+
+import { findFieldRuleViolation } from './fieldRules.js'
+import { SLUG_PATTERN } from './shared/constants.js'
+import { dataFields } from './shared/fields.js'
+import { isObject, kindOf } from './shared/objects.js'
+import type { PageDefinition, PreviewBreakpoint, SectionDefinition } from './types.js'
+
+export type AccessAction = 'edit' | 'publish' | 'read'
+
+/** `page` is null for requests not tied to one page: the page list and images. */
+export type AccessArgs = { action: AccessAction; page: null | PageDefinition; req: PayloadRequest }
+
+export type AccessFunction = (args: AccessArgs) => boolean | Promise<boolean>
+
+export type PreviewUrlFunction = (args: { locale: null | string; slug: string }) => string
+
+export type GitHubOptions = {
+  /** Live branch; commits go here. Defaults to `main`. */
+  branch?: string
+  /** Site folder inside the repo, for monorepos. Defaults to the repo root. */
+  dir?: string
+  /** The repo as `owner/name`. */
+  repo: string
   /**
-   * Collections that get the example `addedByPlugin` field, as `{ [slug]: true }`.
+   * Starts the message of commits that change nothing on the site (drafts, scheduling, images)
+   * with `[skip ci]`, so hosts that honor it do not rebuild. Defaults to `true`.
    */
-  collections?: Partial<Record<CollectionSlug, true>>
-  /**
-   * Turns the plugin's behaviour off. Its collections, fields and admin components stay
-   * registered, so the database schema and the import map do not change.
-   */
-  disabled?: boolean
+  skipCi?: boolean
+  /** A token with Contents read and write on the repo. */
+  token: string
 }
 
-export type ResolvedPayloadGitPagesOptions = {
-  collections: string[]
+export type PreviewOptions = {
+  /**
+   * Screen sizes offered above the live preview, besides Fit; `[]` for Fit only. Defaults to
+   * Desktop 1440x900, Tablet 768x1024 and Mobile 375x667.
+   */
+  breakpoints?: PreviewBreakpoint[]
+  /**
+   * Where the live preview loads the page; may be relative. `locale` is null without
+   * localization. Defaults to no preview.
+   */
+  url?: PreviewUrlFunction
+}
+
+export type MediaOptions = {
+  /** Uploaded images, relative to the root. Defaults to `public/content-media`. */
+  dir?: string
+  /** Largest accepted upload in bytes. Defaults to `10485760` (10 MB). */
+  maxBytes?: number
+  /** Uploaded images wider than this many pixels are scaled down to it. Defaults to `2400`. */
+  maxWidth?: number
+  /** URL prefix the site serves the images from. Defaults to `/content-media`. */
+  publicPath?: string
+}
+
+export type ScheduleOptions = {
+  /** Bearer token the scheduler sends to `/api/git-pages/publish-due`; 16 or more characters. */
+  secret: string
+}
+
+export type AdminOptions = {
+  /** Sidebar group label, or one label per admin language. Defaults to `Site pages`. */
+  groupLabel?: string | Record<string, string>
+}
+
+export type GitPagesOptions = {
+  /**
+   * Narrows who may read, edit (save or discard drafts, upload images) or publish (publish,
+   * schedule, unschedule). Checked after the default: a user of the admin user collection that
+   * passes its `access.admin`. Defaults to every such user.
+   */
+  access?: AccessFunction
+  /** Admin panel texts. */
+  admin?: AdminOptions
+  /** Page files, relative to the root. Defaults to `content/pages`. */
+  contentDir?: string
+  /** Turns the plugin's behaviour off; its collection, views and import-map entries stay registered. Defaults to `false`. */
+  disabled?: boolean
+  /** Save pages and images as commits to a GitHub repo instead of local files. Defaults to local files. */
+  github?: GitHubOptions
+  /** Uploaded images. */
+  media?: MediaOptions
+  /** Editable pages and their sections. */
+  pages: PageDefinition[]
+  /** Live preview. Defaults to no preview URL and the standard breakpoints. */
+  preview?: PreviewOptions
+  /** Base for `contentDir` and `media.dir` on local storage; absolute. Defaults to `process.cwd()` at request time. */
+  rootDir?: string
+  /** Lets editors schedule changes. Defaults to scheduling off. */
+  schedule?: ScheduleOptions
+  /** Section types the pages are built from. */
+  sections: SectionDefinition[]
+}
+
+export type ResolvedGitHubOptions = Required<GitHubOptions>
+
+/** Stored on `config.custom.gitPages`. */
+export type ResolvedOptions = {
+  access: AccessFunction | null
+  admin: { groupLabel: string | Record<string, string> }
+  contentDir: string
   disabled: boolean
+  github: null | ResolvedGitHubOptions
+  media: { dir: string; maxBytes: number; maxWidth: number; publicPath: string }
+  pages: PageDefinition[]
+  preview: { breakpoints: PreviewBreakpoint[]; url: null | PreviewUrlFunction }
+  rootDir: null | string
+  schedule: null | ScheduleOptions
+  sections: SectionDefinition[]
 }
 
 export const optionError = (option: string, problem: string, fix: string): Error =>
   new Error(`[@dsfiguer/payload-git-pages] ${option}: ${problem}. ${fix}`)
 
-const defaults: Required<PayloadGitPagesOptions> = { collections: {}, disabled: false }
+const defaultBreakpoints: PreviewBreakpoint[] = [
+  { height: 900, label: 'Desktop', width: 1440 },
+  { height: 1024, label: 'Tablet', width: 768 },
+  { height: 667, label: 'Mobile', width: 375 },
+]
 
-const optionNames = Object.keys(defaults)
+const defaults = {
+  branch: 'main',
+  contentDir: 'content/pages',
+  groupLabel: 'Site pages',
+  mediaDir: 'public/content-media',
+  mediaMaxBytes: 10 * 1024 * 1024,
+  mediaMaxWidth: 2400,
+  mediaPublicPath: '/content-media',
+  skipCi: true,
+}
+
+const validKeys = {
+  admin: ['groupLabel'],
+  breakpoint: ['height', 'label', 'width'],
+  github: ['branch', 'dir', 'repo', 'skipCi', 'token'],
+  media: ['dir', 'maxBytes', 'maxWidth', 'publicPath'],
+  options: [
+    'access',
+    'admin',
+    'contentDir',
+    'disabled',
+    'github',
+    'media',
+    'pages',
+    'preview',
+    'rootDir',
+    'schedule',
+    'sections',
+  ],
+  page: ['label', 'sections', 'slug'],
+  preview: ['breakpoints', 'url'],
+  schedule: ['secret'],
+  section: ['fields', 'interfaceName', 'label', 'slug', 'summaryField'],
+  sectionReference: ['id', 'type'],
+}
+
+/** Options of the previous API, so a rename gets a direct hint. */
+const renamedOptions: Record<string, string> = {
+  adminGroupLabel: 'admin.groupLabel',
+  git: 'github',
+  livePreviewURL: 'preview.url',
+  maxImageSize: 'media.maxBytes',
+  maxImageWidth: 'media.maxWidth',
+  mediaDir: 'media.dir',
+  mediaPublicPath: 'media.publicPath',
+  previewBreakpoints: 'preview.breakpoints',
+}
 
 const editDistance = (from: string, to: string): number => {
   let previous = Array.from({ length: to.length + 1 }, (_, index) => index)
@@ -39,45 +185,395 @@ const editDistance = (from: string, to: string): number => {
   return previous[to.length] ?? 0
 }
 
-const rejectUnknownOptions = (input: object): void => {
-  for (const name of Object.keys(input)) {
-    if (!optionNames.includes(name)) {
-      const closest = optionNames.find((optionName) => editDistance(name, optionName) <= 2)
-      const valid = `Valid options: ${optionNames.join(', ')}.`
-      throw optionError(
-        name,
-        'unknown option',
-        closest ? `Did you mean "${closest}"? ${valid}` : valid,
-      )
+const closestName = (name: string, valid: readonly string[]): string | undefined => {
+  let best: { candidate: string; distance: number } | undefined
+  for (const candidate of valid) {
+    const distance = editDistance(name.toLowerCase(), candidate.toLowerCase())
+    if (!best || distance < best.distance) {
+      best = { candidate, distance }
     }
   }
+  return best && best.distance <= 2 ? best.candidate : undefined
 }
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-
-const kindOf = (value: unknown): string => {
-  if (value === null) {
-    return 'null'
+/** Rejects keys not in `valid`; `where` is the object's path, '' for the options themselves. */
+const rejectUnknownKeys = (where: string, input: object, valid: readonly string[]): void => {
+  for (const key of Object.keys(input)) {
+    if (valid.includes(key)) {
+      continue
+    }
+    const renamed = where === '' ? renamedOptions[key] : undefined
+    const closest = renamed ?? closestName(key, valid)
+    const list = `Valid options: ${valid.join(', ')}.`
+    throw optionError(
+      where ? `${where}.${key}` : key,
+      'unknown option',
+      closest ? `Did you mean "${closest}"? ${list}` : list,
+    )
   }
-  if (Array.isArray(value)) {
-    return 'array'
-  }
-  return typeof value
 }
 
-export const resolveOptions = (
-  input: PayloadGitPagesOptions | undefined,
-): ResolvedPayloadGitPagesOptions => {
-  if (input !== undefined && !isPlainObject(input)) {
+const describe = (value: unknown): string =>
+  typeof value === 'string' ? JSON.stringify(value) : kindOf(value)
+
+const expectObject = (where: string, value: unknown, fix: string): object => {
+  if (!isObject(value)) {
+    throw optionError(where, `expected an object, received ${kindOf(value)}`, fix)
+  }
+  return value
+}
+
+const expectArray = (where: string, value: unknown, fix: string): void => {
+  if (!Array.isArray(value)) {
+    throw optionError(where, `expected an array, received ${kindOf(value)}`, fix)
+  }
+}
+
+const expectNonEmptyString = (where: string, value: unknown, fix: string): void => {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw optionError(where, `expected a non-empty string, received ${describe(value)}`, fix)
+  }
+}
+
+const isPositiveInteger = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0
+
+const expectPositiveInteger = (where: string, value: unknown, fix: string): number => {
+  if (!isPositiveInteger(value)) {
+    const received = typeof value === 'number' ? String(value) : describe(value)
+    throw optionError(where, `expected a positive whole number, received ${received}`, fix)
+  }
+  return value
+}
+
+const SLUG_FIX = 'Use lowercase letters, digits and -.'
+
+const expectSlug = (where: string, value: unknown): string => {
+  if (typeof value !== 'string') {
+    throw optionError(where, `expected a string, received ${kindOf(value)}`, SLUG_FIX)
+  }
+  if (!SLUG_PATTERN.test(value)) {
+    throw optionError(where, `"${value}" is invalid`, SLUG_FIX)
+  }
+  return value
+}
+
+/** A relative path inside the folder, without `.` segments and trailing slashes. */
+const relativePath = (where: string, value: unknown, allowEmpty: boolean): string => {
+  const fix = 'Remove leading / and any "..".'
+  if (typeof value !== 'string') {
+    throw optionError(where, `expected a string, received ${kindOf(value)}`, fix)
+  }
+  const segments = value.split(/[/\\]/)
+  const inside =
+    !/^(?:[/\\]|[A-Za-z]:)/.test(value) && !segments.includes('..') && !value.includes('\0')
+  const cleaned = segments.filter((segment) => segment !== '' && segment !== '.').join('/')
+  if (!inside || (cleaned === '' && !allowEmpty)) {
+    throw optionError(where, `"${value}" must be a relative path inside the repo`, fix)
+  }
+  return cleaned
+}
+
+/** The rules of `git check-ref-format` that matter for a branch name, plus no `refs/` prefix. */
+const isValidBranchName = (name: string): boolean =>
+  name !== '' &&
+  name !== '@' &&
+  !name.startsWith('refs/') &&
+  !name.startsWith('/') &&
+  !name.endsWith('/') &&
+  !name.endsWith('.') &&
+  !name.includes('//') &&
+  !name.includes('..') &&
+  !name.includes('@{') &&
+  // oxlint-disable-next-line no-control-regex
+  !/[\x00-\x20\x7f~^:?*[\\]/.test(name) &&
+  name.split('/').every((part) => !part.startsWith('.') && !part.endsWith('.lock'))
+
+const resolveSections = (sections: GitPagesOptions['sections']): SectionDefinition[] => {
+  expectArray('sections', sections, 'Define at least one section type.')
+  if (sections.length === 0) {
+    throw optionError('sections', 'expected a non-empty array', 'Define at least one section type.')
+  }
+  const slugs: string[] = []
+  sections.forEach((section, index) => {
+    const at = `sections[${index}]`
+    rejectUnknownKeys(
+      at,
+      expectObject(at, section, 'Pass { slug, label, fields }.'),
+      validKeys.section,
+    )
+    const slug = expectSlug(`${at}.slug`, section.slug)
+    if (slugs.includes(slug)) {
+      throw optionError(
+        `${at}.slug`,
+        `"${slug}" is used twice`,
+        'Give each section type its own slug.',
+      )
+    }
+    slugs.push(slug)
+    const where = `sections.${slug}`
+    expectNonEmptyString(`${where}.label`, section.label, 'Name the section type for editors.')
+    expectArray(`${where}.fields`, section.fields, 'Pass an array of Payload fields.')
+    const violation = findFieldRuleViolation(section.fields)
+    if (violation) {
+      throw optionError(`${where}.fields.${violation.path}`, violation.problem, violation.fix)
+    }
+    if (section.interfaceName !== undefined) {
+      expectNonEmptyString(
+        `${where}.interfaceName`,
+        section.interfaceName,
+        'Pass the name of the generated TypeScript interface.',
+      )
+    }
+    if (section.summaryField !== undefined) {
+      const names = dataFields(section.fields).map(({ name }) => name)
+      if (!names.includes(section.summaryField)) {
+        throw optionError(
+          `${where}.summaryField`,
+          `no top-level field ${describe(section.summaryField)}`,
+          `Use one of: ${names.join(', ')}.`,
+        )
+      }
+    }
+  })
+  return sections
+}
+
+const resolvePages = (
+  pages: GitPagesOptions['pages'],
+  sectionSlugs: readonly string[],
+): PageDefinition[] => {
+  expectArray('pages', pages, 'Define at least one page.')
+  if (pages.length === 0) {
+    throw optionError('pages', 'expected a non-empty array', 'Define at least one page.')
+  }
+  const slugs: string[] = []
+  pages.forEach((page, index) => {
+    const at = `pages[${index}]`
+    rejectUnknownKeys(at, expectObject(at, page, 'Pass { slug, label, sections }.'), validKeys.page)
+    const slug = expectSlug(`${at}.slug`, page.slug)
+    if (slugs.includes(slug)) {
+      throw optionError(`${at}.slug`, `"${slug}" is used twice`, 'Give each page its own slug.')
+    }
+    slugs.push(slug)
+    const where = `pages.${slug}`
+    expectNonEmptyString(`${where}.label`, page.label, 'Name the page for editors.')
+    expectArray(`${where}.sections`, page.sections, 'Pass an array of { id, type }.')
+    const ids: string[] = []
+    page.sections.forEach((reference, referenceIndex) => {
+      const referenceAt = `${where}.sections[${referenceIndex}]`
+      rejectUnknownKeys(
+        referenceAt,
+        expectObject(referenceAt, reference, 'Pass { id, type }.'),
+        validKeys.sectionReference,
+      )
+      const id = expectSlug(`${referenceAt}.id`, reference.id)
+      if (ids.includes(id)) {
+        throw optionError(
+          `${where}.sections`,
+          `section id "${id}" is used twice`,
+          'Give each section on a page its own id.',
+        )
+      }
+      ids.push(id)
+      if (!sectionSlugs.includes(reference.type)) {
+        throw optionError(
+          `${where}.sections.${id}.type`,
+          `no section type ${describe(reference.type)}`,
+          `Use one of: ${sectionSlugs.join(', ')}.`,
+        )
+      }
+    })
+  })
+  return pages
+}
+
+const resolveBreakpoints = (breakpoints: PreviewBreakpoint[]): PreviewBreakpoint[] => {
+  expectArray(
+    'preview.breakpoints',
+    breakpoints,
+    "Pass [] for Fit only, or [{ label: 'Tablet', width: 768, height: 1024 }].",
+  )
+  const example = "Example: { label: 'Tablet', width: 768, height: 1024 }."
+  const labels: string[] = []
+  for (const [index, breakpoint] of breakpoints.entries()) {
+    const at = `preview.breakpoints[${index}]`
+    rejectUnknownKeys(at, expectObject(at, breakpoint, example), validKeys.breakpoint)
+    expectNonEmptyString(`${at}.label`, breakpoint.label, example)
+    if (labels.includes(breakpoint.label)) {
+      throw optionError(
+        `${at}.label`,
+        `"${breakpoint.label}" is used twice`,
+        'Give each breakpoint its own label.',
+      )
+    }
+    labels.push(breakpoint.label)
+    if (!isPositiveInteger(breakpoint.width) || !isPositiveInteger(breakpoint.height)) {
+      throw optionError(at, 'width and height must be positive whole numbers', example)
+    }
+  }
+  return breakpoints
+}
+
+const resolvePreview = (preview: PreviewOptions | undefined): ResolvedOptions['preview'] => {
+  if (preview === undefined) {
+    return { breakpoints: defaultBreakpoints, url: null }
+  }
+  rejectUnknownKeys(
+    'preview',
+    expectObject('preview', preview, 'Pass { url, breakpoints }.'),
+    validKeys.preview,
+  )
+  if (preview.url !== undefined && typeof preview.url !== 'function') {
+    throw optionError(
+      'preview.url',
+      `expected a function, received ${kindOf(preview.url)}`,
+      'Pass ({ slug, locale }) => string.',
+    )
+  }
+  return {
+    breakpoints:
+      preview.breakpoints === undefined
+        ? defaultBreakpoints
+        : resolveBreakpoints(preview.breakpoints),
+    url: preview.url ?? null,
+  }
+}
+
+const resolveGitHub = (github: GitHubOptions | undefined): null | ResolvedGitHubOptions => {
+  if (github === undefined) {
+    return null
+  }
+  rejectUnknownKeys(
+    'github',
+    expectObject('github', github, 'Pass { repo, token }.'),
+    validKeys.github,
+  )
+  const { branch = defaults.branch, dir = '', repo, skipCi = defaults.skipCi, token } = github
+  if (typeof repo !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(repo)) {
+    throw optionError(
+      'github.repo',
+      typeof repo === 'string'
+        ? `"${repo}" is not owner/name`
+        : `expected owner/name, received ${kindOf(repo)}`,
+      "Example: 'acme/site'.",
+    )
+  }
+  if (typeof token !== 'string' || token.trim() === '') {
+    throw optionError(
+      'github.token',
+      'missing',
+      'Pass a token with Contents read and write on the repo.',
+    )
+  }
+  if (typeof branch !== 'string' || !isValidBranchName(branch)) {
+    throw optionError(
+      'github.branch',
+      `${describe(branch)} is not a valid branch name`,
+      "Pass a branch such as 'main', without a refs/ prefix.",
+    )
+  }
+  if (typeof skipCi !== 'boolean') {
+    throw optionError(
+      'github.skipCi',
+      `expected a boolean, received ${kindOf(skipCi)}`,
+      'Pass true or false.',
+    )
+  }
+  return { branch, dir: relativePath('github.dir', dir, true), repo, skipCi, token }
+}
+
+const resolveMedia = (media: MediaOptions = {}): ResolvedOptions['media'] => {
+  rejectUnknownKeys(
+    'media',
+    expectObject('media', media, 'Pass { dir, publicPath, maxBytes, maxWidth }.'),
+    validKeys.media,
+  )
+  const {
+    dir = defaults.mediaDir,
+    maxBytes = defaults.mediaMaxBytes,
+    maxWidth = defaults.mediaMaxWidth,
+    publicPath = defaults.mediaPublicPath,
+  } = media
+  if (typeof publicPath !== 'string' || !publicPath.startsWith('/') || publicPath.endsWith('/')) {
+    const problem =
+      typeof publicPath === 'string' && publicPath.startsWith('/')
+        ? `"${publicPath}" must not end with /`
+        : `${describe(publicPath)} must start with /`
+    throw optionError('media.publicPath', problem, "Example: '/content-media'.")
+  }
+  return {
+    dir: relativePath('media.dir', dir, false),
+    maxBytes: expectPositiveInteger('media.maxBytes', maxBytes, 'Example: 10485760 for 10 MB.'),
+    maxWidth: expectPositiveInteger('media.maxWidth', maxWidth, 'Example: 2400.'),
+    publicPath,
+  }
+}
+
+const resolveSchedule = (schedule: ScheduleOptions | undefined): null | ScheduleOptions => {
+  if (schedule === undefined) {
+    return null
+  }
+  rejectUnknownKeys(
+    'schedule',
+    expectObject('schedule', schedule, 'Pass { secret }.'),
+    validKeys.schedule,
+  )
+  const { secret } = schedule
+  if (typeof secret !== 'string' || secret.length < 16) {
+    throw optionError(
+      'schedule.secret',
+      'must be at least 16 characters',
+      'Generate one with openssl rand -hex 32.',
+    )
+  }
+  return { secret }
+}
+
+const isLabelMap = (value: unknown): value is Record<string, string> =>
+  isObject(value) &&
+  Object.keys(value).length > 0 &&
+  Object.values(value).every((label) => typeof label === 'string' && label.trim() !== '')
+
+const resolveGroupLabel = (value: unknown): string | Record<string, string> => {
+  if (typeof value === 'string' && value.trim() !== '') {
+    return value
+  }
+  if (isLabelMap(value)) {
+    return value
+  }
+  throw optionError(
+    'admin.groupLabel',
+    `expected a non-empty string or an object of strings per language, received ${describe(value)}`,
+    "Example: 'Site pages' or { en: 'Site pages', de: 'Seiten' }.",
+  )
+}
+
+const resolveAdmin = (admin: AdminOptions | undefined): ResolvedOptions['admin'] => {
+  if (admin === undefined) {
+    return { groupLabel: defaults.groupLabel }
+  }
+  rejectUnknownKeys('admin', expectObject('admin', admin, 'Pass { groupLabel }.'), validKeys.admin)
+  return {
+    groupLabel:
+      admin.groupLabel === undefined ? defaults.groupLabel : resolveGroupLabel(admin.groupLabel),
+  }
+}
+
+/**
+ * Validates every option when the config is built and fills in the defaults. Throws
+ * `optionError`s: unknown keys at any level, wrong types, and values that cannot work.
+ */
+export const resolveOptions = (input: GitPagesOptions | undefined): ResolvedOptions => {
+  if (!isObject(input)) {
     throw optionError(
       'options',
       `expected an object, received ${kindOf(input)}`,
-      `Pass { ${optionNames.join(', ')} } or leave it out.`,
+      'Pass { sections, pages }.',
     )
   }
-  rejectUnknownOptions(input ?? {})
-  const { collections = defaults.collections, disabled = defaults.disabled } = input ?? {}
+  rejectUnknownKeys('', input, validKeys.options)
+  const { access, contentDir = defaults.contentDir, disabled = false, rootDir } = input
 
   if (typeof disabled !== 'boolean') {
     throw optionError(
@@ -86,22 +582,36 @@ export const resolveOptions = (
       'Pass true or false.',
     )
   }
-  if (!isPlainObject(collections)) {
+  if (access !== undefined && typeof access !== 'function') {
     throw optionError(
-      'collections',
-      `expected an object, received ${kindOf(collections)}`,
-      'Pass { [collectionSlug]: true }.',
+      'access',
+      `expected a function, received ${kindOf(access)}`,
+      'Pass ({ action, page, req }) => boolean.',
     )
   }
-  for (const [slug, enabled] of Object.entries(collections)) {
-    if (enabled !== true) {
-      throw optionError(
-        'collections',
-        `"${slug}" expected true, received ${String(enabled)}`,
-        'Set it to true or remove it.',
-      )
-    }
+  if (rootDir !== undefined && (typeof rootDir !== 'string' || !path.isAbsolute(rootDir))) {
+    throw optionError(
+      'rootDir',
+      `${describe(rootDir)} is not absolute`,
+      'Resolve it with path.resolve(…).',
+    )
   }
 
-  return { collections: Object.keys(collections), disabled }
+  const sections = resolveSections(input.sections)
+  return {
+    access: access ?? null,
+    admin: resolveAdmin(input.admin),
+    contentDir: relativePath('contentDir', contentDir, false),
+    disabled,
+    github: resolveGitHub(input.github),
+    media: resolveMedia(input.media),
+    pages: resolvePages(
+      input.pages,
+      sections.map(({ slug }) => slug),
+    ),
+    preview: resolvePreview(input.preview),
+    rootDir: rootDir ?? null,
+    schedule: resolveSchedule(input.schedule),
+    sections,
+  }
 }

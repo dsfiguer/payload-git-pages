@@ -1,94 +1,57 @@
-import type { CollectionConfig, Config, Field } from 'payload'
+import type { Config } from 'payload'
+import { deepMergeSimple } from 'payload/shared'
 
-import { optionError, resolveOptions, type PayloadGitPagesOptions } from './options.js'
+import { type GitPagesOptions, resolveOptions } from './options.js'
+import { createSchemaCollection } from './payload/schemaCollection.js'
+import { createRuntime } from './runtime.js'
+import { gitPagesEn } from './translations.js'
 
-export type { PayloadGitPagesOptions }
+export { imageField, linkField } from './fields/helpers.js'
+export type {
+  AccessAction,
+  AccessArgs,
+  AdminOptions,
+  GitHubOptions,
+  GitPagesOptions,
+  MediaOptions,
+  PreviewOptions,
+  ScheduleOptions,
+} from './options.js'
+export type { GitPagesTranslations } from './translations.js'
+export type {
+  ImageValue,
+  PageContent,
+  PageDefinition,
+  PreviewBreakpoint,
+  SectionDefinition,
+  Seo,
+} from './types.js'
 
-const itemsSlug = 'example-items'
-const clientComponentPath = '@dsfiguer/payload-git-pages/client#BeforeDashboardClient'
-const serverComponentPath = '@dsfiguer/payload-git-pages/rsc#BeforeDashboardServer'
-
-const addedField = (): Field => ({
-  name: 'addedByPlugin',
-  type: 'text',
-  admin: { position: 'sidebar' },
-})
-
-const itemsCollection = (): CollectionConfig => ({
-  slug: itemsSlug,
-  fields: [{ name: 'title', type: 'text' }],
-})
-
-const payloadDefaultUsers = (config: Config): CollectionConfig | undefined =>
-  config.admin?.user || config.collections?.some(({ auth }) => auth)
-    ? undefined
-    : { slug: 'users', admin: { useAsTitle: 'email' }, auth: true, fields: [] }
-
-export const payloadGitPages =
-  (input?: PayloadGitPagesOptions) =>
+export const gitPages =
+  (input: GitPagesOptions) =>
   (config: Config): Config => {
     const options = resolveOptions(input)
-    const defaultUsers = payloadDefaultUsers(config)
-    const ownCollections = [...(config.collections ?? []), itemsCollection()]
-    const known = [...ownCollections, ...(defaultUsers ? [defaultUsers] : [])].map(
-      ({ slug }) => slug,
+    const runtime = createRuntime(options)
+    // English under every admin language (a language without our keys would show them raw);
+    // the host's own translations win.
+    const languages = Object.keys(config.i18n?.supportedLanguages ?? { en: true })
+    const defaults = Object.fromEntries(
+      languages.map((language) => [language, { 'git-pages': gitPagesEn }]),
     )
-
-    for (const slug of options.collections) {
-      if (!known.includes(slug)) {
-        throw optionError(
-          'collections',
-          `no collection with slug "${slug}"`,
-          `Use one of: ${known.join(', ')}.`,
-        )
-      }
-    }
-
-    const withAddedField = (collection: CollectionConfig): CollectionConfig =>
-      options.collections.includes(collection.slug)
-        ? { ...collection, fields: [...collection.fields, addedField()] }
-        : collection
-    const collections = ownCollections.map(withAddedField)
-    if (defaultUsers && options.collections.includes(defaultUsers.slug)) {
-      collections.push(withAddedField(defaultUsers))
-    }
-
-    const admin: NonNullable<Config['admin']> = {
-      ...config.admin,
-      dependencies: {
-        ...config.admin?.dependencies,
-        [clientComponentPath]: { path: clientComponentPath, type: 'component' },
-        [serverComponentPath]: { path: serverComponentPath, type: 'component' },
-      },
-    }
-
-    if (options.disabled) {
-      return { ...config, admin, collections }
-    }
 
     return {
       ...config,
-      admin: {
-        ...admin,
-        components: {
-          ...admin.components,
-          beforeDashboard: [
-            ...(admin.components?.beforeDashboard ?? []),
-            clientComponentPath,
-            serverComponentPath,
-          ],
-        },
+      collections: [...(config.collections ?? []), createSchemaCollection(options, config)],
+      custom: { ...config.custom, gitPages: runtime },
+      i18n: {
+        ...config.i18n,
+        translations: deepMergeSimple(defaults, config.i18n?.translations ?? {}),
       },
-      collections,
-      onInit: async (payload) => {
-        await config.onInit?.(payload)
-        const { totalDocs } = await payload.count({ collection: itemsSlug })
-        if (totalDocs === 0) {
-          await payload.create({
-            collection: itemsSlug,
-            data: { title: 'Created by payload-git-pages' },
-          })
-        }
-      },
+      onInit: options.disabled
+        ? config.onInit
+        : async (payload) => {
+            await config.onInit?.(payload)
+            runtime.engineFor(payload)
+          },
     }
   }
