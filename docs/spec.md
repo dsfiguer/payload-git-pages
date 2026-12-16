@@ -98,10 +98,10 @@ Owner, walkthrough round 2: menus and other site-wide content must be editable a
 ## 3b. Saved-draft view
 Owner, walkthrough round 2: the preview toolbar's open-in-new-window button shows the saved draft, not the live site.
 - The toolbar button opens `preview.draftUrl({ slug, locale })` (for a global: its `previewPage`). Label "Open the saved draft in a new window"; title adds "Unsaved changes are not shown." The header's open button keeps opening the published page; label "Open the published page in a new window".
-- Server export `@dsfiguer/payload-git-pages/server`: `loadDocument({ payload, headers, kind?, slug, draft })` returns the raw JSON to pass to `getPage`/`getGlobal`. With `draft: true` it returns the saved draft when one exists and the request's Payload user (`payload.auth({ headers })`) passes the plugin's `read` access for that document; otherwise the live file. It reads through the plugin's storage, so on GitHub sites it fetches drafts from GitHub (drafts are committed with `[skip ci]` and are not in the deployed build). Without a user it never reveals a draft.
+- Server export `@dsfiguer/payload-git-pages/server`: `loadDraft({ payload, headers, kind?, slug })` returns the saved draft's raw JSON (to pass to `getPage`/`getGlobal`), or `null` when there is no draft, no Payload user (`payload.auth({ headers })`), or the user fails the plugin's `read` access for that document. It reads through the plugin's storage, so on GitHub sites it fetches drafts from GitHub (drafts are committed with `[skip ci]` and are not in the deployed build). Storage errors (GitHub rate limit, auth, upstream) are thrown. The site keeps reading live files itself, so public requests never call GitHub.
 - The site decides when to ask for drafts; the plugin's convention is the `draft=1` query param. In draft view the site loads drafts for the page and every global it shows, so a menu draft is visible on its preview page.
 - Draft view responses must not be cached: the helper is for dynamic rendering only (documented).
-- Dev app: the site page and header use `loadDocument` with `draft` from `?draft=1`, and show a small "Draft preview" bar when a draft was shown.
+- Dev app: the site page and header read live files and call `loadDraft` when `?draft=1`, and show a small "Draft preview" bar when a draft was shown.
 
 ## 4. Error messages
 Option errors, form `[@dsfiguer/payload-git-pages] <option>: <problem>. <fix>`:
@@ -118,6 +118,7 @@ Option errors, form `[@dsfiguer/payload-git-pages] <option>: <problem>. <fix>`:
 - `pages.<slug>.sections.<id>.type: no section type "<type>". Use one of: <slugs>.`
 - `sections.<slug>.fields.<path>: expected a field object with a string type, received <kind>. Pass Payload fields: objects with a type.` (also for `fields`, `blocks` and `tabs` that are not arrays of such objects)
 - `preview.draftUrl: expected a function, received <kind>. Pass ({ slug, locale }) => string.`
+- `preview.draftUrl: set without preview.url. Set preview.url too.`
 - `preview.url: expected a function, received <kind>. Pass ({ slug, locale }) => string.`
 - `preview.breakpoints[<i>]: width and height must be positive whole numbers. Example: { label: 'Tablet', width: 768, height: 1024 }.`
 - `github.repo: "<value>" is not owner/name. Example: 'acme/site'.`

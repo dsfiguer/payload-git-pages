@@ -37,6 +37,8 @@ export type PageEditorProps = {
   canEdit: boolean
   /** The `access` option: Publish… and Unschedule are off without it. */
   canPublish: boolean
+  /** The preview's saved-draft view, opened from its toolbar; null without a preview. */
+  draftUrl: null | string
   /** Saves go to GitHub, so a save is live once the host rebuilds. */
   gitHosted: boolean
   /** This locale's values (no fallback): the form's data. */
@@ -87,6 +89,7 @@ function EditorBody({
   breakpoints,
   canEdit,
   canPublish,
+  draftUrl,
   gitHosted,
   initialState,
   locale,
@@ -316,6 +319,7 @@ function EditorBody({
             setView('edit')
             refresh({ reload: true, url: urlWith(id) })
           }}
+          draftUrl={draftUrl}
           page={page}
           previewUrl={previewUrl}
           sections={metas}
@@ -339,7 +343,12 @@ function EditorBody({
           values={values}
         />
         {shownPreviewUrl && (
-          <PreviewPane breakpoints={breakpoints} frame={frame} url={shownPreviewUrl} />
+          <PreviewPane
+            breakpoints={breakpoints}
+            draftUrl={draftUrl}
+            frame={frame}
+            url={shownPreviewUrl}
+          />
         )}
       </div>
     </>

@@ -34,12 +34,15 @@ const STATUS_PILL_STYLES: Record<PageStatus, PillStyle> = {
 const ItemsTable = ({
   heading,
   items,
+  kind,
   t,
   urls,
 }: {
   /** The first column's heading. */
   heading: string
   items: PageListItem[]
+  /** Keeps the heading ids unique across the page's two tables. */
+  kind: DocumentKind
   t: GitPagesT
   urls: AdminUrls
 }) => (
@@ -48,9 +51,9 @@ const ItemsTable = ({
       <table cellPadding="0" cellSpacing="0">
         <thead>
           <tr>
-            <th id="heading-label">{heading}</th>
-            <th id="heading-slug">{t('slug')}</th>
-            <th id="heading-status">{t('status')}</th>
+            <th id={`heading-${kind}-label`}>{heading}</th>
+            <th id={`heading-${kind}-slug`}>{t('slug')}</th>
+            <th id={`heading-${kind}-status`}>{t('status')}</th>
           </tr>
         </thead>
         <tbody>
@@ -132,11 +135,11 @@ const Content = async ({
           </div>
         </header>
         <div className="collection-list__tables">
-          <ItemsTable heading={t('page')} items={pages} t={t} urls={urls} />
+          <ItemsTable heading={t('page')} items={pages} kind="page" t={t} urls={urls} />
           {globals.length > 0 && (
             <section className="git-pages-list__section">
               <h2 className="git-pages-list__section-title">{t('components')}</h2>
-              <ItemsTable heading={t('name')} items={globals} t={t} urls={urls} />
+              <ItemsTable heading={t('name')} items={globals} kind="global" t={t} urls={urls} />
             </section>
           )}
         </div>

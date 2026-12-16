@@ -23,6 +23,7 @@ type Listing = { current: null | StoredContent; versions: VersionItem[] }
 export function VersionsView({
   breakpoints,
   dirty,
+  draftUrl,
   mediaPublicPath,
   onRestore,
   page,
@@ -33,6 +34,7 @@ export function VersionsView({
   breakpoints: PreviewBreakpoint[]
   /** The form has unsaved edits, which a restore would replace. */
   dirty: boolean
+  draftUrl: null | string
   mediaPublicPath: string
   /** Loads the version into the editor, unsaved. */
   onRestore: (id: string) => void
@@ -205,6 +207,7 @@ export function VersionsView({
             <ContentPreview
               breakpoints={breakpoints}
               content={after}
+              draftUrl={draftUrl}
               mediaPublicPath={mediaPublicPath}
               page={page}
               previewUrl={previewUrl}

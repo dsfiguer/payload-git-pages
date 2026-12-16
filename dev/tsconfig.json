@@ -11,6 +11,7 @@
       "@dsfiguer/payload-git-pages": ["../src/index.ts"],
       "@dsfiguer/payload-git-pages/client": ["../src/exports/client.ts"],
       "@dsfiguer/payload-git-pages/rsc": ["../src/exports/rsc.ts"],
+      "@dsfiguer/payload-git-pages/server": ["../src/exports/server.ts"],
       "@dsfiguer/payload-git-pages/site": ["../src/exports/site.ts"],
       "@dsfiguer/payload-git-pages/site-client": ["../src/exports/site-client.ts"]
     },

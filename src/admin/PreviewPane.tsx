@@ -44,10 +44,13 @@ function ToolbarMenu({ items, label }: { items: MenuItem[]; label: string }) {
 /** The preview iframe with its toolbar: device, size, zoom and open in a new window. */
 export function PreviewPane({
   breakpoints,
+  draftUrl,
   frame,
   url,
 }: {
   breakpoints: PreviewBreakpoint[]
+  /** What the new-window button opens: the saved draft. Without it, the button is left out. */
+  draftUrl: null | string
   frame: RefObject<HTMLIFrameElement | null>
   url: string
 }): React.JSX.Element {
@@ -132,17 +135,19 @@ export function PreviewPane({
           }))}
           label={zoomLabel(zoom)}
         />
-        {/* A new tab shows saved content only: there's no editor to feed it. */}
-        <a
-          aria-label={t('openNewWindow')}
-          className="pb-icon-link"
-          href={url}
-          rel="noreferrer"
-          target="_blank"
-          title={t('openNewWindowTitle')}
-        >
-          <ExternalLinkIcon />
-        </a>
+        {/* A new tab shows the saved draft only: there's no editor to feed it. */}
+        {draftUrl && (
+          <a
+            aria-label={t('openNewWindow')}
+            className="pb-icon-link"
+            href={draftUrl}
+            rel="noreferrer"
+            target="_blank"
+            title={t('openNewWindowTitle')}
+          >
+            <ExternalLinkIcon />
+          </a>
+        )}
       </div>
       <div className="pb-preview__area" ref={areaRef}>
         {/* Sized to the scaled iframe so scrollbars and centering match what is visible. */}

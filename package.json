@@ -36,6 +36,10 @@
       "types": "./src/exports/rsc.ts",
       "default": "./src/exports/rsc.ts"
     },
+    "./server": {
+      "types": "./src/exports/server.ts",
+      "default": "./src/exports/server.ts"
+    },
     "./site": {
       "types": "./src/exports/site.ts",
       "default": "./src/exports/site.ts"
@@ -60,6 +64,10 @@
       "./rsc": {
         "types": "./dist/exports/rsc.d.ts",
         "default": "./dist/exports/rsc.js"
+      },
+      "./server": {
+        "types": "./dist/exports/server.d.ts",
+        "default": "./dist/exports/server.js"
       },
       "./site": {
         "types": "./dist/exports/site.d.ts",

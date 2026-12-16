@@ -1,5 +1,5 @@
 /* The page list borrows Payload's list view classes (.collection-list, .list-header, .table); this
-   adds the rhythm for the second, "Site-wide" table and keeps the count line under the title. */
+   adds the rhythm for the second, "Components" table and keeps the count line under the title. */
 
 .git-pages-list .list-header__after-header-content .collection-list__sub-header {
   margin: 0;

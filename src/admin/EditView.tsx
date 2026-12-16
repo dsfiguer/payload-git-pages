@@ -54,6 +54,7 @@ const loadEditorProps = async ({
       : undefined,
     state.themeEnabled ? { defaultValue: state.themeDefault } : null,
   )
+  const previewSlug = page.kind === 'global' ? (page.previewPage ?? page.slug) : page.slug
   return {
     breakpoints: options.preview.breakpoints,
     gitHosted: options.github !== null,
@@ -62,11 +63,8 @@ const loadEditorProps = async ({
     locale,
     mediaPublicPath: options.media.publicPath,
     page,
-    previewUrl:
-      options.preview.url?.({
-        locale,
-        slug: page.kind === 'global' ? (page.previewPage ?? page.slug) : page.slug,
-      }) ?? null,
+    draftUrl: options.preview.draftUrl?.({ locale, slug: previewSlug }) ?? null,
+    previewUrl: options.preview.url?.({ locale, slug: previewSlug }) ?? null,
     restoredFrom,
     scheduleEnabled: options.schedule !== null,
     sections: sectionMetas(options.sections),

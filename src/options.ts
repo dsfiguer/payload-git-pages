@@ -61,6 +61,12 @@ export type PreviewOptions = {
    */
   breakpoints?: PreviewBreakpoint[]
   /**
+   * Where the saved draft of a page is shown, opened from the preview toolbar's new-window
+   * button; may be relative. `locale` is null without localization. Defaults to `url` with
+   * `draft=1` added to its query. Needs `loadDraft` (from the `/server` export) on the site.
+   */
+  draftUrl?: PreviewUrlFunction
+  /**
    * Where the live preview loads the page; may be relative. `locale` is null without
    * localization. Defaults to no preview.
    */
@@ -169,7 +175,11 @@ export type ResolvedOptions = {
   links: { extra: LinksExtraFunction | null; pageUrl: PageUrlFunction }
   media: { dir: string; maxBytes: number; maxWidth: number; publicPath: string }
   pages: PageDefinition[]
-  preview: { breakpoints: PreviewBreakpoint[]; url: null | PreviewUrlFunction }
+  preview: {
+    breakpoints: PreviewBreakpoint[]
+    draftUrl: null | PreviewUrlFunction
+    url: null | PreviewUrlFunction
+  }
   rootDir: null | string
   schedule: null | ScheduleOptions
   sections: SectionDefinition[]
@@ -224,7 +234,7 @@ const validKeys = {
   ],
   links: ['extra', 'pageUrl'],
   page: ['label', 'sections', 'slug', 'theme'],
-  preview: ['breakpoints', 'url'],
+  preview: ['breakpoints', 'draftUrl', 'url'],
   schedule: ['secret'],
   section: ['fields', 'interfaceName', 'label', 'slug', 'summaryField'],
   sectionReference: ['id', 'type'],
@@ -569,13 +579,24 @@ const resolveBreakpoints = (breakpoints: PreviewBreakpoint[]): PreviewBreakpoint
   return breakpoints
 }
 
+const RELATIVE_BASE = 'http://placeholder'
+
+/** `url` with `draft=1` in its query; a relative URL stays relative, and the hash stays. */
+const withDraftParam = (url: string): string => {
+  const parsed = new URL(url, RELATIVE_BASE)
+  parsed.searchParams.set('draft', '1')
+  return parsed.origin === RELATIVE_BASE
+    ? `${parsed.pathname}${parsed.search}${parsed.hash}`
+    : parsed.href
+}
+
 const resolvePreview = (preview: PreviewOptions | undefined): ResolvedOptions['preview'] => {
   if (preview === undefined) {
-    return { breakpoints: defaultBreakpoints, url: null }
+    return { breakpoints: defaultBreakpoints, draftUrl: null, url: null }
   }
   rejectUnknownKeys(
     'preview',
-    expectObject('preview', preview, 'Pass { url, breakpoints }.'),
+    expectObject('preview', preview, 'Pass { url, draftUrl, breakpoints }.'),
     validKeys.preview,
   )
   if (preview.url !== undefined && typeof preview.url !== 'function') {
@@ -585,12 +606,24 @@ const resolvePreview = (preview: PreviewOptions | undefined): ResolvedOptions['p
       'Pass ({ slug, locale }) => string.',
     )
   }
+  if (preview.draftUrl !== undefined && typeof preview.draftUrl !== 'function') {
+    throw optionError(
+      'preview.draftUrl',
+      `expected a function, received ${kindOf(preview.draftUrl)}`,
+      'Pass ({ slug, locale }) => string.',
+    )
+  }
+  const { url } = preview
+  if (preview.draftUrl !== undefined && url === undefined) {
+    throw optionError('preview.draftUrl', 'set without preview.url', 'Set preview.url too.')
+  }
   return {
     breakpoints:
       preview.breakpoints === undefined
         ? defaultBreakpoints
         : resolveBreakpoints(preview.breakpoints),
-    url: preview.url ?? null,
+    draftUrl: preview.draftUrl ?? (url ? (args) => withDraftParam(url(args)) : null),
+    url: url ?? null,
   }
 }
 

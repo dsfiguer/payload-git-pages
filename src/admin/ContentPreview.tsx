@@ -15,6 +15,7 @@ const ignore = (): void => {}
 export function ContentPreview({
   breakpoints,
   content,
+  draftUrl,
   mediaPublicPath,
   page,
   previewUrl,
@@ -23,6 +24,7 @@ export function ContentPreview({
 }: {
   breakpoints: PreviewBreakpoint[]
   content: StoredContent
+  draftUrl: null | string
   mediaPublicPath: string
   page: SiteDocument
   previewUrl: string
@@ -35,5 +37,7 @@ export function ContentPreview({
   const shown = usePageContent(page, sections, content, themeDefault)
   const withUrls = useMemo(() => withMediaUrls(shown, mediaUrl), [shown, mediaUrl])
   usePreviewBridge(frame, previewUrl, page, withUrls, ignore, ignore)
-  return <PreviewPane breakpoints={breakpoints} frame={frame} url={previewUrl} />
+  return (
+    <PreviewPane breakpoints={breakpoints} draftUrl={draftUrl} frame={frame} url={previewUrl} />
+  )
 }
