@@ -90,6 +90,7 @@ export function Sections({
   const { sections: values, theme = 'light' } = useLivePage(initial)
   return (
     <main className={`theme-${theme}`} style={themeStyles[theme]}>
+      <style>{'.theme-dark a { color: #93c5fd; }'}</style>
       {sections.map(({ id, type }) => {
         const section = values[id]
         if (!section) {
