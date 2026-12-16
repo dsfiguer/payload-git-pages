@@ -2,7 +2,8 @@
 
 /* oxlint-disable next/no-img-element -- the images come from the plugin's media route, not a path next/image can optimize */
 
-import React from 'react'
+import { ChevronIcon, FieldDiffContainer, FieldDiffLabel, useTranslation } from '@payloadcms/ui'
+import React, { useState } from 'react'
 
 import { type FieldChange, type SectionDiff, type WordPart, wordDiff } from '../shared/diff.js'
 import type { ImageValue } from '../types.js'
@@ -10,76 +11,175 @@ import { useT } from './editorText.js'
 
 const DIFF_STATUS = { added: 'diffAdded', changed: 'diffChanged', removed: 'diffRemoved' } as const
 
+const countChanges = (changes: FieldChange[]): number =>
+  changes.reduce(
+    (total, change) =>
+      total +
+      (change.kind === 'array'
+        ? change.items.reduce((sum, item) => sum + Math.max(1, countChanges(item.changes)), 0)
+        : 1),
+    0,
+  )
+
+/**
+ * Payload's version diff markup (`.render-field-diffs`, `.diff-collapser`, `.field-diff-container`,
+ * `.html-diff`): the old value on the left, the new one on the right, each section collapsible.
+ */
 export function DiffView({ diffs }: { diffs: SectionDiff[] }): React.JSX.Element {
   const t = useT()
   if (diffs.length === 0) {
-    return <p className="pb-empty">{t('noDifferences')}</p>
+    return <p className="pb-diff__empty">{t('noDifferences')}</p>
   }
   return (
-    <div className="pb-diff">
+    <div className="render-field-diffs pb-diff">
       {diffs.map((diff) => (
-        <section className="pb-diff__section" key={diff.id}>
-          <h3>{diff.label}</h3>
-          <Changes changes={diff.changes} />
-        </section>
+        <div className="render-field-diffs__field" key={diff.id}>
+          <Collapser changeCount={countChanges(diff.changes)} label={diff.label}>
+            <Changes changes={diff.changes} nestingLevel={1} />
+          </Collapser>
+        </div>
       ))}
     </div>
   )
 }
 
-function DiffWord({ part }: { part: WordPart }): React.JSX.Element {
-  if (part.op === 'del') {
-    return <del>{part.text}</del>
-  }
-  return part.op === 'add' ? <ins>{part.text}</ins> : <span>{part.text}</span>
-}
-
-function Thumbnail({ value }: { value: ImageValue | null }) {
-  const t = useT()
-  return value ? (
-    <img alt={value.alt} src={value.src} />
-  ) : (
-    <span className="pb-diff__none">{t('noImage')}</span>
+function Collapser({
+  changeCount,
+  children,
+  hideGutter = false,
+  label,
+}: {
+  changeCount: number
+  children: React.ReactNode
+  /** Payload hides the gutter of an array row, so its fields keep the array's nesting level. */
+  hideGutter?: boolean
+  label: string
+}): React.JSX.Element {
+  const { t } = useTranslation()
+  const [collapsed, setCollapsed] = useState(false)
+  return (
+    <div className="diff-collapser">
+      <FieldDiffLabel>
+        <button
+          aria-expanded={!collapsed}
+          className="diff-collapser__toggle-button"
+          onClick={() => setCollapsed(!collapsed)}
+          type="button"
+        >
+          <span className="diff-collapser__label">{label}</span>
+          <ChevronIcon direction={collapsed ? 'right' : 'down'} size="small" />
+        </button>
+        {collapsed && changeCount > 0 && (
+          <span className="diff-collapser__field-change-count">
+            {t('version:changedFieldsCount', { count: changeCount })}
+          </span>
+        )}
+      </FieldDiffLabel>
+      <div
+        className={[
+          'diff-collapser__content',
+          collapsed && 'diff-collapser__content--is-collapsed',
+          hideGutter && 'diff-collapser__content--hide-gutter',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
+        {children}
+      </div>
+    </div>
   )
 }
 
-function Changes({ changes }: { changes: FieldChange[] }) {
-  const t = useT()
+/** One side of a text diff: unchanged words plus the words only this side has, highlighted. */
+function TextSide({ parts, side }: { parts: WordPart[]; side: 'new' | 'old' }) {
   return (
-    <>
-      {changes.map((change) => (
-        <div className="pb-diff__field" key={change.path}>
-          <h4>{change.label}</h4>
-          {change.kind === 'text' && (
-            <p className="pb-diff__text">
-              {wordDiff(change.before, change.after).map((part, index) => (
-                // The parts of one diff never reorder, so their position is a stable key.
-                // oxlint-disable-next-line react/no-array-index-key
-                <DiffWord key={index} part={part} />
-              ))}
-            </p>
-          )}
-          {change.kind === 'value' && (
-            <p className="pb-diff__text">
-              <del>{change.before}</del> <ins>{change.after}</ins>
-            </p>
-          )}
-          {change.kind === 'image' && (
-            <div className="pb-diff__images">
-              <Thumbnail value={change.before} />
-              <span aria-hidden>→</span>
-              <Thumbnail value={change.after} />
+    <div className={`html-diff__diff-${side} html-diff`}>
+      <p>
+        {parts.map((part, index) =>
+          part.op === 'same' ? (
+            // The parts of one diff never reorder, so their position is a stable key.
+            // oxlint-disable-next-line react/no-array-index-key
+            <span key={index}>{part.text}</span>
+          ) : (
+            <span
+              data-match-type={part.op === 'add' ? 'create' : 'delete'}
+              // oxlint-disable-next-line react/no-array-index-key
+              key={index}
+            >
+              {part.text}
+            </span>
+          ),
+        )}
+      </p>
+    </div>
+  )
+}
+
+function DiffImage({ value }: { value: ImageValue | null }) {
+  const t = useT()
+  return value ? (
+    <img alt={value.alt} className="pb-diff__image" src={value.src} />
+  ) : (
+    <span className="html-diff-no-value">{t('noImage')}</span>
+  )
+}
+
+function FieldDiff({ change, nestingLevel }: { change: FieldChange; nestingLevel: number }) {
+  const t = useT()
+  const { i18n } = useTranslation()
+  if (change.kind === 'array') {
+    return (
+      <Collapser changeCount={countChanges([change])} label={change.label}>
+        <div className="render-field-diffs">
+          {change.items.map((item) => (
+            <div className="render-field-diffs__field" key={item.index}>
+              <Collapser
+                changeCount={countChanges(item.changes)}
+                hideGutter
+                label={t('diffItem', { n: item.index + 1, status: t(DIFF_STATUS[item.status]) })}
+              >
+                <Changes changes={item.changes} nestingLevel={nestingLevel + 1} />
+              </Collapser>
             </div>
-          )}
-          {change.kind === 'array' &&
-            change.items.map((item) => (
-              <div className="pb-diff__item" key={item.index}>
-                <h5>{t('diffItem', { n: item.index + 1, status: t(DIFF_STATUS[item.status]) })}</h5>
-                <Changes changes={item.changes} />
-              </div>
-            ))}
+          ))}
+        </div>
+      </Collapser>
+    )
+  }
+  const sides =
+    change.kind === 'image'
+      ? { From: <DiffImage value={change.before} />, To: <DiffImage value={change.after} /> }
+      : textSides(change.kind === 'text' ? wordDiff(change.before, change.after) : valueParts(change))
+  return (
+    <FieldDiffContainer
+      className={change.kind === 'image' ? undefined : 'text-diff'}
+      From={sides.From}
+      i18n={i18n}
+      label={{ label: change.label }}
+      nestingLevel={nestingLevel}
+      To={sides.To}
+    />
+  )
+}
+
+const valueParts = (change: { after: string; before: string }): WordPart[] => [
+  { op: 'del', text: change.before },
+  { op: 'add', text: change.after },
+]
+
+const textSides = (parts: WordPart[]) => ({
+  From: <TextSide parts={parts.filter((part) => part.op !== 'add')} side="old" />,
+  To: <TextSide parts={parts.filter((part) => part.op !== 'del')} side="new" />,
+})
+
+function Changes({ changes, nestingLevel }: { changes: FieldChange[]; nestingLevel: number }) {
+  return (
+    <div className="render-field-diffs">
+      {changes.map((change) => (
+        <div className="render-field-diffs__field" key={change.path}>
+          <FieldDiff change={change} nestingLevel={nestingLevel} />
         </div>
       ))}
-    </>
+    </div>
   )
 }

@@ -319,7 +319,6 @@ function EditorBody({
             setView('edit')
             refresh({ reload: true, url: urlWith(id) })
           }}
-          draftUrl={draftUrl}
           page={page}
           previewUrl={previewUrl}
           sections={metas}

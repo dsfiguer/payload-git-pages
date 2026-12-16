@@ -71,7 +71,7 @@ Runtime (same as old unless noted):
 - Scheduling: a scheduled draft is validated when scheduled and on each save. publish-due publishes every due draft in one commit, re-validating each against the current config (new); invalid or live-file-changed drafts become Needs review.
 - Statuses: Published, Draft, Scheduled, Needs review, Unreadable (invalid JSON opens empty with a warning), Not committed (local only).
 - Unknown sections and fields in the JSON are kept on save and listed in a notice.
-- Versions: newest 50 commits of the page file, field-by-field diff against the saved page or another version, preview, Restore into the editor without saving.
+- Versions: newest 50 commits of the page file in Payload's versions table (saved, description, author, version ID, a "Current" pill on the newest). Opening one shows Payload's compare layout: "Comparing against" (default: the version before it; the oldest compares against the published page) and "Currently viewing" with Restore; old values left, new right, sections collapsible; a Preview sub-tab renders the version, without the saved-draft new-window link. Restore loads it into the editor without saving.
 - Images: JPEG, PNG, WebP, AVIF, GIF up to `media.maxBytes`; scaled to `media.maxWidth`, metadata stripped via the config's `sharp` (animated stored as uploaded); content-hash file name; served by the admin route with nosniff and private cache; never deleted automatically.
 - Access: user of `admin.user` that passes its `access.admin`, then `access`. 401 without such a user; 403 when refused. Unreadable pages left out of the list.
 - `[skip ci]` prefix on draft, schedule, unschedule, discard and image commits when `github.skipCi`.

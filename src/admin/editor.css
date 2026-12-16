@@ -502,97 +502,79 @@
   }
 }
 
-/* Versions tab */
+/* Versions tab: Payload's versions table and compare view classes. The editor already sits in a
+   gutter, so their own side padding is dropped. */
 .pb-versions {
-  display: grid;
-  gap: var(--base);
-  grid-template-columns: minmax(200px, 280px) 1fr;
-  padding: var(--base);
+  padding-bottom: calc(var(--base) * 2);
 }
-.pb-versions__list ul {
-  list-style: none;
-  margin: 0 0 var(--base);
-  padding: 0;
+.pb-versions.versions {
+  margin-top: var(--base);
 }
-.pb-versions__list li {
-  border-bottom: 1px solid var(--theme-elevation-100);
+.pb-versions .view-version-controls-top,
+.pb-versions .view-version-controls-bottom {
+  padding-left: 0;
+  padding-right: 0;
 }
-.pb-versions__list li button {
-  background: none;
-  border: 0;
-  color: var(--theme-text);
-  cursor: pointer;
+.pb-versions .view-version-controls-top h2 {
+  margin: 0;
+}
+.pb-versions__title {
   display: flex;
   flex-direction: column;
-  font: inherit;
-  gap: 2px;
-  padding: 8px;
-  text-align: left;
-  width: 100%;
+  gap: calc(var(--base) / 4);
 }
-.pb-versions__list li button span {
+.pb-versions__back,
+.pb-versions__open {
+  all: unset;
+  color: var(--theme-text);
+  cursor: pointer;
+}
+.pb-versions__back {
+  align-items: center;
   color: var(--theme-elevation-500);
+  display: inline-flex;
   font-size: 12px;
+  gap: 4px;
 }
-.pb-versions__list li button[aria-current='true'] {
-  background: var(--theme-elevation-100);
+.pb-versions__back:hover,
+.pb-versions__open:hover {
+  text-decoration: underline;
 }
-.pb-versions__bar {
+.pb-versions__back:focus-visible,
+.pb-versions__open:focus-visible {
+  outline: 2px solid var(--theme-elevation-500);
+  outline-offset: 2px;
+}
+.pb-versions__open {
+  font-weight: 500;
+}
+.pb-versions .table td.cell-id {
+  font-family: var(--font-mono, monospace);
+}
+.pb-versions__shown {
   align-items: center;
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--base);
-  justify-content: space-between;
-  margin-bottom: var(--base);
+  gap: calc(var(--base) / 2);
 }
-.pb-diff__section h3 {
-  margin: 0 0 calc(var(--base) / 2);
+.pb-versions__preview {
+  padding-top: var(--base);
 }
-.pb-diff__field {
-  border-left: 2px solid var(--theme-elevation-150);
-  margin-bottom: var(--base);
-  padding-left: calc(var(--base) / 2);
-}
-.pb-diff__field h4,
-.pb-diff__item h5 {
+.pb-versions__empty,
+.pb-diff__empty {
   color: var(--theme-elevation-500);
-  font-size: 12px;
-  margin: 0 0 4px;
+  margin: var(--base) 0;
 }
-.pb-diff__text {
+.view-version__diff-wrap:has(> .pb-diff__empty)::after {
+  display: none;
+}
+.pb-diff .html-diff p {
   margin: 0;
   white-space: pre-wrap;
 }
-.pb-diff del {
-  background: var(--theme-error-100);
-  color: var(--theme-error-800);
-}
-.pb-diff ins {
-  background: var(--theme-success-100);
-  color: var(--theme-success-800);
-  text-decoration: none;
-}
-.pb-diff__images {
-  align-items: center;
-  display: flex;
-  gap: var(--base);
-}
-.pb-diff__images img {
-  border: 1px solid var(--theme-elevation-150);
-  max-height: 120px;
-  max-width: 200px;
-}
-.pb-diff__none {
-  color: var(--theme-elevation-500);
-  font-style: italic;
-}
-.pb-diff__item {
-  margin-top: calc(var(--base) / 2);
-}
-@media (max-width: 900px) {
-  .pb-versions {
-    grid-template-columns: 1fr;
-  }
+.pb-diff__image {
+  display: block;
+  max-height: 160px;
+  max-width: 100%;
 }
 
 /* Schedule dialog */
