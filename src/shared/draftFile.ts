@@ -13,7 +13,7 @@ export type Blocked = {
   summary?: string
 }
 
-/** A page change not yet live: `<contentDir>/_drafts/<slug>.json`. At most one per page. */
+/** A page's or global's change not yet live: `<contentDir or globalsDir>/_drafts/<slug>.json`. At most one each. */
 export type DraftFile = {
   /** Commit author of the publish; null: the token's owner (or local git config). */
   author: Author | null
@@ -66,7 +66,7 @@ export const parseDraft = (raw: unknown): DraftFile | null => {
     typeof note !== 'string' ||
     !isObject(content) ||
     !isObject(content.sections) ||
-    !isObject(content.seo)
+    !(content.seo === undefined || isObject(content.seo))
   ) {
     return null
   }
@@ -77,7 +77,7 @@ export const parseDraft = (raw: unknown): DraftFile | null => {
     by,
     content: {
       sections: objectEntries(content.sections),
-      seo: content.seo,
+      ...(content.seo === undefined ? {} : { seo: content.seo }),
       ...(isTheme(content.theme) ? { theme: content.theme } : {}),
     },
     note,

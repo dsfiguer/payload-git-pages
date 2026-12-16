@@ -5,7 +5,7 @@ import React, { useId } from 'react'
 
 import type { SectionShape } from '../shared/fields.js'
 import { sectionSummary } from '../shared/summary.js'
-import type { PageDefinition, StoredContent } from '../types.js'
+import type { SiteDocument, StoredContent } from '../types.js'
 import { groupFields, usePageFields } from './clientSections.js'
 import { useT } from './editorText.js'
 import { PageFields } from './payloadAdapter.js'
@@ -14,7 +14,10 @@ export type EditorTab = 'content' | 'seo'
 
 const TABS: readonly EditorTab[] = ['content', 'seo']
 
-/** The Content and SEO tabs: a collapsible per section, headed by its summary, then SEO. */
+/**
+ * The Content and SEO tabs: a collapsible per section, headed by its summary, then SEO. A global
+ * has the sections only, with no tabs.
+ */
 export function PageForm({
   open,
   page,
@@ -26,7 +29,7 @@ export function PageForm({
 }: {
   /** Expanded sections by id. */
   open: Record<string, boolean>
-  page: PageDefinition
+  page: SiteDocument
   sectionShapes: SectionShape[]
   setOpen: React.Dispatch<React.SetStateAction<Record<string, boolean>>>
   setTab: (tab: EditorTab) => void
@@ -37,27 +40,30 @@ export function PageForm({
   const t = useT()
   const idPrefix = useId()
   const clientFields = usePageFields(page.slug)
+  const isPage = page.kind === 'page'
   return (
     <div className="git-pages-editor">
-      <div className="pb-tabs" role="tablist">
-        {TABS.map((name) => (
-          <button
-            aria-controls={`${idPrefix}-panel-${name}`}
-            aria-selected={tab === name}
-            id={`${idPrefix}-tab-${name}`}
-            key={name}
-            onClick={() => setTab(name)}
-            role="tab"
-            type="button"
-          >
-            {t(name)}
-          </button>
-        ))}
-      </div>
+      {isPage && (
+        <div className="pb-tabs" role="tablist">
+          {TABS.map((name) => (
+            <button
+              aria-controls={`${idPrefix}-panel-${name}`}
+              aria-selected={tab === name}
+              id={`${idPrefix}-tab-${name}`}
+              key={name}
+              onClick={() => setTab(name)}
+              role="tab"
+              type="button"
+            >
+              {t(name)}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Hidden, not unmounted, so collapsible state survives tab switches. */}
       <div
-        aria-labelledby={`${idPrefix}-tab-content`}
+        aria-labelledby={isPage ? `${idPrefix}-tab-content` : undefined}
         hidden={tab !== 'content'}
         id={`${idPrefix}-panel-content`}
         role="tabpanel"
@@ -93,14 +99,16 @@ export function PageForm({
         })}
       </div>
 
-      <div
-        aria-labelledby={`${idPrefix}-tab-seo`}
-        hidden={tab !== 'seo'}
-        id={`${idPrefix}-panel-seo`}
-        role="tabpanel"
-      >
-        <PageFields fields={clientFields.seo} pageSlug={page.slug} path="seo" />
-      </div>
+      {isPage && (
+        <div
+          aria-labelledby={`${idPrefix}-tab-seo`}
+          hidden={tab !== 'seo'}
+          id={`${idPrefix}-panel-seo`}
+          role="tabpanel"
+        >
+          <PageFields fields={clientFields.seo} pageSlug={page.slug} path="seo" />
+        </div>
+      )}
     </div>
   )
 }

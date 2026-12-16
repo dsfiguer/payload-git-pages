@@ -26,7 +26,7 @@ Plugin function `gitPages(options)`. Unknown keys are rejected with a "Did you m
 | `media.maxBytes` | `number` | `10485760` | Largest accepted upload. | Positive integer. |
 | `media.maxWidth` | `number` | `2400` | Wider uploads are scaled down. | Positive integer. |
 | `schedule.secret` | `string` | scheduling off | Enables scheduling; bearer token for the publish-due endpoint. | String, at least 16 characters. |
-| `access` | `({ action, kind, page, req }) => boolean \| Promise<boolean>` | admin users | Narrows who may `read`, `edit` or `publish` each page and global. `kind` is `'page'` or `'global'`; `page` is the page's or global's definition. | Function. |
+| `access` | `({ action, kind, page, req }) => boolean \| Promise<boolean>` | admin users | Narrows who may `read`, `edit` or `publish` each page and global. `kind` is `'page'` or `'global'`; `page` is the page's or global's definition, or `null` for list and media checks (media is allowed when either kind is). | Function. |
 | `admin.groupLabel` | `string \| Record<string, string>` | `Site pages` | Label of the sidebar link to the page list (per-language object allowed). | Non-empty. |
 | `theme` | `boolean \| { defaultValue?: 'light' \| 'dark' }` | off | Gives every page a light/dark setting, switched at the top of the editor. `true` means `{ defaultValue: 'light' }`. | Boolean or object; `defaultValue` is `light` or `dark`. |
 | `pages[].theme` | `boolean` | follows `theme` | Turns the page's light/dark setting off (or on, when `theme` is set) for one page. | Boolean; `true` needs the top-level `theme` option. |
@@ -34,7 +34,7 @@ Plugin function `gitPages(options)`. Unknown keys are rejected with a "Did you m
 | `links.extra` | `({ locale, req }) => LinkTarget[] \| Promise<LinkTarget[]>` | none | More entries for the URL picker (blog posts, other routes). `LinkTarget` is `{ label, url }`. | Function; each returned entry needs a non-empty `label` and a `url` that passes the link rule. |
 | `globals` | `GlobalDefinition[]` | none | Site-wide content such as menus and footers: like a page, built from sections, but with no URL of its own. `GlobalDefinition` is `{ slug, label, sections, previewPage? }`. | Array; slugs `^[a-z0-9-]+$`, unique among globals and pages; section ids unique per global, `^[a-z0-9-]+$`; each `type` is a section slug; `label` non-empty; `previewPage` a page slug. |
 | `globals[].previewPage` | `string` | first page | The page shown in the live preview while the global is edited. | A slug from `pages`. |
-| `globalsDir` | `string` | `content/globals` | Global files, relative to the root. | Relative, no `..`, not empty, not equal to `contentDir`. |
+| `globalsDir` | `string` | `content/globals` | Global files, relative to the root. | Relative, no `..`, not empty; not `contentDir`, and neither folder is the other's `_drafts` folder. |
 | `disabled` | `boolean` | `false` | Turn behaviour off. | Boolean. |
 
 Changes from the old API: `git` → `github`; `livePreviewURL`/`previewBreakpoints` → `preview.url`/`preview.breakpoints`; `mediaDir`/`mediaPublicPath`/`maxImageSize`/`maxImageWidth` → `media.*`; `adminGroupLabel` → `admin.groupLabel`.
@@ -117,14 +117,14 @@ Option errors, form `[@dsfiguer/payload-git-pages] <option>: <problem>. <fix>`:
 - `media.maxBytes|media.maxWidth: expected a positive whole number, received <value>. …`
 - `rootDir: "<value>" is not absolute. Resolve it with path.resolve(…).`
 - `schedule.secret: must be at least 16 characters. Generate one with openssl rand -hex 32.`
-- `access: expected a function, received <kind>. Pass ({ action, page, req }) => boolean.`
+- `access: expected a function, received <kind>. Pass ({ action, kind, page, req }) => boolean.`
 - `theme: expected true, false or { defaultValue }, received <kind>. Example: theme: { defaultValue: 'dark' }.`
 - `theme.defaultValue: "<value>" is not a theme. Use 'light' or 'dark'.`
 - `pages.<slug>.theme: the page turns theme on, but the theme option is off. Set theme: true in the plugin options.`
 - `globals: expected an array, received <kind>. Pass [{ slug, label, sections }].`
 - `globals[<i>].slug: "<slug>" is used by a page or another global. Give each page and global its own slug.`
 - `globals.<slug>.previewPage: no page "<slug>". Use one of: <slugs>.`
-- `globalsDir: must differ from contentDir. Example: 'content/globals'.`
+- `globalsDir: "<globalsDir>" overlaps contentDir "<contentDir>" (the same folder, or one is the other's _drafts folder). Use separate folders, such as 'content/globals'.`
 - `links.pageUrl: expected a function, received <kind>. Pass ({ slug, locale }) => string.`
 - `links.extra: expected a function, received <kind>. Pass ({ locale, req }) => [{ label, url }].`
 Runtime, logged and left out of the picker: `links.extra returned an entry without a label or with a URL that is not allowed (<url>).`

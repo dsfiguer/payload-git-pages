@@ -27,6 +27,8 @@ export type {
 } from './options.js'
 export type { GitPagesTranslations } from './translations.js'
 export type {
+  GlobalContent,
+  GlobalDefinition,
   ImageValue,
   PageContent,
   PageDefinition,

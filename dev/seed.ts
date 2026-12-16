@@ -6,7 +6,7 @@ import type { Payload } from 'payload'
 import sharp from 'sharp'
 
 import { normalizePage, serializeContent } from '../src/shared/content.js'
-import { contentDir, mediaDir, pages, sections } from './gitPages.js'
+import { contentDir, globals, globalsDir, mediaDir, pages, sections } from './gitPages.js'
 import { devUser } from './helpers/credentials.js'
 
 const heroImageFile = 'dev-hero.png'
@@ -109,6 +109,31 @@ const pageFiles: Record<string, unknown> = {
   },
 }
 
+const globalFiles: Record<string, unknown> = {
+  header: {
+    sections: {
+      menu: {
+        items: [
+          {
+            id: 'menu-home',
+            link: {
+              en: { label: 'Home', url: '/' },
+              es: { label: 'Inicio', url: '/?locale=es' },
+            },
+          },
+          {
+            id: 'menu-about',
+            link: {
+              en: { label: 'About us', url: '/about-us' },
+              es: { label: 'Sobre nosotros', url: '/about-us?locale=es' },
+            },
+          },
+        ],
+      },
+    },
+  },
+}
+
 const exists = (file: string): Promise<boolean> =>
   fs.access(file).then(
     () => true,
@@ -117,8 +142,10 @@ const exists = (file: string): Promise<boolean> =>
 
 const seedSiteFiles = async (payload: Payload, siteRoot: string): Promise<void> => {
   const pagesDir = path.join(siteRoot, contentDir)
+  const globalsPath = path.join(siteRoot, globalsDir)
   const imagesDir = path.join(siteRoot, mediaDir)
   await fs.mkdir(pagesDir, { recursive: true })
+  await fs.mkdir(globalsPath, { recursive: true })
   await fs.mkdir(imagesDir, { recursive: true })
 
   const imagePath = path.join(imagesDir, heroImageFile)
@@ -140,7 +167,26 @@ const seedSiteFiles = async (payload: Payload, siteRoot: string): Promise<void> 
     const file = path.join(pagesDir, `${slug}.json`)
     const page = pages.find((candidate) => candidate.slug === slug)
     if (page && !(await exists(file))) {
-      const stored = normalizePage(page, sections, content, payload.config.localization)
+      const stored = normalizePage(
+        { ...page, kind: 'page' },
+        sections,
+        content,
+        payload.config.localization,
+      )
+      await fs.writeFile(file, serializeContent(stored))
+    }
+  }
+
+  for (const [slug, content] of Object.entries(globalFiles)) {
+    const file = path.join(globalsPath, `${slug}.json`)
+    const definition = globals.find((candidate) => candidate.slug === slug)
+    if (definition && !(await exists(file))) {
+      const stored = normalizePage(
+        { ...definition, kind: 'global' },
+        sections,
+        content,
+        payload.config.localization,
+      )
       await fs.writeFile(file, serializeContent(stored))
     }
   }

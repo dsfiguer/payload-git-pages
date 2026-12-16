@@ -5,7 +5,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import type { VersionItem } from '../pages/queries.js'
 import { diffPage } from '../shared/diff.js'
-import type { PageDefinition, PreviewBreakpoint, StoredContent, Theme } from '../types.js'
+import type { PreviewBreakpoint, SiteDocument, StoredContent, Theme } from '../types.js'
 import { getJson, useApiUrls } from './api.js'
 import { useLocalization, useSectionShapes } from './clientSections.js'
 import { ContentPreview } from './ContentPreview.js'
@@ -15,7 +15,7 @@ import type { SectionMeta } from './sectionMetas.js'
 
 const CURRENT = 'current'
 const RESTORE_MODAL = 'git-pages-restore-version'
-const NO_CONTENT: StoredContent = { sections: {}, seo: {} }
+const NO_CONTENT: StoredContent = { sections: {} }
 
 type Listing = { current: null | StoredContent; versions: VersionItem[] }
 
@@ -36,7 +36,7 @@ export function VersionsView({
   mediaPublicPath: string
   /** Loads the version into the editor, unsaved. */
   onRestore: (id: string) => void
-  page: PageDefinition
+  page: SiteDocument
   previewUrl: null | string
   sections: readonly SectionMeta[]
   /** The default theme of a page with a light/dark setting; undefined on a page without one. */
@@ -47,6 +47,8 @@ export function VersionsView({
   const urls = useApiUrls()
   const { openModal } = useModal()
   const sectionShapes = useSectionShapes(page, sections)
+  const { kind, slug } = page
+  const documentRef = useMemo(() => ({ kind, slug }), [kind, slug])
   const localization = useLocalization()
   const [listing, setListing] = useState<Listing | null>(null)
   const [failed, setFailed] = useState(false)
@@ -59,7 +61,7 @@ export function VersionsView({
 
   useEffect(() => {
     let cancelled = false
-    getJson<Listing>(urls.versions(page.slug))
+    getJson<Listing>(urls.versions(documentRef))
       .then((result) => {
         if (cancelled) {
           return
@@ -75,7 +77,7 @@ export function VersionsView({
     return () => {
       cancelled = true
     }
-  }, [page.slug, urls])
+  }, [documentRef, urls])
 
   useEffect(() => {
     const wanted = [selected, compare].filter((id): id is string => !!id && id !== CURRENT)
@@ -84,7 +86,7 @@ export function VersionsView({
         continue
       }
       requested.current.add(id)
-      getJson<{ content: StoredContent }>(urls.version(page.slug, id))
+      getJson<{ content: StoredContent }>(urls.version(documentRef, id))
         .then((result) => {
           if (!result.ok) {
             throw new Error(result.failure.message)
@@ -96,7 +98,7 @@ export function VersionsView({
           toast.error(t('couldNotLoadVersion'))
         })
     }
-  }, [compare, page.slug, selected, t, urls])
+  }, [compare, documentRef, selected, t, urls])
 
   const after = selected ? contents[selected] : undefined
   const before = compare === CURRENT ? (listing?.current ?? NO_CONTENT) : contents[compare]

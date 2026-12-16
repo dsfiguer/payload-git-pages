@@ -5,9 +5,9 @@ import type { FieldEngine, RequestContext } from '../payload/fieldEngine.js'
 import type { Runtime } from '../runtime.js'
 import { createLayout, type Layout } from '../shared/layout.js'
 import { asObject } from '../shared/objects.js'
-import { pageTheme, type ResolvedTheme } from '../shared/theme.js'
+import { documentTheme, type ResolvedTheme } from '../shared/theme.js'
 import type { StoragePort } from '../storage/port.js'
-import type { Author, Localization, PageDefinition } from '../types.js'
+import type { Author, Localization, SiteDocument } from '../types.js'
 
 /** `payload.config.sharp`, the image library the host passed to Payload. */
 export type SharpDependency = NonNullable<Payload['config']['sharp']>
@@ -25,9 +25,19 @@ export type PageDeps = {
   storage: StoragePort
 }
 
-/** The page's light/dark setting under the plugin options; null when it has none. */
-export const themeOf = (deps: Pick<PageDeps, 'options'>, page: PageDefinition): ResolvedTheme =>
-  pageTheme(page, deps.options.theme)
+/** The page's light/dark setting under the plugin options; null when it has none (a global never has). */
+export const themeOf = (deps: Pick<PageDeps, 'options'>, page: SiteDocument): ResolvedTheme =>
+  documentTheme(page, deps.options.theme)
+
+/** Every page, then every global, each with its kind. */
+export const documentsOf = (options: ResolvedOptions): SiteDocument[] => [
+  ...options.pages.map((page): SiteDocument => ({ ...page, kind: 'page' })),
+  ...options.globals.map((global): SiteDocument => ({ ...global, kind: 'global' })),
+]
+
+/** The page or global with `slug`; slugs are unique across both. */
+export const findDocument = (options: ResolvedOptions, slug: unknown): SiteDocument | undefined =>
+  documentsOf(options).find((candidate) => candidate.slug === slug)
 
 export const createPageDeps = (
   runtime: Runtime,
@@ -38,6 +48,7 @@ export const createPageDeps = (
   engine: runtime.engineFor(payload),
   layout: createLayout({
     contentDir: runtime.options.contentDir,
+    globalsDir: runtime.options.globalsDir,
     mediaDir: runtime.options.media.dir,
   }),
   localization: payload.config.localization,

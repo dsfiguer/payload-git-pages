@@ -1,5 +1,5 @@
 import type { GitPagesT } from '../translations.js'
-import type { ImageValue, Localization, PageDefinition, StoredContent } from '../types.js'
+import type { ImageValue, Localization, SiteDocument, StoredContent } from '../types.js'
 import {
   type DataField,
   dataFields,
@@ -13,7 +13,7 @@ import { toImageValue } from './images.js'
 import { flattenData, isLocaleObject, localeCodes } from './locales.js'
 import { asObject, type JsonObject } from './objects.js'
 import { richTextPlain } from './richText.js'
-import { seoFields } from './seo.js'
+import { seoFieldsOf } from './seo.js'
 
 export type FieldChange =
   | {
@@ -186,7 +186,7 @@ const diffFields = (
  * a page that stored none shows as `Default`. `t` words the theme entry.
  */
 export const diffPage = (
-  page: PageDefinition,
+  page: SiteDocument,
   sections: readonly SectionShape[],
   before: StoredContent,
   after: StoredContent,
@@ -220,15 +220,19 @@ export const diffPage = (
       diffs.push({ id, changes, label: definition.label })
     }
   }
-  const seoChanges = diffFields(
-    seoFields,
-    read(seoFields, before.seo),
-    read(seoFields, after.seo),
-    'seo',
-    '',
-    context,
-    false,
-  )
+  const seoFields = seoFieldsOf(page)
+  const seoChanges =
+    seoFields.length === 0
+      ? []
+      : diffFields(
+          seoFields,
+          read(seoFields, before.seo),
+          read(seoFields, after.seo),
+          'seo',
+          '',
+          context,
+          false,
+        )
   if (seoChanges.length) {
     diffs.push({ id: 'seo', changes: seoChanges, label: 'SEO' })
   }

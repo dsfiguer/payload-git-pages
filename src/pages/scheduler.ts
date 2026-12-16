@@ -3,8 +3,8 @@ import { normalizePage, serializeContent } from '../shared/content.js'
 import { type Blocked, type DraftFile, serializeDraft } from '../shared/draftFile.js'
 import { slugOfFile } from '../shared/layout.js'
 import type { FileChange } from '../storage/port.js'
-import type { PageDefinition, StoredContent } from '../types.js'
-import type { PageDeps } from './deps.js'
+import type { DocumentKind, SiteDocument, StoredContent } from '../types.js'
+import { documentsOf, type PageDeps } from './deps.js'
 import { encodeText, type LiveFile, readDraft, readLive } from './files.js'
 import { mapLimit, READ_PARALLELISM } from './mapLimit.js'
 
@@ -23,7 +23,7 @@ type Candidate = {
   content: StoredContent
   file: DraftFile
   live: LiveFile
-  page: PageDefinition
+  page: SiteDocument
   /** The draft file's blob sha. */
   sha: string
   slug: string
@@ -39,47 +39,64 @@ const isDue = (file: DraftFile, now: Date): boolean =>
   file.publishAt !== null && Date.parse(file.publishAt) <= now.getTime()
 
 /**
- * Moves every scheduled draft due at `now` onto its page in one commit (one rebuild). Each is
- * checked against the current config first; one that is invalid, or whose live page changed
- * since it was scheduled, stays a draft and becomes Needs review: its `blocked` field says why,
- * and it is left alone by later runs until an editor saves, schedules or publishes it. Plain
- * drafts are left alone.
+ * Moves every scheduled draft of a page or global due at `now` onto its live file in one commit
+ * (one rebuild). Each is checked against the current config first; one that is invalid, or whose
+ * live page changed since it was scheduled, stays a draft and becomes Needs review: its `blocked`
+ * field says why, and it is left alone by later runs until an editor saves, schedules or
+ * publishes it. Plain drafts are left alone.
  * A save between the reads and the commit makes the commit fail with `stale` and writes nothing;
  * the next run tries again.
  */
 export const publishDue = async (deps: PageDeps, now: Date): Promise<PublishDueResult> => {
   const { layout, options, storage } = deps
   const result: PublishDueResult = { blocked: [], invalid: [], published: [], skipped: [] }
-  const slugs = (await storage.list(layout.draftsDir))
-    .map(slugOfFile)
-    .filter((slug) => slug !== null)
-    // A copy made by `map`, so sorting changes nothing shared; `toSorted` needs a newer lib than ES2022.
-    // oxlint-disable-next-line unicorn/no-array-sort
-    .sort()
-
-  const loaded = await mapLimit(slugs, READ_PARALLELISM, async (slug): Promise<Loaded> => {
-    const page = options.pages.find((candidate) => candidate.slug === slug)
-    const stored = await readDraft(deps, slug)
-    if (!page || !stored.file || !stored.sha) {
-      return { slug, state: 'skipped' }
-    }
-    if (!isDue(stored.file, now)) {
-      return { slug, state: 'not-due' }
-    }
-    const live = await readLive(deps, slug)
-    return {
-      slug,
-      state: 'due',
-      candidate: {
-        content: normalizePage(page, options.sections, stored.file.content, deps.localization),
-        file: stored.file,
-        live,
-        page,
-        sha: stored.sha,
-        slug,
-      },
-    }
-  })
+  const draftSlugs = async (kind: DocumentKind): Promise<string[]> =>
+    (await storage.list(layout.draftsDir(kind)))
+      .map(slugOfFile)
+      .filter((slug) => slug !== null)
+      // A copy made by `map`, so sorting changes nothing shared; `toSorted` needs a newer lib than ES2022.
+      // oxlint-disable-next-line unicorn/no-array-sort
+      .sort()
+  const documents = documentsOf(options)
+  const loaded: Loaded[] = []
+  for (const kind of ['page', 'global'] as const) {
+    loaded.push(
+      ...(await mapLimit(
+        await draftSlugs(kind),
+        READ_PARALLELISM,
+        async (slug): Promise<Loaded> => {
+          const page = documents.find(
+            (candidate) => candidate.kind === kind && candidate.slug === slug,
+          )
+          const stored = await readDraft(deps, { kind, slug })
+          if (!page || !stored.file || !stored.sha) {
+            return { slug, state: 'skipped' }
+          }
+          if (!isDue(stored.file, now)) {
+            return { slug, state: 'not-due' }
+          }
+          const live = await readLive(deps, page)
+          return {
+            slug,
+            state: 'due',
+            candidate: {
+              content: normalizePage(
+                page,
+                options.sections,
+                stored.file.content,
+                deps.localization,
+              ),
+              file: stored.file,
+              live,
+              page,
+              sha: stored.sha,
+              slug,
+            },
+          }
+        },
+      )),
+    )
+  }
 
   const toPublish: Candidate[] = []
   const toMark: Marked[] = []
@@ -112,22 +129,22 @@ export const publishDue = async (deps: PageDeps, now: Date): Promise<PublishDueR
 
   const files: FileChange[] = []
   const expect: Record<string, null | string> = {}
-  for (const { live, sha, slug } of [...toPublish, ...toMark.map(({ candidate }) => candidate)]) {
-    expect[layout.pageFile(slug)] = live.sha
-    expect[layout.draftFile(slug)] = sha
+  for (const { live, page, sha } of [...toPublish, ...toMark.map(({ candidate }) => candidate)]) {
+    expect[layout.liveFile(page)] = live.sha
+    expect[layout.draftFile(page)] = sha
   }
   // Every page before any draft is removed, so a failure in between never loses a draft's content.
-  for (const { content, slug } of toPublish) {
-    files.push({ bytes: encodeText(serializeContent(content)), path: layout.pageFile(slug) })
+  for (const { content, page } of toPublish) {
+    files.push({ bytes: encodeText(serializeContent(content)), path: layout.liveFile(page) })
   }
-  for (const { slug } of toPublish) {
-    files.push({ bytes: null, path: layout.draftFile(slug) })
+  for (const { page } of toPublish) {
+    files.push({ bytes: null, path: layout.draftFile(page) })
   }
   for (const { blocked, candidate } of toMark) {
     const marked: DraftFile = { ...candidate.file, blocked }
     files.push({
       bytes: encodeText(serializeDraft(marked)),
-      path: layout.draftFile(candidate.slug),
+      path: layout.draftFile(candidate.page),
     })
   }
 
@@ -146,6 +163,13 @@ export const publishDue = async (deps: PageDeps, now: Date): Promise<PublishDueR
   return result
 }
 
+/** "page(s)" or "global(s)" when all are of one kind, else "item(s)". */
+const nounOf = (candidates: readonly Candidate[]): string => {
+  const kinds = new Set(candidates.map(({ page }) => page.kind))
+  const noun = kinds.size > 1 ? 'item' : kinds.has('global') ? 'global' : 'page'
+  return candidates.length === 1 ? noun : `${noun}s`
+}
+
 const commitMessage = (published: Candidate[], marked: Marked[]): string => {
   const [only] = published
   if (only && published.length === 1 && marked.length === 0) {
@@ -160,7 +184,7 @@ const commitMessage = (published: Candidate[], marked: Marked[]): string => {
   ]
   const title =
     published.length === 0
-      ? `Mark ${marked.length} scheduled ${marked.length === 1 ? 'page' : 'pages'} as needing review`
-      : `Publish ${published.length} scheduled ${published.length === 1 ? 'page' : 'pages'}`
+      ? `Mark ${marked.length} scheduled ${nounOf(marked.map(({ candidate }) => candidate))} as needing review`
+      : `Publish ${published.length} scheduled ${nounOf(published)}`
   return `${title}\n\n${lines.join('\n')}`
 }

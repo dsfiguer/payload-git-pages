@@ -13,12 +13,12 @@ import type { DraftState } from '../shared/status.js'
 import { blobSha } from '../storage/blobSha.js'
 import type { FileChange } from '../storage/port.js'
 import { formatMessage, gitPagesEn } from '../translations.js'
-import type { PageDefinition, StoredContent } from '../types.js'
+import type { SiteDocument, StoredContent } from '../types.js'
 import type { Actor, PageDeps } from './deps.js'
 import { draftStateOf, encodeText, type LiveFile, readDraft, readLive } from './files.js'
 
 export type SaveInput = {
-  /** One locale's page data, as the form holds it, with the page's `theme` when it has one. */
+  /** One locale's page data, as the form holds it, with the page's `theme` when it has one (a global has no `seo` or `theme`). */
   data: PageData
   /** The draft file's sha the editor loaded (`PageState.draftSha`); null: no draft. */
   expectedDraftSha: null | string
@@ -72,19 +72,19 @@ type Built = {
  */
 const buildPage = async (
   deps: PageDeps,
-  page: PageDefinition,
+  page: SiteDocument,
   input: SaveInput,
   validate: 'always' | 'if-scheduled',
   canPublish: boolean,
 ): Promise<Built> => {
-  const [live, stored] = await Promise.all([readLive(deps, page.slug), readDraft(deps, page.slug)])
+  const [live, stored] = await Promise.all([readLive(deps, page), readDraft(deps, page)])
   if (live.sha !== input.expectedSha || stored.sha !== input.expectedDraftSha) {
     throw new GitPagesError('stale')
   }
   requirePublishForScheduled(stored.file, canPublish)
   let raw: unknown = stored.file ? stored.file.content : live.raw
   if (input.from) {
-    const version = await deps.storage.read(deps.layout.pageFile(page.slug), input.from)
+    const version = await deps.storage.read(deps.layout.liveFile(page), input.from)
     if (!version) {
       throw invalidDraft('data', 'versionNotInHistory')
     }
@@ -134,7 +134,7 @@ const putFile = (path: string, bytes: Uint8Array | null): FileChange => ({ bytes
  */
 export const saveDraft = async (
   deps: PageDeps,
-  page: PageDefinition,
+  page: SiteDocument,
   actor: Actor,
   input: SaveInput & { canPublish: boolean },
 ): Promise<{ draft: DraftState | null; saved: boolean }> => {
@@ -145,10 +145,10 @@ export const saveDraft = async (
     'if-scheduled',
     input.canPublish,
   )
-  const draftPath = deps.layout.draftFile(page.slug)
+  const draftPath = deps.layout.draftFile(page)
   const base = {
     author: actor.author,
-    expect: { [deps.layout.pageFile(page.slug)]: live.sha, [draftPath]: draftSha },
+    expect: { [deps.layout.liveFile(page)]: live.sha, [draftPath]: draftSha },
     message: `Draft: ${page.label}`,
     quiet: true,
   }
@@ -185,7 +185,7 @@ export const saveDraft = async (
  */
 export const publishPage = async (
   deps: PageDeps,
-  page: PageDefinition,
+  page: SiteDocument,
   actor: Actor,
   input: SaveInput & { note: string },
 ): Promise<{ saved: boolean; sha: null | string }> => {
@@ -196,8 +196,8 @@ export const publishPage = async (
   if (sha === live.sha && !draftSha) {
     return { saved: false, sha }
   }
-  const pageFile = deps.layout.pageFile(page.slug)
-  const draftFile = deps.layout.draftFile(page.slug)
+  const pageFile = deps.layout.liveFile(page)
+  const draftFile = deps.layout.draftFile(page)
   // The page before its draft, so a failure in between never loses the draft's content.
   const files = [
     ...(sha === live.sha ? [] : [putFile(pageFile, bytes)]),
@@ -219,7 +219,7 @@ export const publishPage = async (
  */
 export const schedulePage = async (
   deps: PageDeps,
-  page: PageDefinition,
+  page: SiteDocument,
   actor: Actor,
   input: SaveInput & { note: string; publishAt: string },
 ): Promise<{ draft: DraftState }> => {
@@ -246,10 +246,10 @@ export const schedulePage = async (
     publishAt,
   }
   const bytes = encodeText(serializeDraft(file))
-  const draftPath = deps.layout.draftFile(page.slug)
+  const draftPath = deps.layout.draftFile(page)
   await deps.storage.commit({
     author: actor.author,
-    expect: { [deps.layout.pageFile(page.slug)]: live.sha, [draftPath]: draftSha },
+    expect: { [deps.layout.liveFile(page)]: live.sha, [draftPath]: draftSha },
     files: [putFile(draftPath, bytes)],
     message: `Schedule ${page.label} for ${publishAt}`,
     quiet: true,
@@ -260,8 +260,8 @@ export const schedulePage = async (
 type DraftAction = { expectedDraftSha: null | string }
 
 /** The page's live file and draft, checked against the draft sha the editor loaded. */
-const readDraftForAction = async (deps: PageDeps, page: PageDefinition, input: DraftAction) => {
-  const [live, stored] = await Promise.all([readLive(deps, page.slug), readDraft(deps, page.slug)])
+const readDraftForAction = async (deps: PageDeps, page: SiteDocument, input: DraftAction) => {
+  const [live, stored] = await Promise.all([readLive(deps, page), readDraft(deps, page)])
   if (stored.sha !== input.expectedDraftSha) {
     throw new GitPagesError('stale')
   }
@@ -271,7 +271,7 @@ const readDraftForAction = async (deps: PageDeps, page: PageDefinition, input: D
 /** Keeps the draft but takes its publish time away. */
 export const unschedulePage = async (
   deps: PageDeps,
-  page: PageDefinition,
+  page: SiteDocument,
   actor: Actor,
   input: DraftAction,
 ): Promise<{ draft: DraftState }> => {
@@ -290,10 +290,10 @@ export const unschedulePage = async (
   }
   const file: DraftFile = { ...stored.file, blocked: null, publishAt: null }
   const bytes = encodeText(serializeDraft(file))
-  const draftPath = deps.layout.draftFile(page.slug)
+  const draftPath = deps.layout.draftFile(page)
   await deps.storage.commit({
     author: actor.author,
-    expect: { [deps.layout.pageFile(page.slug)]: live.sha, [draftPath]: stored.sha },
+    expect: { [deps.layout.liveFile(page)]: live.sha, [draftPath]: stored.sha },
     files: [putFile(draftPath, bytes)],
     message: `Unschedule ${page.label}`,
     quiet: true,
@@ -307,7 +307,7 @@ export const unschedulePage = async (
  */
 export const discardDraft = async (
   deps: PageDeps,
-  page: PageDefinition,
+  page: SiteDocument,
   actor: Actor,
   input: DraftAction & { canPublish: boolean },
 ): Promise<void> => {
@@ -316,10 +316,10 @@ export const discardDraft = async (
     return
   }
   requirePublishForScheduled(stored.file, input.canPublish)
-  const draftPath = deps.layout.draftFile(page.slug)
+  const draftPath = deps.layout.draftFile(page)
   await deps.storage.commit({
     author: actor.author,
-    expect: { [deps.layout.pageFile(page.slug)]: live.sha, [draftPath]: stored.sha },
+    expect: { [deps.layout.liveFile(page)]: live.sha, [draftPath]: stored.sha },
     files: [putFile(draftPath, null)],
     message: `Discard draft of ${page.label}`,
     quiet: true,

@@ -3,7 +3,7 @@
 import { useCallback } from 'react'
 
 import { asObject } from '../shared/objects.js'
-import type { PageContent } from '../types.js'
+import type { DocumentContent } from '../types.js'
 import { useApiUrls } from './api.js'
 
 /**
@@ -52,18 +52,24 @@ const mapImageSources = (value: unknown, toUrl: (src: string) => string): unknow
 
 /** `content` with every image's `src` passed through `toUrl`, for the preview frame. */
 export const withMediaUrls = (
-  content: PageContent,
+  content: DocumentContent,
   toUrl: (src: string) => string,
-): PageContent => ({
-  sections: Object.fromEntries(
+): DocumentContent => {
+  const sections = Object.fromEntries(
     Object.entries(content.sections).map(([id, data]) => [
       id,
       asObject(mapImageSources(data, toUrl)),
     ]),
-  ),
-  seo: {
-    ...content.seo,
-    image: content.seo.image && { ...content.seo.image, src: toUrl(content.seo.image.src) },
-  },
-  ...(content.theme ? { theme: content.theme } : {}),
-})
+  )
+  if (!('seo' in content)) {
+    return { sections }
+  }
+  return {
+    sections,
+    seo: {
+      ...content.seo,
+      image: content.seo.image && { ...content.seo.image, src: toUrl(content.seo.image.src) },
+    },
+    ...(content.theme ? { theme: content.theme } : {}),
+  }
+}

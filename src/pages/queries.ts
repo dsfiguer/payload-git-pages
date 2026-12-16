@@ -3,7 +3,13 @@ import { dataFields } from '../shared/fields.js'
 import { parseJsonBytes } from '../shared/json.js'
 import { slugOfFile } from '../shared/layout.js'
 import { type DraftState, type PageStatus, pageStatus } from '../shared/status.js'
-import type { PageDefinition, SectionDefinition, StoredContent, Theme } from '../types.js'
+import type {
+  DocumentKind,
+  SectionDefinition,
+  SiteDocument,
+  StoredContent,
+  Theme,
+} from '../types.js'
 import type { PageDeps } from './deps.js'
 import { themeOf } from './deps.js'
 import { draftStateOf, readDraft, readLive } from './files.js'
@@ -57,7 +63,7 @@ export type PageListItem = {
 export type VersionItem = { author: string; date: string; id: string; message: string }
 
 export const orphanedPaths = (
-  page: PageDefinition,
+  page: SiteDocument,
   sections: readonly SectionDefinition[],
   content: StoredContent,
 ): string[] =>
@@ -74,14 +80,14 @@ export const orphanedPaths = (
   })
 
 /** One page with its draft, shas, status and dates: one read of each file and one log call. */
-export const loadPage = async (deps: PageDeps, page: PageDefinition): Promise<PageState> => {
+export const loadPage = async (deps: PageDeps, page: SiteDocument): Promise<PageState> => {
   const { layout, options, storage } = deps
   const theme = themeOf(deps, page)
   const [live, stored, log, uncommitted] = await Promise.all([
-    readLive(deps, page.slug),
-    readDraft(deps, page.slug),
-    storage.log(layout.pageFile(page.slug), VERSION_LIMIT),
-    storage.uncommitted(layout.pageFile(page.slug)),
+    readLive(deps, page),
+    readDraft(deps, page),
+    storage.log(layout.liveFile(page), VERSION_LIMIT),
+    storage.uncommitted(layout.liveFile(page)),
   ])
   const content = normalizePage(
     page,
@@ -116,25 +122,26 @@ export const loadPage = async (deps: PageDeps, page: PageDefinition): Promise<Pa
 }
 
 /**
- * The status of each of `pages`. The content and drafts folders are listed once; only pages that
- * have a file are read.
+ * The status of each of `pages`, all of one `kind`. The live and drafts folders are listed once;
+ * only pages that have a file are read.
  */
-export const listPages = async (
+export const listDocuments = async (
   deps: PageDeps,
-  pages: readonly PageDefinition[],
+  kind: DocumentKind,
+  pages: readonly Pick<SiteDocument, 'label' | 'slug'>[],
 ): Promise<PageListItem[]> => {
   const { layout, storage } = deps
   const [liveFiles, draftFiles] = await Promise.all([
-    storage.list(layout.contentDir),
-    storage.list(layout.draftsDir),
+    storage.list(layout.liveDir(kind)),
+    storage.list(layout.draftsDir(kind)),
   ])
   const hasLive = new Set(liveFiles.map(slugOfFile))
   const hasDraft = new Set(draftFiles.map(slugOfFile))
   return mapLimit(pages, READ_PARALLELISM, async ({ label, slug }): Promise<PageListItem> => {
     const [live, stored, uncommitted] = await Promise.all([
-      hasLive.has(slug) ? readLive(deps, slug) : null,
-      hasDraft.has(slug) ? readDraft(deps, slug) : null,
-      hasLive.has(slug) ? storage.uncommitted(layout.pageFile(slug)) : null,
+      hasLive.has(slug) ? readLive(deps, { kind, slug }) : null,
+      hasDraft.has(slug) ? readDraft(deps, { kind, slug }) : null,
+      hasLive.has(slug) ? storage.uncommitted(layout.liveFile({ kind, slug })) : null,
     ])
     const draft =
       stored?.file && stored.sha ? draftStateOf(stored.file, stored.sha, live?.sha ?? null) : null
@@ -155,12 +162,12 @@ export const listPages = async (
 /** The page's saved content and the commits that changed its file, newest first. */
 export const listVersions = async (
   deps: PageDeps,
-  page: PageDefinition,
+  page: SiteDocument,
 ): Promise<{ current: null | StoredContent; versions: VersionItem[] }> => {
   const { layout, options, storage } = deps
   const [live, log] = await Promise.all([
-    readLive(deps, page.slug),
-    storage.log(layout.pageFile(page.slug), VERSION_LIMIT),
+    readLive(deps, page),
+    storage.log(layout.liveFile(page), VERSION_LIMIT),
   ])
   return {
     current:
@@ -177,10 +184,10 @@ export const listVersions = async (
 /** A version's content (`sha`: a commit from `listVersions`); null when it has no file for the page. */
 export const getVersion = async (
   deps: PageDeps,
-  page: PageDefinition,
+  page: SiteDocument,
   sha: string,
 ): Promise<{ content: StoredContent } | null> => {
-  const stored = await deps.storage.read(deps.layout.pageFile(page.slug), sha)
+  const stored = await deps.storage.read(deps.layout.liveFile(page), sha)
   if (!stored) {
     return null
   }

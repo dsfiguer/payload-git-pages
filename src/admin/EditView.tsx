@@ -2,12 +2,13 @@ import { notFound } from 'next/navigation.js'
 import type { AdminViewServerProps, PayloadRequest } from 'payload'
 import React from 'react'
 
-import { canAccess } from '../access.js'
+import { accessArgs, canAccess } from '../access.js'
 import { isCommitSha } from '../endpoints/parse.js'
+import { findDocument } from '../pages/deps.js'
 import { getVersion, listVersions, loadPage } from '../pages/queries.js'
 import { buildPageFormState } from '../payload/formState.js'
-import { getPage } from '../site/index.js'
-import type { PageDefinition } from '../types.js'
+import { flattenDocument } from '../shared/content.js'
+import type { SiteDocument } from '../types.js'
 import { PageEditor, type PageEditorProps } from './PageEditor.js'
 import { sectionMetas } from './sectionMetas.js'
 import { AdminShell, noticeOrThrow, type ShellContext } from './shell.js'
@@ -24,7 +25,7 @@ const loadEditorProps = async ({
 }: {
   deps: ShellContext['deps']
   locale: null | string
-  page: PageDefinition
+  page: SiteDocument
   props: AdminViewServerProps
   req: PayloadRequest
 }): Promise<LoadedProps> => {
@@ -41,12 +42,15 @@ const loadEditorProps = async ({
       : null
   const state = restored ? { ...loaded, content: restored.content } : loaded
   // This locale's values without fallback, as Payload's own edit view shows them.
-  const data = getPage(page, options.sections, state.content, {
-    ...(localization && locale
+  const data = flattenDocument(
+    page,
+    options.sections,
+    state.content,
+    localization && locale
       ? { locale, localization: { ...localization, fallback: false } }
-      : {}),
-    ...(state.themeEnabled ? { theme: { defaultValue: state.themeDefault } } : {}),
-  })
+      : undefined,
+    state.themeEnabled ? { defaultValue: state.themeDefault } : null,
+  )
   return {
     breakpoints: options.preview.breakpoints,
     gitHosted: options.github !== null,
@@ -55,7 +59,11 @@ const loadEditorProps = async ({
     locale,
     mediaPublicPath: options.media.publicPath,
     page,
-    previewUrl: options.preview.url?.({ locale, slug: page.slug }) ?? null,
+    previewUrl:
+      options.preview.url?.({
+        locale,
+        slug: page.kind === 'global' ? (page.previewPage ?? page.slug) : page.slug,
+      }) ?? null,
     restoredFrom,
     scheduleEnabled: options.schedule !== null,
     sections: sectionMetas(options.sections),
@@ -75,14 +83,14 @@ const Editor = async ({
   const { options } = runtime
   const { initPageResult } = props
   const { req } = initPageResult
-  const page = options.pages.find((candidate) => candidate.slug === slug)
+  const page = findDocument(options, slug)
   if (!page) {
     notFound()
   }
   const [canRead, canEdit, canPublish] = await Promise.all([
-    canAccess(options, { action: 'read', page, req }),
-    canAccess(options, { action: 'edit', page, req }),
-    canAccess(options, { action: 'publish', page, req }),
+    canAccess(options, accessArgs('read', page, req)),
+    canAccess(options, accessArgs('edit', page, req)),
+    canAccess(options, accessArgs('publish', page, req)),
   ])
   if (!canRead) {
     notFound()

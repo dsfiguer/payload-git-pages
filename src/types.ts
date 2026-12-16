@@ -22,6 +22,33 @@ export type PageDefinition = {
   theme?: boolean
 }
 
+/** Site-wide content such as a menu or footer: built from sections like a page, with no URL of its own. */
+export type GlobalDefinition = {
+  label: string
+  /** The page the live preview shows while the global is edited. Defaults to the first page. */
+  previewPage?: string
+  /** The sections the global shows, in order. Each `id` is unique in the global. */
+  sections: readonly { id: string; type: string }[]
+  /** Lowercase letters, digits and `-`; names the global's file. Unique among pages and globals. */
+  slug: string
+}
+
+export type DocumentKind = 'global' | 'page'
+
+/**
+ * A page or a global with its kind: what the commands, endpoints and editor work on. Both are
+ * edited the same way, so code that handles either calls it `page`. Only pages have `theme`,
+ * only globals have `previewPage`.
+ */
+export type SiteDocument = {
+  kind: DocumentKind
+  label: string
+  previewPage?: string
+  sections: readonly { id: string; type: string }[]
+  slug: string
+  theme?: boolean
+}
+
 /** A page's light/dark setting. */
 export type Theme = 'dark' | 'light'
 
@@ -48,10 +75,11 @@ export type Seo = {
   title: string
 }
 
-/** Page content as stored in the page's file: localized values keyed by locale code. */
+/** A page's or global's content as stored in its file: localized values keyed by locale code. */
 export type StoredContent = {
   sections: Record<string, Record<string, unknown>>
-  seo: Record<string, unknown>
+  /** Pages only. */
+  seo?: Record<string, unknown>
   /** Once per page, not localized; only on pages with a theme, and only once an editor chose one. */
   theme?: Theme
 }
@@ -63,6 +91,14 @@ export type PageContent = {
   /** The page's value or the default; only on pages with a theme. */
   theme?: Theme
 }
+
+/** A global's content in one locale, as `getGlobal` returns it. */
+export type GlobalContent = {
+  sections: Record<string, Record<string, unknown>>
+}
+
+/** What the live preview shows: a page's content, or a global's. */
+export type DocumentContent = GlobalContent | PageContent
 
 /** A git commit author. */
 export type Author = { email: string; name: string }

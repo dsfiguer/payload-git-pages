@@ -5,7 +5,8 @@ import type { FormState } from 'payload'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { PageState } from '../pages/queries.js'
-import type { PageContent, PageDefinition, PreviewBreakpoint, Theme } from '../types.js'
+import type { FocusTarget } from '../shared/previewProtocol.js'
+import type { DocumentContent, PreviewBreakpoint, SiteDocument, Theme } from '../types.js'
 import { DISCARD_MODAL, EditorConfirmations, STALE_MODAL } from './ConfirmModals.js'
 import { EditorBanners } from './EditorBanners.js'
 import { EditorControls } from './EditorControls.js'
@@ -39,12 +40,12 @@ export type PageEditorProps = {
   /** Saves go to GitHub, so a save is live once the host rebuilds. */
   gitHosted: boolean
   /** This locale's values (no fallback): the form's data. */
-  initialData: PageContent
+  initialData: DocumentContent
   initialState: FormState
   /** The admin's locale; null without localization. */
   locale: null | string
   mediaPublicPath: string
-  page: PageDefinition
+  page: SiteDocument
   previewUrl: null | string
   /** A version loaded into the form (`?version=`), not saved yet: its content is `state.content`. */
   restoredFrom: { date: string; id: string } | null
@@ -156,14 +157,16 @@ function EditorBody({
 
   // Section clicked in the preview: open it and scroll to it once rendered.
   const [scrollTarget, setScrollTarget] = useState<{ id: string } | null>(null)
+  // A click on another page or global (the preview shows a page beside the global being edited) is not ours.
   const focusSection = useCallback(
-    (id: string): void => {
-      if (page.sections.some((section) => section.id === id)) {
+    (id: string, target: FocusTarget): void => {
+      const ours = target.kind === page.kind && (target.slug === null || target.slug === page.slug)
+      if (ours && page.sections.some((section) => section.id === id)) {
         reveal(`sections.${id}`)
         setScrollTarget({ id })
       }
     },
-    [page.sections, reveal],
+    [page.kind, page.sections, page.slug, reveal],
   )
   // The preview gets unsaved content.
   const frame = useRef<HTMLIFrameElement>(null)
@@ -172,7 +175,14 @@ function EditorBody({
   const notifyNavigationBlocked = useCallback((): void => {
     toast.info(t('previewStaysOnPage'), { id: 'git-pages-navigation-blocked' })
   }, [t])
-  usePreviewBridge(frame, shownPreviewUrl, previewContent, focusSection, notifyNavigationBlocked)
+  usePreviewBridge(
+    frame,
+    shownPreviewUrl,
+    page,
+    previewContent,
+    focusSection,
+    notifyNavigationBlocked,
+  )
   useEffect(() => {
     if (scrollTarget) {
       document

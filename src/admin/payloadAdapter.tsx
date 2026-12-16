@@ -25,7 +25,7 @@ import React, { useCallback, useState } from 'react'
 
 import { FIELDS_COLLECTION_SLUG } from '../shared/constants.js'
 import { pageSchemaPath } from '../shared/schemaPath.js'
-import type { PageContent } from '../types.js'
+import type { DocumentContent } from '../types.js'
 
 /** Every field readable and editable; access is the plugin's own `access` option. */
 const ALL_FIELDS = { fields: true } as const
@@ -37,7 +37,7 @@ export function PageDocument({
   initialState,
 }: {
   children: React.ReactNode
-  initialData: PageContent
+  initialData: DocumentContent
   initialState: FormState
 }): React.JSX.Element {
   const { user } = useAuth()

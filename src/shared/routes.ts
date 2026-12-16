@@ -3,22 +3,47 @@
  * and the site build URLs with `createApiUrls` and `createAdminUrls`, so they cannot drift.
  */
 
+import type { DocumentKind } from '../types.js'
+
 /** Endpoint paths relative to Payload's API route, with `:param` placeholders. */
 export const endpointPaths = {
-  draft: '/git-pages/pages/:slug/draft',
-  draftDiscard: '/git-pages/pages/:slug/draft/discard',
   linkTargets: '/git-pages/link-targets',
   media: '/git-pages/media',
   mediaFile: '/git-pages/media/:file',
-  page: '/git-pages/pages/:slug',
-  pages: '/git-pages/pages',
-  publish: '/git-pages/pages/:slug/publish',
   publishDue: '/git-pages/publish-due',
-  schedule: '/git-pages/pages/:slug/schedule',
-  unschedule: '/git-pages/pages/:slug/unschedule',
-  version: '/git-pages/pages/:slug/versions/:sha',
-  versions: '/git-pages/pages/:slug/versions',
 } as const
+
+const documentSegments: Record<DocumentKind, string> = { global: 'globals', page: 'pages' }
+
+export type DocumentPaths = Record<
+  | 'document'
+  | 'draft'
+  | 'draftDiscard'
+  | 'list'
+  | 'publish'
+  | 'schedule'
+  | 'unschedule'
+  | 'version'
+  | 'versions',
+  string
+>
+
+/** The endpoint paths of pages (`/git-pages/pages/...`) or of globals (`/git-pages/globals/...`). */
+export const documentPaths = (kind: DocumentKind): DocumentPaths => {
+  const list = `/git-pages/${documentSegments[kind]}`
+  const document = `${list}/:slug`
+  return {
+    document,
+    draft: `${document}/draft`,
+    draftDiscard: `${document}/draft/discard`,
+    list,
+    publish: `${document}/publish`,
+    schedule: `${document}/schedule`,
+    unschedule: `${document}/unschedule`,
+    version: `${document}/versions/:sha`,
+    versions: `${document}/versions`,
+  }
+}
 
 /** Admin view paths relative to Payload's admin route. */
 export const adminViewPaths = {
@@ -31,6 +56,8 @@ const withoutTrailingSlash = (url: string): string => url.replace(/\/+$/, '')
 const fill = (pattern: string, params: Record<string, string>): string =>
   pattern.replace(/:(\w+)/g, (_, name: string) => encodeURIComponent(params[name] ?? ''))
 
+type DocumentRef = { kind: DocumentKind; slug: string }
+
 export type ApiUrls = ReturnType<typeof createApiUrls>
 
 /** `apiRoute` is Payload's `routes.api` (`/api`), or a full origin plus it. */
@@ -38,21 +65,26 @@ export const createApiUrls = (apiRoute: string) => {
   const base = withoutTrailingSlash(apiRoute)
   const at = (pattern: string, params: Record<string, string> = {}): string =>
     `${base}${fill(pattern, params)}`
+  const ofDocument = (
+    name: keyof DocumentPaths,
+    { kind, slug }: DocumentRef,
+    params: Record<string, string> = {},
+  ): string => at(documentPaths(kind)[name], { slug, ...params })
   return {
-    draft: (slug: string): string => at(endpointPaths.draft, { slug }),
-    draftDiscard: (slug: string): string => at(endpointPaths.draftDiscard, { slug }),
+    draft: (page: DocumentRef): string => ofDocument('draft', page),
+    draftDiscard: (page: DocumentRef): string => ofDocument('draftDiscard', page),
     linkTargets: (locale?: null | string): string =>
       `${at(endpointPaths.linkTargets)}${locale ? `?locale=${encodeURIComponent(locale)}` : ''}`,
     media: (): string => at(endpointPaths.media),
     mediaFile: (file: string): string => at(endpointPaths.mediaFile, { file }),
-    page: (slug: string): string => at(endpointPaths.page, { slug }),
-    pages: (): string => at(endpointPaths.pages),
-    publish: (slug: string): string => at(endpointPaths.publish, { slug }),
+    page: (page: DocumentRef): string => ofDocument('document', page),
+    pages: (kind: DocumentKind): string => at(documentPaths(kind).list),
+    publish: (page: DocumentRef): string => ofDocument('publish', page),
     publishDue: (): string => at(endpointPaths.publishDue),
-    schedule: (slug: string): string => at(endpointPaths.schedule, { slug }),
-    unschedule: (slug: string): string => at(endpointPaths.unschedule, { slug }),
-    version: (slug: string, sha: string): string => at(endpointPaths.version, { sha, slug }),
-    versions: (slug: string): string => at(endpointPaths.versions, { slug }),
+    schedule: (page: DocumentRef): string => ofDocument('schedule', page),
+    unschedule: (page: DocumentRef): string => ofDocument('unschedule', page),
+    version: (page: DocumentRef, sha: string): string => ofDocument('version', page, { sha }),
+    versions: (page: DocumentRef): string => ofDocument('versions', page),
   }
 }
 

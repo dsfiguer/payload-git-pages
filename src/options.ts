@@ -5,17 +5,34 @@ import type { PayloadRequest } from 'payload'
 import { findFieldRuleViolation } from './fieldRules.js'
 import { SLUG_PATTERN } from './shared/constants.js'
 import { dataFields } from './shared/fields.js'
+import { DRAFTS_FOLDER } from './shared/layout.js'
 import { isObject, kindOf } from './shared/objects.js'
 import { isTheme, pageHasTheme, type ResolvedTheme, type ThemeOption } from './shared/theme.js'
-import type { PageDefinition, PreviewBreakpoint, SectionDefinition, Theme } from './types.js'
+import type {
+  DocumentKind,
+  GlobalDefinition,
+  PageDefinition,
+  PreviewBreakpoint,
+  SectionDefinition,
+  Theme,
+} from './types.js'
 
 export { pageHasTheme }
 export type { ThemeOption }
 
 export type AccessAction = 'edit' | 'publish' | 'read'
 
-/** `page` is null for requests not tied to one page: the page list and images. */
-export type AccessArgs = { action: AccessAction; page: null | PageDefinition; req: PayloadRequest }
+/**
+ * `kind` says whether `page` is a page or a global. `page` is null for the list and media
+ * checks, which are not tied to one page or global; `kind` then names the kind asked, and the
+ * media checks ask for both (one yes is enough).
+ */
+export type AccessArgs = {
+  action: AccessAction
+  kind: DocumentKind
+  page: GlobalDefinition | null | PageDefinition
+  req: PayloadRequest
+}
 
 export type AccessFunction = (args: AccessArgs) => boolean | Promise<boolean>
 
@@ -95,8 +112,8 @@ export type AdminOptions = {
 export type GitPagesOptions = {
   /**
    * Narrows who may read, edit (save or discard drafts, upload images) or publish (publish,
-   * schedule, unschedule). Checked after the default: a user of the admin user collection that
-   * passes its `access.admin`. Defaults to every such user.
+   * schedule, unschedule) each page and global. Checked after the default: a user of the admin
+   * user collection that passes its `access.admin`. Defaults to every such user.
    */
   access?: AccessFunction
   /** Admin panel texts. */
@@ -109,6 +126,13 @@ export type GitPagesOptions = {
   disabled?: boolean
   /** Save pages and images as commits to a GitHub repo instead of local files. Defaults to local files. */
   github?: GitHubOptions
+  /**
+   * Site-wide content such as menus and footers: like a page, built from sections, but with no
+   * URL of its own. Slugs are unique among globals and pages. Defaults to none.
+   */
+  globals?: GlobalDefinition[]
+  /** Global files, relative to the root. Defaults to `content/globals`. */
+  globalsDir?: string
   /** Uploaded images. */
   media?: MediaOptions
   /** Editable pages and their sections. */
@@ -130,6 +154,9 @@ export type GitPagesOptions = {
 
 export type ResolvedGitHubOptions = Required<GitHubOptions>
 
+/** A global with its preview page filled in. */
+export type ResolvedGlobal = GlobalDefinition & { previewPage: string }
+
 /** Stored on `config.custom.gitPages`. */
 export type ResolvedOptions = {
   access: AccessFunction | null
@@ -137,6 +164,8 @@ export type ResolvedOptions = {
   contentDir: string
   disabled: boolean
   github: null | ResolvedGitHubOptions
+  globals: ResolvedGlobal[]
+  globalsDir: string
   links: { extra: LinksExtraFunction | null; pageUrl: PageUrlFunction }
   media: { dir: string; maxBytes: number; maxWidth: number; publicPath: string }
   pages: PageDefinition[]
@@ -161,6 +190,7 @@ const defaultPageUrl: PageUrlFunction = ({ slug }) => (slug === 'home' ? '/' : `
 const defaults = {
   branch: 'main',
   contentDir: 'content/pages',
+  globalsDir: 'content/globals',
   groupLabel: 'Site pages',
   mediaDir: 'public/content-media',
   mediaMaxBytes: 10 * 1024 * 1024,
@@ -173,6 +203,7 @@ const validKeys = {
   admin: ['groupLabel'],
   breakpoint: ['height', 'label', 'width'],
   github: ['branch', 'dir', 'repo', 'skipCi', 'token'],
+  global: ['label', 'previewPage', 'sections', 'slug'],
   media: ['dir', 'maxBytes', 'maxWidth', 'publicPath'],
   options: [
     'access',
@@ -180,6 +211,8 @@ const validKeys = {
     'contentDir',
     'disabled',
     'github',
+    'globals',
+    'globalsDir',
     'links',
     'media',
     'pages',
@@ -379,6 +412,40 @@ const resolveSections = (sections: GitPagesOptions['sections']): SectionDefiniti
   return sections
 }
 
+const resolveSectionReferences = (
+  where: string,
+  references: readonly { id: string; type: string }[],
+  sectionSlugs: readonly string[],
+  owner: 'global' | 'page',
+): void => {
+  expectArray(`${where}.sections`, references, 'Pass an array of { id, type }.')
+  const ids: string[] = []
+  references.forEach((reference, referenceIndex) => {
+    const referenceAt = `${where}.sections[${referenceIndex}]`
+    rejectUnknownKeys(
+      referenceAt,
+      expectObject(referenceAt, reference, 'Pass { id, type }.'),
+      validKeys.sectionReference,
+    )
+    const id = expectSlug(`${referenceAt}.id`, reference.id)
+    if (ids.includes(id)) {
+      throw optionError(
+        `${where}.sections`,
+        `section id "${id}" is used twice`,
+        `Give each section ${owner === 'page' ? 'on a page' : 'in a global'} its own id.`,
+      )
+    }
+    ids.push(id)
+    if (!sectionSlugs.includes(reference.type)) {
+      throw optionError(
+        `${where}.sections.${id}.type`,
+        `no section type ${describe(reference.type)}`,
+        `Use one of: ${sectionSlugs.join(', ')}.`,
+      )
+    }
+  })
+}
+
 const resolvePages = (
   pages: GitPagesOptions['pages'],
   sectionSlugs: readonly string[],
@@ -422,34 +489,57 @@ const resolvePages = (
         )
       }
     }
-    expectArray(`${where}.sections`, page.sections, 'Pass an array of { id, type }.')
-    const ids: string[] = []
-    page.sections.forEach((reference, referenceIndex) => {
-      const referenceAt = `${where}.sections[${referenceIndex}]`
-      rejectUnknownKeys(
-        referenceAt,
-        expectObject(referenceAt, reference, 'Pass { id, type }.'),
-        validKeys.sectionReference,
-      )
-      const id = expectSlug(`${referenceAt}.id`, reference.id)
-      if (ids.includes(id)) {
-        throw optionError(
-          `${where}.sections`,
-          `section id "${id}" is used twice`,
-          'Give each section on a page its own id.',
-        )
-      }
-      ids.push(id)
-      if (!sectionSlugs.includes(reference.type)) {
-        throw optionError(
-          `${where}.sections.${id}.type`,
-          `no section type ${describe(reference.type)}`,
-          `Use one of: ${sectionSlugs.join(', ')}.`,
-        )
-      }
-    })
+    resolveSectionReferences(where, page.sections, sectionSlugs, 'page')
   })
   return pages
+}
+
+const resolveGlobals = (
+  globals: GitPagesOptions['globals'],
+  sectionSlugs: readonly string[],
+  pages: readonly PageDefinition[],
+): ResolvedGlobal[] => {
+  if (globals === undefined) {
+    return []
+  }
+  expectArray('globals', globals, 'Pass [{ slug, label, sections }].')
+  const pageSlugs = pages.map(({ slug }) => slug)
+  const slugs: string[] = []
+  return globals.map((global, index) => {
+    const at = `globals[${index}]`
+    rejectUnknownKeys(
+      at,
+      expectObject(at, global, 'Pass { slug, label, sections }.'),
+      validKeys.global,
+    )
+    const slug = expectSlug(`${at}.slug`, global.slug)
+    if (pageSlugs.includes(slug) || slugs.includes(slug)) {
+      throw optionError(
+        `${at}.slug`,
+        `"${slug}" is used by a page or another global`,
+        'Give each page and global its own slug.',
+      )
+    }
+    if (slug === 'id') {
+      throw optionError(
+        `${at}.slug`,
+        '"id" is reserved for Payload\'s id field',
+        'Choose another slug, such as "header".',
+      )
+    }
+    slugs.push(slug)
+    const where = `globals.${slug}`
+    expectNonEmptyString(`${where}.label`, global.label, 'Name the global for editors.')
+    resolveSectionReferences(where, global.sections, sectionSlugs, 'global')
+    if (global.previewPage !== undefined && !pageSlugs.includes(global.previewPage)) {
+      throw optionError(
+        `${where}.previewPage`,
+        `no page ${describe(global.previewPage)}`,
+        `Use one of: ${pageSlugs.join(', ')}.`,
+      )
+    }
+    return { ...global, previewPage: global.previewPage ?? pageSlugs[0] ?? '' }
+  })
 }
 
 const resolveBreakpoints = (breakpoints: PreviewBreakpoint[]): PreviewBreakpoint[] => {
@@ -691,7 +781,13 @@ export const resolveOptions = (input: GitPagesOptions | undefined): ResolvedOpti
     )
   }
   rejectUnknownKeys('', input, validKeys.options)
-  const { access, contentDir = defaults.contentDir, disabled = false, rootDir } = input
+  const {
+    access,
+    contentDir = defaults.contentDir,
+    disabled = false,
+    globalsDir = defaults.globalsDir,
+    rootDir,
+  } = input
 
   if (typeof disabled !== 'boolean') {
     throw optionError(
@@ -716,20 +812,33 @@ export const resolveOptions = (input: GitPagesOptions | undefined): ResolvedOpti
   }
 
   const sections = resolveSections(input.sections)
+  const sectionSlugs = sections.map(({ slug }) => slug)
   const theme = resolveTheme(input.theme)
+  const pages = resolvePages(input.pages, sectionSlugs, theme)
+  const resolvedContentDir = relativePath('contentDir', contentDir, false)
+  const resolvedGlobalsDir = relativePath('globalsDir', globalsDir, false)
+  if (
+    resolvedGlobalsDir === resolvedContentDir ||
+    resolvedGlobalsDir === `${resolvedContentDir}/${DRAFTS_FOLDER}` ||
+    resolvedContentDir === `${resolvedGlobalsDir}/${DRAFTS_FOLDER}`
+  ) {
+    throw optionError(
+      'globalsDir',
+      `"${resolvedGlobalsDir}" overlaps contentDir "${resolvedContentDir}" (the same folder, or one is the other's ${DRAFTS_FOLDER} folder)`,
+      "Use separate folders, such as 'content/globals'.",
+    )
+  }
   return {
     access: access ?? null,
     admin: resolveAdmin(input.admin),
-    contentDir: relativePath('contentDir', contentDir, false),
+    contentDir: resolvedContentDir,
     disabled,
     github: resolveGitHub(input.github),
+    globals: resolveGlobals(input.globals, sectionSlugs, pages),
+    globalsDir: resolvedGlobalsDir,
     links: resolveLinks(input.links),
     media: resolveMedia(input.media),
-    pages: resolvePages(
-      input.pages,
-      sections.map(({ slug }) => slug),
-      theme,
-    ),
+    pages,
     preview: resolvePreview(input.preview),
     rootDir: rootDir ?? null,
     schedule: resolveSchedule(input.schedule),

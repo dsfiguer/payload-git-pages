@@ -26,7 +26,7 @@ const pageTargets = async (
 ): Promise<LinkTargetEntry[]> => {
   const targets: LinkTargetEntry[] = []
   for (const page of options.pages) {
-    if (!(await isAllowed(options, { action: 'read', page, req }))) {
+    if (!(await isAllowed(options, { action: 'read', kind: 'page', page, req }))) {
       continue
     }
     let url: unknown

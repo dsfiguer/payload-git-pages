@@ -1,16 +1,21 @@
+import type { DocumentKind, SiteDocument } from '../types.js'
 import { SLUG_PATTERN } from './constants.js'
 
 export const DRAFTS_FOLDER = '_drafts'
 
+type DocumentRef = Pick<SiteDocument, 'kind' | 'slug'>
+
 export type Layout = {
-  contentDir: string
-  /** `<contentDir>/_drafts/<slug>.json` */
-  draftFile: (slug: string) => string
-  draftsDir: string
+  /** `<contentDir or globalsDir>/_drafts/<slug>.json` */
+  draftFile: (page: DocumentRef) => string
+  /** The folder of the drafts of pages or of globals. */
+  draftsDir: (kind: DocumentKind) => string
+  /** `<contentDir or globalsDir>/<slug>.json` */
+  liveFile: (page: DocumentRef) => string
+  /** The folder of the live files of pages or of globals. */
+  liveDir: (kind: DocumentKind) => string
   mediaDir: string
   mediaFile: (filename: string) => string
-  /** `<contentDir>/<slug>.json` */
-  pageFile: (slug: string) => string
 }
 
 export const isValidSlug = (slug: string): boolean => SLUG_PATTERN.test(slug)
@@ -43,15 +48,20 @@ const assertFilename = (filename: string): string => {
  */
 export const createLayout = ({
   contentDir,
+  globalsDir,
   mediaDir,
 }: {
   contentDir: string
+  globalsDir: string
   mediaDir: string
-}): Layout => ({
-  contentDir,
-  draftFile: (slug) => `${contentDir}/${DRAFTS_FOLDER}/${assertSlug(slug)}.json`,
-  draftsDir: `${contentDir}/${DRAFTS_FOLDER}`,
-  mediaDir,
-  mediaFile: (filename) => `${mediaDir}/${assertFilename(filename)}`,
-  pageFile: (slug) => `${contentDir}/${assertSlug(slug)}.json`,
-})
+}): Layout => {
+  const liveDir = (kind: DocumentKind): string => (kind === 'global' ? globalsDir : contentDir)
+  return {
+    draftFile: ({ kind, slug }) => `${liveDir(kind)}/${DRAFTS_FOLDER}/${assertSlug(slug)}.json`,
+    draftsDir: (kind) => `${liveDir(kind)}/${DRAFTS_FOLDER}`,
+    liveDir,
+    liveFile: ({ kind, slug }) => `${liveDir(kind)}/${assertSlug(slug)}.json`,
+    mediaDir,
+    mediaFile: (filename) => `${mediaDir}/${assertFilename(filename)}`,
+  }
+}

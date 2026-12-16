@@ -1,13 +1,21 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import { getPage, seoMetadata } from '@dsfiguer/payload-git-pages/site'
+import { getGlobal, getPage, seoMetadata } from '@dsfiguer/payload-git-pages/site'
 import config from '@payload-config'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation.js'
 import React, { cache } from 'react'
 
-import { contentDir, pages, sections, siteRoot, theme } from '../../../gitPages.js'
+import {
+  contentDir,
+  globalsDir,
+  header,
+  pages,
+  sections,
+  siteRoot,
+  theme,
+} from '../../../gitPages.js'
 import { Sections } from '../Sections.js'
 
 export const dynamic = 'force-dynamic'
@@ -39,13 +47,11 @@ const load = cache(async (slug: string, requestedLocale: string | undefined) => 
   // Read per request: the files change while the server runs, and a static import would bundle
   // the content of the day the server started.
   const raw = await readJson(path.join(siteRoot, contentDir, `${page.slug}.json`))
+  const rawHeader = await readJson(path.join(siteRoot, globalsDir, `${header.slug}.json`))
+  const localeOptions = localization && locale ? { locale, localization } : {}
   return {
-    content: getPage(
-      page,
-      sections,
-      raw,
-      localization && locale ? { locale, localization, theme } : { theme },
-    ),
+    content: getPage(page, sections, raw, { ...localeOptions, theme }),
+    headerContent: getGlobal(header, sections, rawHeader, localeOptions),
     locale,
     locales: localization ? localization.localeCodes : [],
     page,
@@ -67,7 +73,9 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 }
 
 export default async function Page(props: Props) {
-  const { content, locale, locales, page, slug } = await load(...(await parseProps(props)))
+  const { content, headerContent, locale, locales, page, slug } = await load(
+    ...(await parseProps(props)),
+  )
   return (
     <>
       {locales.length > 0 && (
@@ -83,7 +91,7 @@ export default async function Page(props: Props) {
           ))}
         </nav>
       )}
-      <Sections initial={content} sections={page.sections} />
+      <Sections header={headerContent} initial={content} sections={page.sections} />
     </>
   )
 }

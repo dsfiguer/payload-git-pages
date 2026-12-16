@@ -2,7 +2,7 @@ import type { DataField, FieldShape, SectionShape } from '../shared/fields.js'
 import { dataFields, rowFields } from '../shared/fields.js'
 import { asObject, type JsonObject } from '../shared/objects.js'
 import { seoFields } from '../shared/seo.js'
-import type { PageDefinition, StoredContent } from '../types.js'
+import type { SiteDocument, StoredContent } from '../types.js'
 
 const rowsOf = (field: DataField, value: unknown): unknown => {
   if (!Array.isArray(value)) {
@@ -35,10 +35,10 @@ export const formValues = (fields: readonly FieldShape[], data: JsonObject): Jso
   return out
 }
 
-/** The form's data (`getData()`, one locale) as page content: `formValues` on every section and SEO. */
+/** The form's data (`getData()`, one locale) as page content: `formValues` on every section and, on a page, SEO. */
 export const pageFormValues = (
   data: JsonObject,
-  page: PageDefinition,
+  page: SiteDocument,
   sectionShapes: readonly SectionShape[],
 ): StoredContent => {
   const sections: StoredContent['sections'] = {}
@@ -46,5 +46,7 @@ export const pageFormValues = (
     const shape = sectionShapes.find(({ slug }) => slug === type)
     sections[id] = shape ? formValues(shape.fields, asObject(asObject(data.sections)[id])) : {}
   }
-  return { sections, seo: formValues(seoFields, asObject(data.seo)) }
+  return page.kind === 'page'
+    ? { sections, seo: formValues(seoFields, asObject(data.seo)) }
+    : { sections }
 }

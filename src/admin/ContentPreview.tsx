@@ -2,7 +2,7 @@
 
 import React, { useMemo, useRef } from 'react'
 
-import type { PageDefinition, PreviewBreakpoint, StoredContent, Theme } from '../types.js'
+import type { PreviewBreakpoint, SiteDocument, StoredContent, Theme } from '../types.js'
 import { usePageContent } from './clientSections.js'
 import { useMediaUrl, withMediaUrls } from './media.js'
 import { usePreviewBridge } from './previewBridge.js'
@@ -24,7 +24,7 @@ export function ContentPreview({
   breakpoints: PreviewBreakpoint[]
   content: StoredContent
   mediaPublicPath: string
-  page: PageDefinition
+  page: SiteDocument
   previewUrl: string
   sections: readonly SectionMeta[]
   /** Set on a page with a light/dark setting: the version then shows its theme or this default. */
@@ -34,6 +34,6 @@ export function ContentPreview({
   const mediaUrl = useMediaUrl(mediaPublicPath, { absolute: true })
   const shown = usePageContent(page, sections, content, themeDefault)
   const withUrls = useMemo(() => withMediaUrls(shown, mediaUrl), [shown, mediaUrl])
-  usePreviewBridge(frame, previewUrl, withUrls, ignore, ignore)
+  usePreviewBridge(frame, previewUrl, page, withUrls, ignore, ignore)
   return <PreviewPane breakpoints={breakpoints} frame={frame} url={previewUrl} />
 }

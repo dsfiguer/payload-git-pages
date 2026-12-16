@@ -1,6 +1,7 @@
 import path from 'node:path'
 
 import {
+  type GlobalDefinition,
   imageField,
   linkField,
   type PageDefinition,
@@ -60,6 +61,18 @@ const callout: SectionDefinition = {
   label: 'Callout',
 }
 
+const menu: SectionDefinition = {
+  slug: 'menu',
+  fields: [
+    {
+      name: 'items',
+      type: 'array',
+      fields: [linkField({ name: 'link', localized: true, required: true })],
+    },
+  ],
+  label: 'Menu',
+}
+
 const home: PageDefinition = {
   slug: 'home',
   label: 'Home',
@@ -78,13 +91,32 @@ const aboutUs: PageDefinition = {
   ],
 }
 
+/** Site-wide content: the menu in the site's header. The preview shows it on the home page. */
+export const header: GlobalDefinition = {
+  slug: 'header',
+  label: 'Header menu',
+  previewPage: 'home',
+  sections: [{ id: 'menu', type: 'menu' }],
+}
+
 export const contentDir = 'content/pages'
+
+export const globalsDir = 'content/globals'
+
+/** The language the site shows without `?locale=`. */
+export const defaultLocale = 'en'
+
+/** A page's path on the dev site: `/`, `/<slug>`, and `?locale=<code>` outside the default language. */
+export const pagePath = ({ locale, slug }: { locale: null | string; slug: string }): string =>
+  `${slug === 'home' ? '/' : `/${slug}`}${locale && locale !== defaultLocale ? `?locale=${locale}` : ''}`
 
 export const mediaDir = 'public/content-media'
 
 /** Every page has a light/dark setting; the site renders it as the page's colours. */
 export const theme = true
 
-export const sections: SectionDefinition[] = [hero, servicesList, callout]
+export const sections: SectionDefinition[] = [hero, servicesList, callout, menu]
 
 export const pages: PageDefinition[] = [home, aboutUs]
+
+export const globals: GlobalDefinition[] = [header]

@@ -273,10 +273,26 @@ export interface GitPagesField {
       noIndex?: boolean | null;
     };
   };
+  header?: {
+    sections?: {
+      menu?: {
+        items?:
+          | {
+              link: {
+                label?: string | null;
+                url: string;
+              };
+              id?: string | null;
+            }[]
+          | null;
+      };
+    };
+  };
   _types: {
     hero: HeroSection;
     'services-list'?: ServicesListSection;
     callout?: CalloutSection;
+    menu?: MenuSection;
   };
   updatedAt: string;
   createdAt: string;
@@ -362,6 +378,21 @@ export interface CalloutSection {
     url?: string | null;
   };
   showBorder?: boolean | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "MenuSection".
+ */
+export interface MenuSection {
+  items?:
+    | {
+        link: {
+          label?: string | null;
+          url: string;
+        };
+        id?: string | null;
+      }[]
+    | null;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -564,12 +595,36 @@ export interface GitPagesFieldsSelect<T extends boolean = true> {
               noIndex?: T;
             };
       };
+  header?:
+    | T
+    | {
+        sections?:
+          | T
+          | {
+              menu?:
+                | T
+                | {
+                    items?:
+                      | T
+                      | {
+                          link?:
+                            | T
+                            | {
+                                label?: T;
+                                url?: T;
+                              };
+                          id?: T;
+                        };
+                  };
+            };
+      };
   _types?:
     | T
     | {
         hero?: T | HeroSectionSelect<T>;
         'services-list'?: T | ServicesListSectionSelect<T>;
         callout?: T | CalloutSectionSelect<T>;
+        menu?: T | MenuSectionSelect<T>;
       };
   updatedAt?: T;
   createdAt?: T;
@@ -623,6 +678,23 @@ export interface CalloutSectionSelect<T extends boolean = true> {
         url?: T;
       };
   showBorder?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "MenuSection_select".
+ */
+export interface MenuSectionSelect<T extends boolean = true> {
+  items?:
+    | T
+    | {
+        link?:
+          | T
+          | {
+              label?: T;
+              url?: T;
+            };
+        id?: T;
+      };
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema

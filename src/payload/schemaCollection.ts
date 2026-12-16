@@ -77,9 +77,43 @@ const prepareField = (field: Field, context: PrepareContext): Field => {
   return field
 }
 
+/** A page's or global's group: its sections, then `extraGroups` (a page's SEO). */
+const documentGroup = (
+  options: ResolvedOptions,
+  page: { label: string; sections: readonly { id: string; type: string }[]; slug: string },
+  context: PrepareContext,
+  extraGroups: Field[],
+): Field => ({
+  name: page.slug,
+  type: 'group',
+  admin: { readOnly: false },
+  fields: [
+    {
+      name: 'sections',
+      type: 'group',
+      fields: page.sections.flatMap(({ id, type }): Field[] => {
+        const section = options.sections.find(({ slug }) => slug === type)
+        return section
+          ? [
+              {
+                name: id,
+                type: 'group',
+                fields: prepareFields(section.fields, context),
+                label: section.label,
+              },
+            ]
+          : []
+      }),
+    },
+    ...extraGroups,
+  ],
+  label: page.label,
+  virtual: true,
+})
+
 /**
  * The hidden collection that carries the fields: every page as a virtual group (no database
- * columns) with its sections and SEO, plus `_types`, one group per section type with its
+ * columns) with its sections and SEO, every global as one with its sections, plus `_types`, one group per section type with its
  * `interfaceName`, so `payload generate:types` emits one interface per section type. Nothing is
  * ever written to it; it exists for form state, validation and types.
  */
@@ -102,33 +136,12 @@ export const createSchemaCollection = (
     },
     admin: { hidden: true },
     fields: [
-      ...options.pages.map((page): Field => ({
-        name: page.slug,
-        type: 'group',
-        admin: { readOnly: false },
-        fields: [
-          {
-            name: 'sections',
-            type: 'group',
-            fields: page.sections.flatMap(({ id, type }): Field[] => {
-              const section = options.sections.find(({ slug }) => slug === type)
-              return section
-                ? [
-                    {
-                      name: id,
-                      type: 'group',
-                      fields: prepareFields(section.fields, context),
-                      label: section.label,
-                    },
-                  ]
-                : []
-            }),
-          },
+      ...options.pages.map((page) =>
+        documentGroup(options, page, context, [
           { name: 'seo', type: 'group', fields: prepareFields(seoFields, context) },
-        ],
-        label: page.label,
-        virtual: true,
-      })),
+        ]),
+      ),
+      ...options.globals.map((global) => documentGroup(options, global, context, [])),
       {
         name: '_types',
         type: 'group',

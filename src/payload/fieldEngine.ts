@@ -3,23 +3,24 @@ import { beforeChangeTraverseFields, beforeValidateTraverseFields, createLocalRe
 
 import type { ResolvedOptions } from '../options.js'
 import { FIELDS_COLLECTION_SLUG } from '../shared/constants.js'
-import { flattenPage } from '../shared/content.js'
+import { flattenDocument } from '../shared/content.js'
 import { dataFields, type FieldError, type FieldShape, labelOf } from '../shared/fields.js'
 import { checkImages } from '../shared/images.js'
 import { flattenData, localeCodes } from '../shared/locales.js'
 import { asObject, isObject, type JsonObject } from '../shared/objects.js'
 import { seoFields } from '../shared/seo.js'
-import { pageTheme } from '../shared/theme.js'
+import { documentTheme } from '../shared/theme.js'
 import { checkValueShape, emptyRowCounts } from '../shared/valueShape.js'
-import type { PageDefinition, StoredContent, Theme } from '../types.js'
+import type { SiteDocument, StoredContent, Theme } from '../types.js'
 
 /** The request's language and user, so Payload's messages and hooks see the editor. */
 export type RequestContext = Pick<PayloadRequest, 'i18n' | 'user'>
 
-/** One locale of a page, as the editor posts it. */
+/** One locale of a page or global, as the editor posts it. */
 export type PageData = {
   sections: JsonObject
-  seo: JsonObject
+  /** Pages only. */
+  seo?: JsonObject
   /** Not a field: the engine never validates it; it is kept when the page has a theme setting. */
   theme?: Theme
 }
@@ -28,7 +29,7 @@ export type MergeInput = {
   /** What the editor posted, in `locale`. Unknown sections and keys are dropped. */
   data: PageData
   locale: null | string
-  page: PageDefinition
+  page: SiteDocument
   request?: RequestContext
   /** The page as stored, every locale. */
   stored: StoredContent
@@ -41,7 +42,7 @@ export type ValidateInput = {
   content: StoredContent
   /** The editor's locale: only its errors come back by path. */
   locale: null | string
-  page: PageDefinition
+  page: SiteDocument
   request?: RequestContext
 }
 
@@ -73,14 +74,14 @@ const collectionOf = (payload: Payload) => {
   return collection.config
 }
 
-/** The sanitized fields of `page`'s group in the schema collection (`sections` and `seo`). */
-const pageFieldsOf = (payload: Payload, page: PageDefinition): Field[] => {
+/** The sanitized fields of `page`'s group in the schema collection (`sections`, and `seo` on a page). */
+const pageFieldsOf = (payload: Payload, page: SiteDocument): Field[] => {
   const group = collectionOf(payload).fields.find(
     (field) => 'name' in field && field.name === page.slug,
   )
   if (!group || !('fields' in group)) {
     throw new Error(
-      `[@dsfiguer/payload-git-pages] Page "${page.slug}" is missing from ${FIELDS_COLLECTION_SLUG}.`,
+      `[@dsfiguer/payload-git-pages] "${page.slug}" is missing from ${FIELDS_COLLECTION_SLUG}.`,
     )
   }
   return group.fields
@@ -88,7 +89,7 @@ const pageFieldsOf = (payload: Payload, page: PageDefinition): Field[] => {
 
 const clone = (value: object): JsonObject => asObject(JSON.parse(JSON.stringify(value)))
 
-const withoutPagePrefix = (errors: FieldError[], page: PageDefinition): FieldError[] => {
+const withoutPagePrefix = (errors: FieldError[], page: SiteDocument): FieldError[] => {
   const prefix = `${page.slug}.`
   return errors.map(({ message, path }) => ({
     message,
@@ -104,7 +105,7 @@ const withoutPagePrefix = (errors: FieldError[], page: PageDefinition): FieldErr
  */
 const traverse = async (
   payload: Payload,
-  page: PageDefinition,
+  page: SiteDocument,
   stored: StoredContent,
   incoming: PageData,
   locale: null | string,
@@ -249,27 +250,41 @@ export const createFieldEngine = (payload: Payload, options: ResolvedOptions): F
             errors,
           )
     }
-    const knownSeo = pickFields(asObject(data.seo), seoFields)
-    const seoShapeErrors = checkValueShape(seoFields, knownSeo, 'seo')
-    errors.push(...seoShapeErrors)
-    const seo = seoShapeErrors.length
-      ? knownSeo
-      : checkImages(seoFields, emptyRowCounts(seoFields, knownSeo), 'seo', mediaPrefix, errors)
+    const hasSeo = page.kind === 'page'
+    let seo: JsonObject | undefined
+    if (hasSeo) {
+      const knownSeo = pickFields(asObject(data.seo), seoFields)
+      const seoShapeErrors = checkValueShape(seoFields, knownSeo, 'seo')
+      errors.push(...seoShapeErrors)
+      seo = seoShapeErrors.length
+        ? knownSeo
+        : checkImages(seoFields, emptyRowCounts(seoFields, knownSeo), 'seo', mediaPrefix, errors)
+    }
     if (errors.length > 0) {
       return { errors, stored }
     }
 
-    const merged = await traverse(payload, page, stored, { sections, seo }, locale, true, request)
+    const merged = await traverse(
+      payload,
+      page,
+      stored,
+      { sections, ...(seo ? { seo } : {}) },
+      locale,
+      true,
+      request,
+    )
     if (merged.errors.length > 0) {
       return { errors: merged.errors, stored }
     }
-    const result: StoredContent = { sections: { ...stored.sections }, seo: { ...stored.seo } }
+    const result: StoredContent = { sections: { ...stored.sections } }
     const mergedSections = asObject(merged.data.sections)
     for (const id of Object.keys(sections)) {
       result.sections[id] = { ...stored.sections[id], ...asObject(mergedSections[id]) }
     }
-    result.seo = { ...stored.seo, ...pickFields(asObject(merged.data.seo), seoFields) }
-    const setting = pageTheme(page, options.theme)
+    if (hasSeo) {
+      result.seo = { ...stored.seo, ...pickFields(asObject(merged.data.seo), seoFields) }
+    }
+    const setting = documentTheme(page, options.theme)
     // Posting the value the page already shows stores nothing, so an untouched switch makes no draft.
     const theme =
       setting && data.theme !== undefined && data.theme !== (stored.theme ?? setting.defaultValue)
@@ -291,7 +306,7 @@ export const createFieldEngine = (payload: Payload, options: ResolvedOptions): F
     const codes = localeCodes(localization)
     const found: { error: FieldError; locale: null | string }[] = []
     for (const code of codes.length > 0 ? codes : [null]) {
-      const flat = flattenPage(
+      const flat = flattenDocument(
         page,
         options.sections,
         content,
@@ -302,7 +317,7 @@ export const createFieldEngine = (payload: Payload, options: ResolvedOptions): F
           ({ slug }) => slug === page.sections.find((section) => section.id === id)?.type,
         )
       const prechecks: FieldError[] = []
-      const normalized: PageData = { sections: {}, seo: {} }
+      const normalized: PageData = { sections: {} }
       for (const [id, data] of Object.entries(flat.sections)) {
         const definition = definitionOf(id)
         const path = `sections.${id}`
@@ -317,26 +332,19 @@ export const createFieldEngine = (payload: Payload, options: ResolvedOptions): F
           checkImages(definition.fields, normalized.sections[id], path, mediaPrefix, prechecks)
         }
       }
-      const seoShapeErrors = checkValueShape(seoFields, flat.seo, 'seo')
-      prechecks.push(...seoShapeErrors)
-      normalized.seo = emptyRowCounts(seoFields, flat.seo)
-      if (seoShapeErrors.length === 0) {
-        checkImages(seoFields, normalized.seo, 'seo', mediaPrefix, prechecks)
+      if ('seo' in flat) {
+        const seoShapeErrors = checkValueShape(seoFields, flat.seo, 'seo')
+        prechecks.push(...seoShapeErrors)
+        normalized.seo = emptyRowCounts(seoFields, flat.seo)
+        if (seoShapeErrors.length === 0) {
+          checkImages(seoFields, normalized.seo, 'seo', mediaPrefix, prechecks)
+        }
       }
       const errors =
         prechecks.length > 0
           ? prechecks
-          : (
-              await traverse(
-                payload,
-                page,
-                { sections: {}, seo: {} },
-                normalized,
-                code,
-                false,
-                request,
-              )
-            ).errors
+          : (await traverse(payload, page, { sections: {} }, normalized, code, false, request))
+              .errors
       found.push(...errors.map((error) => ({ error, locale: code })))
     }
     const first = found[0]

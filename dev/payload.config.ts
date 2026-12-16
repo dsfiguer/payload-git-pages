@@ -9,7 +9,18 @@ import { en } from 'payload/i18n/en'
 import { es } from 'payload/i18n/es'
 import sharp from 'sharp'
 
-import { contentDir, mediaDir, pages, sections, siteRoot, theme } from './gitPages.js'
+import {
+  contentDir,
+  defaultLocale,
+  globals,
+  globalsDir,
+  mediaDir,
+  pagePath,
+  pages,
+  sections,
+  siteRoot,
+  theme,
+} from './gitPages.js'
 import { databaseAdapter } from './helpers/databaseAdapter.js'
 import { testEmailAdapter } from './helpers/testEmailAdapter.js'
 import { seed } from './seed.js'
@@ -27,11 +38,14 @@ const mailpitAdapter = () =>
 
 const gitPagesOptions: GitPagesOptions = {
   contentDir,
+  globals,
+  globalsDir,
   links: {
     extra: () => [
       { label: 'Payload documentation', url: 'https://payloadcms.com/docs' },
       { label: 'Contact by email', url: 'mailto:hello@example.com' },
     ],
+    pageUrl: pagePath,
   },
   media: { dir: mediaDir },
   pages,
@@ -66,7 +80,7 @@ export default buildConfig({
     },
   },
   localization: {
-    defaultLocale: 'en',
+    defaultLocale,
     fallback: true,
     locales: [
       { code: 'en', label: 'English' },

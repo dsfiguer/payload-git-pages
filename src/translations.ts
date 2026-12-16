@@ -107,6 +107,8 @@ export const gitPagesEn = {
     'The page file has content that no section or field in the code shows (renamed?): {{paths}}. It is kept in the file, untouched.',
   page: 'Page',
   pageNotFound: 'Page not found',
+  name: 'Name',
+  siteWide: 'Site-wide',
   pagesUnpublished_one: '{{count}} page has unpublished changes',
   pagesUnpublished_other: '{{count}} pages have unpublished changes',
   preview: 'Preview',

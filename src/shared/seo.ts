@@ -1,7 +1,7 @@
 import type { Field } from 'payload'
 
 import { imageField } from '../fields/helpers.js'
-import type { Seo } from '../types.js'
+import type { Seo, SiteDocument } from '../types.js'
 import { toImageValue } from './images.js'
 import type { JsonObject } from './objects.js'
 
@@ -27,6 +27,10 @@ export const seoFields: Field[] = [
   },
   { name: 'noIndex', type: 'checkbox', label: 'Hide this page from search engines' },
 ]
+
+/** The SEO fields of a page or global: globals have none. */
+export const seoFieldsOf = (page: Pick<SiteDocument, 'kind'>): Field[] =>
+  page.kind === 'page' ? seoFields : []
 
 /** One locale's SEO fields as a `Seo`: missing or wrong-typed values become empty ones. */
 export const toSeo = (data: JsonObject): Seo => ({

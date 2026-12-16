@@ -1,7 +1,8 @@
 import type { PayloadRequest } from 'payload'
 
 import { GitPagesError } from './errors.js'
-import type { AccessArgs, ResolvedOptions } from './options.js'
+import type { AccessAction, AccessArgs, ResolvedOptions } from './options.js'
+import type { SiteDocument } from './types.js'
 
 /**
  * Payload's own admin panel gate (`canAccessAdmin` in payload's auth/getAccessResults.js): a user
@@ -22,6 +23,13 @@ export const requireAdminUser = async (req: PayloadRequest): Promise<void> => {
     throw new GitPagesError('unauthorized')
   }
 }
+
+/** The arguments the `access` option gets for `page`; null for requests not tied to a page or global. */
+export const accessArgs = (
+  action: AccessAction,
+  page: null | SiteDocument,
+  req: PayloadRequest,
+): AccessArgs => ({ action, kind: page?.kind ?? 'page', page, req })
 
 /** What the `access` option says; true without one. It does not check the admin gate. */
 export const isAllowed = async (options: ResolvedOptions, args: AccessArgs): Promise<boolean> =>

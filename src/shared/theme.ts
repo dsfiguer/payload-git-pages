@@ -1,4 +1,4 @@
-import type { PageDefinition, Theme } from '../types.js'
+import type { PageDefinition, SiteDocument, Theme } from '../types.js'
 
 export const THEMES: readonly Theme[] = ['light', 'dark']
 
@@ -25,6 +25,12 @@ export const pageTheme = (
   page: Pick<PageDefinition, 'theme'>,
   theme: ResolvedTheme,
 ): ResolvedTheme => (page.theme === false ? null : theme)
+
+/** The theme setting of a page or global: a global never has one. */
+export const documentTheme = (
+  page: Pick<SiteDocument, 'kind' | 'theme'>,
+  theme: ResolvedTheme,
+): ResolvedTheme => (page.kind === 'global' ? null : pageTheme(page, theme))
 
 /** Whether `page` has a light/dark setting under the resolved plugin options. */
 export const pageHasTheme = (

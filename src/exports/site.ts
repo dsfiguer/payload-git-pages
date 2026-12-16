@@ -1,4 +1,6 @@
 export {
+  getGlobal,
+  type GetGlobalOptions,
   getPage,
   type GetPageOptions,
   type LocaleOptions,

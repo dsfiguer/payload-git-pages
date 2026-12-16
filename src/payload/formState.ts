@@ -3,7 +3,7 @@ import type { FormState, PayloadRequest } from 'payload'
 
 import { FIELDS_COLLECTION_SLUG } from '../shared/constants.js'
 import { pageSchemaPath } from '../shared/schemaPath.js'
-import type { PageContent } from '../types.js'
+import type { DocumentContent } from '../types.js'
 
 /**
  * The editor's first form state, built on the server. `buildFormState` is a deep import that is
@@ -16,7 +16,7 @@ export const buildPageFormState = async ({
   pageSlug,
   req,
 }: {
-  data: PageContent
+  data: DocumentContent
   pageSlug: string
   req: PayloadRequest
 }): Promise<FormState> => {

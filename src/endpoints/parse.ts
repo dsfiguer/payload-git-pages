@@ -5,6 +5,7 @@ import type { SaveInput } from '../pages/commands.js'
 import { localeCodes } from '../shared/locales.js'
 import { asObject, isObject, type JsonObject } from '../shared/objects.js'
 import { isTheme } from '../shared/theme.js'
+import type { DocumentKind } from '../types.js'
 
 /** The largest JSON body accepted; page content is far smaller. */
 export const JSON_BODY_LIMIT: number = 5 * 1024 * 1024
@@ -96,8 +97,15 @@ export const parsePublishAt = (body: JsonObject): string => {
   return body.publishAt
 }
 
-/** The page data, shas and locale of a draft, publish or schedule body. */
-export const parseSaveInput = (req: PayloadRequest, body: JsonObject): SaveInput => {
+/**
+ * The page data, shas and locale of a draft, publish or schedule body. A page's data has `seo`
+ * and may have `theme`; a global's has neither, and they are ignored if sent.
+ */
+export const parseSaveInput = (
+  req: PayloadRequest,
+  body: JsonObject,
+  kind: DocumentKind,
+): SaveInput => {
   const codes = localeCodes(req.payload.config.localization)
   const { data, expectedSha, from, locale = null } = body
   const localeValid =
@@ -105,8 +113,8 @@ export const parseSaveInput = (req: PayloadRequest, body: JsonObject): SaveInput
   if (
     !isObject(data) ||
     !isObject(data.sections) ||
-    !isObject(data.seo) ||
-    !(data.theme === undefined || isTheme(data.theme)) ||
+    (kind === 'page' &&
+      (!isObject(data.seo) || !(data.theme === undefined || isTheme(data.theme)))) ||
     !isShaOrNull(expectedSha) ||
     !localeValid ||
     (from !== undefined && !isCommitSha(from))
@@ -116,8 +124,8 @@ export const parseSaveInput = (req: PayloadRequest, body: JsonObject): SaveInput
   return {
     data: {
       sections: asObject(data.sections),
-      seo: asObject(data.seo),
-      ...(isTheme(data.theme) ? { theme: data.theme } : {}),
+      ...(kind === 'page' ? { seo: asObject(data.seo) } : {}),
+      ...(kind === 'page' && isTheme(data.theme) ? { theme: data.theme } : {}),
     },
     expectedDraftSha: parseExpectedDraftSha(body),
     expectedSha,

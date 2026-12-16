@@ -1,4 +1,13 @@
-import type { Localization, PageContent, PageDefinition, StoredContent } from '../types.js'
+import type {
+  DocumentContent,
+  GlobalContent,
+  GlobalDefinition,
+  Localization,
+  PageContent,
+  PageDefinition,
+  SiteDocument,
+  StoredContent,
+} from '../types.js'
 import type { SectionShape } from './fields.js'
 import { stableStringify } from './json.js'
 import { convertLocalized, flattenData, type LocaleOptions } from './locales.js'
@@ -10,11 +19,11 @@ import { isTheme, type ResolvedTheme } from './theme.js'
  * Stored content in its stored shape: every stored section that is an object is kept, every
  * defined section is an object, and values of fields whose `localized` changed are converted.
  * A stored `theme` that is a theme is always kept, even where the page has no theme setting, so
- * turning the setting off and on again loses nothing. No defaults are filled in; `flattenPage`
- * does that for one locale.
+ * turning the setting off and on again loses nothing. A global has no `seo` and no `theme`. No
+ * defaults are filled in; `flattenPage` does that for one locale.
  */
 export const normalizePage = (
-  page: PageDefinition,
+  page: SiteDocument,
   sections: readonly SectionShape[],
   raw: unknown,
   localization: Localization = false,
@@ -28,6 +37,9 @@ export const normalizePage = (
       out[id] = convertLocalized(definition.fields, asObject(stored[id]), localization)
     }
   }
+  if (page.kind === 'global') {
+    return { sections: out }
+  }
   return {
     sections: out,
     seo: convertLocalized(seoFields, asObject(root.seo), localization),
@@ -36,6 +48,22 @@ export const normalizePage = (
 }
 
 export const serializeContent = (content: StoredContent): string => stableStringify(content)
+
+const flattenSections = (
+  page: Pick<SiteDocument, 'sections'>,
+  sections: readonly SectionShape[],
+  stored: StoredContent,
+  options: LocaleOptions | undefined,
+): PageContent['sections'] => {
+  const out: PageContent['sections'] = { ...stored.sections }
+  for (const { id, type } of page.sections) {
+    const definition = sections.find((section) => section.slug === type)
+    if (definition) {
+      out[id] = flattenData(definition.fields, asObject(stored.sections[id]), options ?? null)
+    }
+  }
+  return out
+}
 
 /**
  * One locale of a page; `raw` is the page's JSON file. With `options`, localized values are read
@@ -50,17 +78,43 @@ export const flattenPage = (
   options?: LocaleOptions,
   theme: ResolvedTheme = null,
 ): PageContent => {
-  const stored = normalizePage(page, sections, raw, options?.localization ?? false)
-  const out: PageContent['sections'] = { ...stored.sections }
-  for (const { id, type } of page.sections) {
-    const definition = sections.find((section) => section.slug === type)
-    if (definition) {
-      out[id] = flattenData(definition.fields, asObject(stored.sections[id]), options ?? null)
-    }
-  }
+  const stored = normalizePage(
+    { ...page, kind: 'page' },
+    sections,
+    raw,
+    options?.localization ?? false,
+  )
   return {
-    sections: out,
-    seo: toSeo(flattenData(seoFields, stored.seo, options ?? null)),
+    sections: flattenSections(page, sections, stored, options),
+    seo: toSeo(flattenData(seoFields, asObject(stored.seo), options ?? null)),
     ...(theme ? { theme: stored.theme ?? theme.defaultValue } : {}),
   }
 }
+
+/** One locale of a global, read as `flattenPage` reads a page. */
+export const flattenGlobal = (
+  global: GlobalDefinition,
+  sections: readonly SectionShape[],
+  raw: unknown,
+  options?: LocaleOptions,
+): GlobalContent => {
+  const stored = normalizePage(
+    { ...global, kind: 'global' },
+    sections,
+    raw,
+    options?.localization ?? false,
+  )
+  return { sections: flattenSections(global, sections, stored, options) }
+}
+
+/** `flattenPage` or `flattenGlobal`, by the document's kind; a global ignores `theme`. */
+export const flattenDocument = (
+  page: SiteDocument,
+  sections: readonly SectionShape[],
+  raw: unknown,
+  options?: LocaleOptions,
+  theme: ResolvedTheme = null,
+): DocumentContent =>
+  page.kind === 'global'
+    ? flattenGlobal(page, sections, raw, options)
+    : flattenPage(page, sections, raw, options, theme)

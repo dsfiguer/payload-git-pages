@@ -8,7 +8,7 @@ import type { SectionShape } from '../shared/fields.js'
 import { asObject } from '../shared/objects.js'
 import type { DraftState } from '../shared/status.js'
 import type { GitPagesKey } from '../translations.js'
-import type { PageDefinition, Theme } from '../types.js'
+import type { SiteDocument, Theme } from '../types.js'
 import { type ApiFailure, postJson, toastFailure, toastOffline, useApiUrls } from './api.js'
 import { formatWhen, useT } from './editorText.js'
 import { pageFormValues } from './formValues.js'
@@ -20,7 +20,7 @@ type PageActionsInput = {
   gitHosted: boolean
   /** The admin's locale; null without localization. */
   locale: null | string
-  page: PageDefinition
+  page: SiteDocument
   refresh: Refresh
   restoredFrom: { date: string; id: string } | null
   /** Switches to the tab holding a content path. */
@@ -66,7 +66,6 @@ export const usePageActions = ({
   const [publishing, setPublishing] = useState(false)
   const [saving, setSaving] = useState(false)
   const { dispatchFields, getData, getFields, setModified, setProcessing, setSubmitted } = useForm()
-  const { slug } = page
 
   // Payload's field errors (content paths are form paths): show them and reveal the first.
   const showFailure = ({ errors, message }: ApiFailure): void => {
@@ -134,7 +133,7 @@ export const usePageActions = ({
   /** Stores this locale's values as the page's draft; the live page is untouched. */
   const saveDraft = async (): Promise<void> => {
     const data = await send<{ draft: DraftState | null; saved: boolean }>(
-      urls.draft(slug),
+      urls.draft(page),
       'actionSave',
       {},
     )
@@ -148,7 +147,7 @@ export const usePageActions = ({
   const publishNow = async (note: string): Promise<void> => {
     setPublishing(false)
     const data = await send<{ saved: boolean; sha: null | string }>(
-      urls.publish(slug),
+      urls.publish(page),
       'actionPublish',
       { note },
     )
@@ -162,7 +161,7 @@ export const usePageActions = ({
   const schedule = async (note: string, when: string): Promise<void> => {
     setPublishing(false)
     const data = await send<{ draft: { publishAt: string; sha: string } }>(
-      urls.schedule(slug),
+      urls.schedule(page),
       'actionSchedule',
       { note, publishAt: new Date(when).toISOString() },
     )
@@ -201,9 +200,9 @@ export const usePageActions = ({
     }
   }
   const unschedule = (): Promise<void> =>
-    draftAction(urls.unschedule(slug), 'actionUnschedule', 'unscheduled', false)
+    draftAction(urls.unschedule(page), 'actionUnschedule', 'unscheduled', false)
   const discard = (): Promise<void> =>
-    draftAction(urls.draftDiscard(slug), 'actionDiscard', 'draftDiscarded', true)
+    draftAction(urls.draftDiscard(page), 'actionDiscard', 'draftDiscarded', true)
 
   return { discard, publishing, publishNow, saveDraft, saving, schedule, setPublishing, unschedule }
 }

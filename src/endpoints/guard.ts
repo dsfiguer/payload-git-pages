@@ -1,14 +1,14 @@
 import type { PayloadHandler, PayloadRequest } from 'payload'
 
-import { requireAdminUser, requireAllowed } from '../access.js'
+import { accessArgs, isAllowed, requireAdminUser, requireAllowed } from '../access.js'
 import { errorResponse, GitPagesError, isGitPagesError } from '../errors.js'
 import type { AccessAction } from '../options.js'
-import { type Actor, actorOf, createPageDeps, type PageDeps } from '../pages/deps.js'
+import { type Actor, actorOf, createPageDeps, documentsOf, type PageDeps } from '../pages/deps.js'
 import { getRuntime, type Runtime } from '../runtime.js'
 import { type GitPagesT, gitPagesT } from '../translations.js'
-import type { PageDefinition } from '../types.js'
+import type { DocumentKind, SiteDocument } from '../types.js'
 
-export type RouteContext<Page extends PageDefinition | null> = {
+export type RouteContext<Page extends SiteDocument | null> = {
   actor: Actor
   deps: PageDeps
   page: Page
@@ -44,16 +44,28 @@ export const respond = async (
 }
 
 const guarded =
-  <Page extends PageDefinition | null>(
+  <Page extends SiteDocument | null>(
     action: AccessAction,
     resolvePage: (runtime: Runtime, req: PayloadRequest) => Page,
     handle: (context: RouteContext<Page>) => Promise<Response>,
+    kinds: readonly DocumentKind[] = ['page'],
   ): PayloadHandler =>
   (req) =>
     respond(req, async (runtime) => {
       await requireAdminUser(req)
       const page = resolvePage(runtime, req)
-      await requireAllowed(runtime.options, { action, page, req })
+      if (page) {
+        await requireAllowed(runtime.options, accessArgs(action, page, req))
+      } else {
+        // Not tied to a page or global: one kind that `access` allows is enough.
+        const base = accessArgs(action, null, req)
+        const allowed = await Promise.all(
+          kinds.map((kind) => isAllowed(runtime.options, { ...base, kind })),
+        )
+        if (!allowed.includes(true)) {
+          throw new GitPagesError('forbidden')
+        }
+      }
       return handle({
         actor: actorOf(req.user),
         deps: createPageDeps(runtime, req.payload, req),
@@ -64,16 +76,22 @@ const guarded =
       })
     })
 
-/** A route under `:slug`: 401 without an admin user, 404 for an unknown page, 403 when refused. */
+/**
+ * A route under `:slug` of pages or of globals: 401 without an admin user, 404 for an unknown
+ * slug, 403 when refused.
+ */
 export const pageRoute = (
+  kind: DocumentKind,
   action: AccessAction,
-  handle: (context: RouteContext<PageDefinition>) => Promise<Response>,
+  handle: (context: RouteContext<SiteDocument>) => Promise<Response>,
 ): PayloadHandler =>
   guarded(
     action,
     ({ options }, req) => {
       const slug = req.routeParams?.slug
-      const page = options.pages.find((candidate) => candidate.slug === slug)
+      const page = documentsOf(options).find(
+        (candidate) => candidate.kind === kind && candidate.slug === slug,
+      )
       if (!page) {
         throw new GitPagesError('not-found', { slug: typeof slug === 'string' ? slug : '' })
       }
@@ -82,8 +100,12 @@ export const pageRoute = (
     handle,
   )
 
-/** A route not tied to a page (the page list, images). */
+/**
+ * A route not tied to a page or global. `access` is asked with `page` null for each of `kinds`
+ * (pages only by default; images pass both) and one yes is enough.
+ */
 export const siteRoute = (
   action: AccessAction,
   handle: (context: RouteContext<null>) => Promise<Response>,
-): PayloadHandler => guarded(action, () => null, handle)
+  kinds: readonly DocumentKind[] = ['page'],
+): PayloadHandler => guarded(action, () => null, handle, kinds)
