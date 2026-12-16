@@ -108,7 +108,7 @@ export const gitPagesEn = {
   page: 'Page',
   pageNotFound: 'Page not found',
   name: 'Name',
-  siteWide: 'Site-wide',
+  components: 'Components',
   pagesUnpublished_one: '{{count}} page has unpublished changes',
   pagesUnpublished_other: '{{count}} pages have unpublished changes',
   preview: 'Preview',

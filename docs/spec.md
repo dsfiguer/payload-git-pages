@@ -86,7 +86,7 @@ Owner, walkthrough round 2: menus and other site-wide content must be editable a
 - A global is edited exactly like a page: same editor, language switcher, draft, publish, schedule, versions, restore, image and link fields, unknown-content notice, statuses and 409 on stale shas. It has no SEO tab, no theme switch and no URL.
 - Files: `<globalsDir>/<slug>.json` live, `<globalsDir>/_drafts/<slug>.json` draft. Same JSON format as pages, without `seo` and `theme`.
 - Schema collection: one group per global beside the page groups; slugs are unique across pages and globals, so group names never clash.
-- Admin: the list view shows pages, then a "Site-wide" heading with the globals (hidden when there are none). The editor opens at `/admin/site-pages/:slug` for both.
+- Admin: the list view shows pages, then a "Components" heading with the globals (owner, round 2) (hidden when there are none). The editor opens at `/admin/site-pages/:slug` for both.
 - Endpoints: `/api/git-pages/globals/:slug/...` mirrors every `/pages/:slug/...` route (load, draft, discard, publish, schedule, unschedule, versions). `GET /pages` keeps listing pages; `GET /globals` lists globals with status. publish-due publishes due pages and globals in one commit.
 - Link picker: globals are not offered (no URL).
 - Live preview: the preview shows `preview.url({ slug: previewPage, locale })`. Preview messages name the document they are for (`{ kind: 'page' | 'global', slug }`); `useLivePage` takes page messages only, `useLiveGlobal` takes messages for its slug only. Section focus messages carry the same target, and the editor ignores focus for another document.

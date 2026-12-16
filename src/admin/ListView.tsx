@@ -135,7 +135,7 @@ const Content = async ({
           <ItemsTable heading={t('page')} items={pages} t={t} urls={urls} />
           {globals.length > 0 && (
             <section className="git-pages-list__section">
-              <h2 className="git-pages-list__section-title">{t('siteWide')}</h2>
+              <h2 className="git-pages-list__section-title">{t('components')}</h2>
               <ItemsTable heading={t('name')} items={globals} t={t} urls={urls} />
             </section>
           )}
