@@ -15,9 +15,9 @@ export type Layout = {
 
 export const isValidSlug = (slug: string): boolean => SLUG_PATTERN.test(slug)
 
-/** A file name with no folder part, so it cannot point outside the media folder. */
+/** A file name of letters, digits, `_`, `-` and `.` only, so it cannot point outside the media folder. */
 export const isPlainFilename = (filename: string): boolean =>
-  filename !== '' && !/[/\\]/.test(filename) && !filename.includes('..')
+  /^[\w.-]+$/.test(filename) && !filename.includes('..')
 
 /** The page slug of a file name in the content or drafts folder; null for other files. */
 export const slugOfFile = (filename: string): null | string =>

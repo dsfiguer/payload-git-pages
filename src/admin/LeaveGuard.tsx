@@ -2,7 +2,7 @@
 
 import { ConfirmationModal, useModal } from '@payloadcms/ui'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation.js'
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 
 import { useT } from './editorText.js'
 import { localeOfClick } from './payloadAdapter.js'
@@ -10,6 +10,12 @@ import { localeOfClick } from './payloadAdapter.js'
 const LEAVE_MODAL = 'git-pages-leave'
 
 type Destination = { href: string } | { locale: string }
+
+/** A click held back: where it leads, and the element to click again once the viewer agrees. */
+type HeldClick = { destination: Destination; element: Element }
+
+/** How long after the viewer agrees to leave that `beforeunload` stays quiet. */
+const LEAVING_MS = 1000
 
 /**
  * Where a click would take the admin away from the page: another admin page, or another locale
@@ -37,7 +43,7 @@ const destinationOf = (event: MouseEvent): Destination | null => {
   const ignored =
     url.origin !== window.location.origin ||
     (url.pathname === window.location.pathname && url.search === window.location.search)
-  return ignored ? null : { href: `${url.pathname}${url.search}${url.hash}` }
+  return ignored ? null : { href: anchor.href }
 }
 
 /** Asks before leaving with unsaved changes, in Payload's confirmation modal. */
@@ -47,19 +53,25 @@ export function LeaveGuard({ active }: { active: boolean }): React.JSX.Element {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const { openModal } = useModal()
-  const [destination, setDestination] = useState<Destination | null>(null)
+  const [held, setHeld] = useState<HeldClick | null>(null)
+  const leavingUntil = useRef(0)
 
   useEffect(() => {
     if (!active) {
       return undefined
     }
-    const warn = (event: BeforeUnloadEvent): void => event.preventDefault()
+    const isLeaving = (): boolean => Date.now() < leavingUntil.current
+    const warn = (event: BeforeUnloadEvent): void => {
+      if (!isLeaving()) {
+        event.preventDefault()
+      }
+    }
     const onClick = (event: MouseEvent): void => {
-      const found = destinationOf(event)
-      if (found) {
+      const destination = isLeaving() ? null : destinationOf(event)
+      if (destination && event.target instanceof Element) {
         event.preventDefault()
         event.stopPropagation()
-        setDestination(found)
+        setHeld({ destination, element: event.target })
         openModal(LEAVE_MODAL)
       }
     }
@@ -71,12 +83,20 @@ export function LeaveGuard({ active }: { active: boolean }): React.JSX.Element {
     }
   }, [active, openModal])
 
+  // Click the same element again with the guard off, so Next's router (base path) and
+  // Payload's locale switcher handle it as they would have.
   const leave = (): void => {
-    if (destination && 'href' in destination) {
-      router.push(destination.href)
-    } else if (destination) {
+    if (!held) {
+      return
+    }
+    leavingUntil.current = Date.now() + LEAVING_MS
+    if (held.element.isConnected) {
+      held.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    } else if ('href' in held.destination) {
+      window.location.assign(held.destination.href)
+    } else {
       const params = new URLSearchParams(searchParams?.toString())
-      params.set('locale', destination.locale)
+      params.set('locale', held.destination.locale)
       router.push(`${pathname}?${params.toString()}`)
     }
   }

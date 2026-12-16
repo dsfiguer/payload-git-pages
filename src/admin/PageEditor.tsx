@@ -12,7 +12,12 @@ import { EditorControls } from './EditorControls.js'
 import { useT } from './editorText.js'
 import { LeaveGuard } from './LeaveGuard.js'
 import { type EditorTab, PageForm } from './PageForm.js'
-import { PageDocument, useFormStateRequest } from './payloadAdapter.js'
+import {
+  PageDocument,
+  type ServerErrors,
+  useFormStateRequest,
+  useServerErrors,
+} from './payloadAdapter.js'
 import { usePreviewBridge } from './previewBridge.js'
 import { PreviewPane } from './PreviewPane.js'
 import { PublishDialog } from './PublishDialog.js'
@@ -57,7 +62,8 @@ type PublishRequest =
 /** Payload's form over this page's group in the schema collection; paths are content paths. */
 export function PageEditor(props: PageEditorProps): React.JSX.Element {
   const { initialData, initialState, page } = props
-  const requestFormState = useFormStateRequest(page.slug)
+  const serverErrors = useServerErrors()
+  const requestFormState = useFormStateRequest(page.slug, serverErrors)
   const onChange = useCallback(
     ({ formState }: { formState: FormState }) => requestFormState(formState),
     [requestFormState],
@@ -69,7 +75,7 @@ export function PageEditor(props: PageEditorProps): React.JSX.Element {
     <PageDocument initialData={initialData} initialState={initialState}>
       {/* A div, not a form: Enter in an input must not submit. */}
       <Form el="div" initialState={formInitialState} onChange={[onChange]}>
-        <EditorBody {...props} />
+        <EditorBody {...props} serverErrors={serverErrors} />
       </Form>
     </PageDocument>
   )
@@ -88,8 +94,9 @@ function EditorBody({
   restoredFrom,
   scheduleEnabled,
   sections: metas,
+  serverErrors,
   state,
-}: PageEditorProps) {
+}: PageEditorProps & { serverErrors: ServerErrors }) {
   const t = useT()
   const [tab, setTab] = useState<EditorTab>('content')
   const [view, setView] = useState<'edit' | 'versions'>('edit')
@@ -151,10 +158,12 @@ function EditorBody({
   const actions = usePageActions({
     gitHosted,
     locale,
+    page,
     refresh,
     restoredFrom,
     reveal,
-    slug: page.slug,
+    sectionShapes,
+    serverErrors,
     state,
     urlWith,
   })
@@ -208,7 +217,10 @@ function EditorBody({
       <EditorControls
         canSaveDraft={!(busy || unchanged || !canEdit)}
         canStartPublish={!(busy || (unchanged && !state.draftSha) || !canPublish)}
-        onPublish={() => actions.setPublishing(true)}
+        onPublish={() => {
+          setPendingRequest(null)
+          actions.setPublishing(true)
+        }}
         onSaveDraft={() => void actions.saveDraft()}
         onTogglePreview={() => setShowPreview((shown) => !shown)}
         previewUrl={previewUrl}
@@ -222,6 +234,7 @@ function EditorBody({
           busy={busy}
           canSchedule={scheduleEnabled}
           initialNote={pendingRequest?.note ?? state.draft?.note ?? ''}
+          initialWhen={pendingRequest?.kind === 'schedule' ? pendingRequest.when : ''}
           onClose={() => {
             setPendingRequest(null)
             actions.setPublishing(false)
@@ -242,6 +255,7 @@ function EditorBody({
             await runPublishRequest(request)
           }
         }}
+        staleAction={pendingRequest?.kind ?? 'publish'}
       />
       <LeaveGuard active={!unchanged} />
 
@@ -253,6 +267,7 @@ function EditorBody({
           onRestore={(id) => {
             // The navigation loads the version into the form; nothing is saved yet.
             setModified(false)
+            serverErrors.clear()
             setView('edit')
             refresh({ reload: true, url: urlWith(id) })
           }}

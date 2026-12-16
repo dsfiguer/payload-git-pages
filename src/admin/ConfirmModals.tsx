@@ -14,12 +14,15 @@ export function EditorConfirmations({
   onCancelStale,
   onConfirmDiscard,
   onConfirmStale,
+  staleAction,
 }: {
   /** The form has edits a discard would drop too. */
   hasUnsavedChanges: boolean
   onCancelStale: () => void
   onConfirmDiscard: () => Promise<void>
   onConfirmStale: () => Promise<void>
+  /** What the held request does, for the confirm button. */
+  staleAction: 'publish' | 'schedule'
 }): React.JSX.Element {
   const t = useT()
   return (
@@ -33,7 +36,7 @@ export function EditorConfirmations({
       />
       <ConfirmationModal
         body={t('replaceStale')}
-        confirmLabel={t('actionPublish')}
+        confirmLabel={t(staleAction === 'schedule' ? 'actionSchedule' : 'actionPublish')}
         heading={t('replaceStaleHeading')}
         modalSlug={STALE_MODAL}
         onCancel={onCancelStale}

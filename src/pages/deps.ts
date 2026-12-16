@@ -1,7 +1,7 @@
-import type { Payload } from 'payload'
+import type { Payload, PayloadRequest } from 'payload'
 
-import type { FieldEngine } from '../payload/fieldEngine.js'
 import type { ResolvedOptions } from '../options.js'
+import type { FieldEngine, RequestContext } from '../payload/fieldEngine.js'
 import type { Runtime } from '../runtime.js'
 import { createLayout, type Layout } from '../shared/layout.js'
 import { asObject } from '../shared/objects.js'
@@ -18,11 +18,17 @@ export type PageDeps = {
   layout: Layout
   localization: Localization
   options: ResolvedOptions
+  /** The request's language and user, for Payload's validation messages and field hooks; none for the scheduler. */
+  request: RequestContext | undefined
   sharp: SharpDependency | null
   storage: StoragePort
 }
 
-export const createPageDeps = (runtime: Runtime, payload: Payload): PageDeps => ({
+export const createPageDeps = (
+  runtime: Runtime,
+  payload: Payload,
+  req?: Pick<PayloadRequest, 'i18n' | 'user'>,
+): PageDeps => ({
   clock: runtime.clock,
   engine: runtime.engineFor(payload),
   layout: createLayout({
@@ -31,6 +37,7 @@ export const createPageDeps = (runtime: Runtime, payload: Payload): PageDeps => 
   }),
   localization: payload.config.localization,
   options: runtime.options,
+  request: req ? { i18n: req.i18n, user: req.user } : undefined,
   sharp: payload.config.sharp ?? null,
   storage: runtime.storage,
 })

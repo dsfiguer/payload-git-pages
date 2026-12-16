@@ -57,14 +57,20 @@ const orNoHistory = async <T>(operation: Promise<T>, fallback: T): Promise<T> =>
   }
 }
 
-/** A read-only disk or a permission problem becomes the `read-only` error. */
-const writing = async (operation: () => Promise<unknown>): Promise<void> => {
+/**
+ * A read-only disk becomes the `read-only` error; a permission problem on `relative` becomes
+ * `write-denied`, which names the path.
+ */
+const writing = async (relative: string, operation: () => Promise<unknown>): Promise<void> => {
   try {
     await operation()
   } catch (error) {
     const code = errorCode(error)
-    if (code === 'EROFS' || code === 'EACCES' || code === 'EPERM') {
+    if (code === 'EROFS') {
       throw new GitPagesError('read-only', {}, { cause: error })
+    }
+    if (code === 'EACCES' || code === 'EPERM') {
+      throw new GitPagesError('write-denied', { path: relative }, { cause: error })
     }
     throw error
   }
@@ -173,7 +179,7 @@ export const createLocalStorage = ({ rootDir }: { rootDir: null | string }): Sto
           }
         }
         for (const { bytes, path: relative } of files) {
-          await writing(() =>
+          await writing(relative, () =>
             bytes === null
               ? rm(absolute(relative), { force: true })
               : writeAtomic(absolute(relative), bytes),

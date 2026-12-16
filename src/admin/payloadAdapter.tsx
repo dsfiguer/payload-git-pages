@@ -21,7 +21,7 @@ import {
   useServerFunctions,
 } from '@payloadcms/ui'
 import type { ClientField, FormState } from 'payload'
-import React, { useCallback } from 'react'
+import React, { useCallback, useState } from 'react'
 
 import { FIELDS_COLLECTION_SLUG } from '../shared/constants.js'
 import { pageSchemaPath } from '../shared/schemaPath.js'
@@ -62,13 +62,52 @@ export function PageDocument({
   )
 }
 
+/** Errors a save answered with, by form path, and the value each field held when it did. */
+export type ServerErrors = Map<string, { message: string; value: unknown }>
+
+export const useServerErrors = (): ServerErrors => useState((): ServerErrors => new Map())[0]
+
+const sameValue = (first: unknown, second: unknown): boolean =>
+  JSON.stringify(first) === JSON.stringify(second)
+
+/**
+ * Marks again the fields a save rejected that the form-state check, which has no say in a save's
+ * rules, passes. A field stays marked until its value changes.
+ */
+const keepServerErrors = (
+  sent: FormState,
+  received: FormState,
+  serverErrors: ServerErrors,
+): FormState => {
+  const next = { ...received }
+  for (const [path, { message, value }] of serverErrors) {
+    const field = next[path]
+    if (!field || !sameValue(sent[path]?.value, value)) {
+      serverErrors.delete(path)
+      continue
+    }
+    next[path] = { ...field, errorMessage: message, valid: false }
+    const segments = path.split('.')
+    for (let length = 1; length < segments.length; length++) {
+      const parentPath = segments.slice(0, length).join('.')
+      const parent = next[parentPath]
+      if (parent && !parent.errorPaths?.includes(path)) {
+        next[parentPath] = { ...parent, errorPaths: [...(parent.errorPaths ?? []), path] }
+      }
+    }
+  }
+  return next
+}
+
 /**
  * Asks the server for `formState` re-built and validated, as Payload's form does. Always
- * validated: a reply only marks a field invalid, and a field shows its error only once the form
- * is submitted, so a reply that is late for a save's field errors cannot hide them.
+ * validated: a field shows its error only once the form is submitted, so a reply that is late
+ * for a save's field errors cannot hide them. A reply marks fields valid that a save rejected,
+ * so `serverErrors` puts those marks back until the field's value changes.
  */
 export const useFormStateRequest = (
   pageSlug: string,
+  serverErrors: ServerErrors,
 ): ((formState: FormState) => Promise<FormState>) => {
   const { getFormState } = useServerFunctions()
   return useCallback(
@@ -82,9 +121,9 @@ export const useFormStateRequest = (
         schemaPath: pageSchemaPath(pageSlug),
         skipValidation: false,
       })
-      return state ?? formState
+      return keepServerErrors(formState, state ?? formState, serverErrors)
     },
-    [getFormState, pageSlug],
+    [getFormState, pageSlug, serverErrors],
   )
 }
 
@@ -94,11 +133,24 @@ type DispatchFields = ReturnType<typeof useForm>['dispatchFields']
 export const replaceFormState = (dispatchFields: DispatchFields, state: FormState): void =>
   dispatchFields({ type: 'REPLACE_STATE', optimize: false, sanitize: true, state })
 
-/** Shows server errors on their fields (form paths). */
-export const addFieldErrors = (
-  dispatchFields: DispatchFields,
-  errors: { message: string; path: string }[],
-): void => dispatchFields({ type: 'ADD_SERVER_ERRORS', errors })
+/** Shows server errors on their fields (form paths) and records them in `serverErrors`. */
+export const addFieldErrors = ({
+  dispatchFields,
+  errors,
+  fields,
+  serverErrors,
+}: {
+  dispatchFields: DispatchFields
+  errors: { message: string; path: string }[]
+  /** The form's fields now: the values the errors are about. */
+  fields: FormState
+  serverErrors: ServerErrors
+}): void => {
+  for (const { message, path } of errors) {
+    serverErrors.set(path, { message, value: fields[path]?.value })
+  }
+  dispatchFields({ type: 'ADD_SERVER_ERRORS', errors })
+}
 
 /** Payload's fields for `fields` at form path `path` of the page's group. */
 export function PageFields({

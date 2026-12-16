@@ -1,6 +1,6 @@
 import type { Endpoint } from 'payload'
 
-import { canAccess } from '../access.js'
+import { isAllowed } from '../access.js'
 import {
   discardDraft,
   publishPage,
@@ -30,7 +30,7 @@ export const pageEndpoints = (): Endpoint[] => [
     handler: siteRoute('read', async ({ deps, req }) => {
       const readable: typeof deps.options.pages = []
       for (const page of deps.options.pages) {
-        if (await canAccess(deps.options, { action: 'read', page, req })) {
+        if (await isAllowed(deps.options, { action: 'read', page, req })) {
           readable.push(page)
         }
       }
@@ -49,7 +49,10 @@ export const pageEndpoints = (): Endpoint[] => [
     // { expectedSha, expectedDraftSha?, data: { sections, seo }, locale, from? } -> { draft, saved }
     handler: pageRoute('edit', async ({ actor, deps, page, req }) =>
       Response.json(
-        await saveDraft(deps, page, actor, parseSaveInput(req, await readJsonBody(req))),
+        await saveDraft(deps, page, actor, {
+          ...parseSaveInput(req, await readJsonBody(req)),
+          canPublish: await isAllowed(deps.options, { action: 'publish', page, req }),
+        }),
       ),
     ),
     method: 'post',
@@ -59,6 +62,7 @@ export const pageEndpoints = (): Endpoint[] => [
     // { expectedDraftSha } -> {}
     handler: pageRoute('edit', async ({ actor, deps, page, req }) => {
       await discardDraft(deps, page, actor, {
+        canPublish: await isAllowed(deps.options, { action: 'publish', page, req }),
         expectedDraftSha: parseExpectedDraftSha(await readJsonBody(req)),
       })
       return Response.json({})

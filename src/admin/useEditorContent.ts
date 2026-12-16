@@ -10,7 +10,7 @@ import { asObject } from '../shared/objects.js'
 import { seoFields } from '../shared/seo.js'
 import type { PageContent, PageDefinition, StoredContent } from '../types.js'
 import { useLocalization, usePageContent, useSectionShapes } from './clientSections.js'
-import { formValues } from './formValues.js'
+import { pageFormValues } from './formValues.js'
 import { useMediaUrl, withMediaUrls } from './media.js'
 import type { SectionMeta } from './sectionMetas.js'
 
@@ -35,15 +35,11 @@ export const useEditorContent = ({
   const sectionShapes = useSectionShapes(page, metas)
   const localization = useLocalization()
   const [formFields] = useAllFormFields()
-  const values = useMemo((): StoredContent => {
-    const data = asObject(reduceFieldsToValues(formFields, true))
-    const sections: StoredContent['sections'] = {}
-    for (const { id, type } of page.sections) {
-      const shape = sectionShapes.find(({ slug }) => slug === type)
-      sections[id] = shape ? formValues(shape.fields, asObject(asObject(data.sections)[id])) : {}
-    }
-    return { sections, seo: formValues(seoFields, asObject(data.seo)) }
-  }, [formFields, page.sections, sectionShapes])
+  const values = useMemo(
+    (): StoredContent =>
+      pageFormValues(asObject(reduceFieldsToValues(formFields, true)), page, sectionShapes),
+    [formFields, page, sectionShapes],
+  )
   const merged = useMemo((): StoredContent => {
     const sections = { ...stored.sections }
     for (const { id, type } of page.sections) {

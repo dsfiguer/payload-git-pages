@@ -1,19 +1,15 @@
 import type { Endpoint } from 'payload'
 
 import { GitPagesError } from '../errors.js'
-import { listMedia, readMedia, uploadImage } from '../pages/media.js'
+import { formatSize, listMedia, readMedia, uploadImage } from '../pages/media.js'
 import { endpointPaths } from '../shared/routes.js'
 import { siteRoute } from './guard.js'
 import { readBody } from './parse.js'
 
-const sizeLabel = (bytes: number): string => `${Math.round((bytes / 1024 / 1024) * 10) / 10} MB`
-
 export const mediaEndpoints = (): Endpoint[] => [
   {
     // { files: string[] }: image file names, sorted
-    handler: siteRoute('read', async ({ deps }) =>
-      Response.json({ files: await listMedia(deps) }),
-    ),
+    handler: siteRoute('read', async ({ deps }) => Response.json({ files: await listMedia(deps) })),
     method: 'get',
     path: endpointPaths.media,
   },
@@ -23,7 +19,7 @@ export const mediaEndpoints = (): Endpoint[] => [
       const { maxBytes } = deps.options.media
       const bytes = await readBody(req, maxBytes)
       if (!bytes) {
-        throw new GitPagesError('too-large', { size: sizeLabel(maxBytes) })
+        throw new GitPagesError('too-large', { size: formatSize(maxBytes) })
       }
       return Response.json(await uploadImage(deps, actor, bytes))
     }),

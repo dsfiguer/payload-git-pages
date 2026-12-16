@@ -1,9 +1,9 @@
-import { publishMessage } from '../shared/commitMessage.js'
-import { serializeContent } from '../shared/content.js'
+import { cleanNote, publishMessage } from '../shared/commitMessage.js'
+import { normalizePage, serializeContent } from '../shared/content.js'
 import { type Blocked, type DraftFile, serializeDraft } from '../shared/draftFile.js'
 import { slugOfFile } from '../shared/layout.js'
 import type { FileChange } from '../storage/port.js'
-import type { PageDefinition } from '../types.js'
+import type { PageDefinition, StoredContent } from '../types.js'
 import type { PageDeps } from './deps.js'
 import { encodeText, type LiveFile, readDraft, readLive } from './files.js'
 import { mapLimit, READ_PARALLELISM } from './mapLimit.js'
@@ -19,6 +19,8 @@ export type PublishDueResult = {
 }
 
 type Candidate = {
+  /** The draft's content normalized against the current config: what is validated and written. */
+  content: StoredContent
   file: DraftFile
   live: LiveFile
   page: PageDefinition
@@ -68,7 +70,14 @@ export const publishDue = async (deps: PageDeps, now: Date): Promise<PublishDueR
     return {
       slug,
       state: 'due',
-      candidate: { file: stored.file, live, page, slug, sha: stored.sha },
+      candidate: {
+        content: normalizePage(page, options.sections, stored.file.content, deps.localization),
+        file: stored.file,
+        live,
+        page,
+        sha: stored.sha,
+        slug,
+      },
     }
   })
 
@@ -85,7 +94,7 @@ export const publishDue = async (deps: PageDeps, now: Date): Promise<PublishDueR
         toMark.push({ blocked: { reason: 'changed' }, candidate })
       } else {
         const invalid = await deps.engine.validate({
-          content: candidate.file.content,
+          content: candidate.content,
           locale: null,
           page: candidate.page,
         })
@@ -108,8 +117,8 @@ export const publishDue = async (deps: PageDeps, now: Date): Promise<PublishDueR
     expect[layout.draftFile(slug)] = sha
   }
   // Every page before any draft is removed, so a failure in between never loses a draft's content.
-  for (const { file, slug } of toPublish) {
-    files.push({ bytes: encodeText(serializeContent(file.content)), path: layout.pageFile(slug) })
+  for (const { content, slug } of toPublish) {
+    files.push({ bytes: encodeText(serializeContent(content)), path: layout.pageFile(slug) })
   }
   for (const { slug } of toPublish) {
     files.push({ bytes: null, path: layout.draftFile(slug) })
@@ -143,7 +152,10 @@ const commitMessage = (published: Candidate[], marked: Marked[]): string => {
     return publishMessage(only.file.note, only.page.label)
   }
   const lines = [
-    ...published.map(({ file, page }) => (file.note ? `${page.label}: ${file.note}` : page.label)),
+    ...published.map(({ file, page }) => {
+      const note = cleanNote(file.note)
+      return note ? `${page.label}: ${note}` : page.label
+    }),
     ...marked.map(({ candidate }) => `${candidate.page.label}: needs review`),
   ]
   const title =

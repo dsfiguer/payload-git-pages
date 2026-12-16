@@ -5,6 +5,7 @@ export type ErrorCode =
   | 'bad-image'
   | 'bad-request'
   | 'bad-secret'
+  | 'branch-busy'
   | 'disabled'
   | 'forbidden'
   | 'github-auth'
@@ -19,6 +20,7 @@ export type ErrorCode =
   | 'too-large'
   | 'unauthorized'
   | 'upstream'
+  | 'write-denied'
 
 export type ErrorParams = Record<string, number | string>
 
@@ -38,6 +40,7 @@ const errorTable: Record<ErrorCode, { i18nKey: ErrorKey; status: number }> = {
   'bad-image': { i18nKey: 'errorBadImage', status: 400 },
   'bad-request': { i18nKey: 'errorBadRequest', status: 400 },
   'bad-secret': { i18nKey: 'errorBadSecret', status: 401 },
+  'branch-busy': { i18nKey: 'errorBranchBusy', status: 409 },
   disabled: { i18nKey: 'disabled', status: 404 },
   forbidden: { i18nKey: 'errorForbidden', status: 403 },
   'github-auth': { i18nKey: 'errorGithubAuth', status: 502 },
@@ -52,6 +55,7 @@ const errorTable: Record<ErrorCode, { i18nKey: ErrorKey; status: number }> = {
   'too-large': { i18nKey: 'errorTooLarge', status: 413 },
   unauthorized: { i18nKey: 'errorUnauthorized', status: 401 },
   upstream: { i18nKey: 'errorUpstream', status: 502 },
+  'write-denied': { i18nKey: 'errorWriteDenied', status: 503 },
 }
 
 export type GitPagesErrorExtra = {

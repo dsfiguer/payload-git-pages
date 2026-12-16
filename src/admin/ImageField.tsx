@@ -44,7 +44,13 @@ export const ImageField = ({
   const t = useT()
   const urls = useApiUrls()
   const mediaUrl = useMediaUrl(publicPath)
-  const { errorMessage, setValue, showError, value } = useField<ImageValue | null>({
+  const {
+    disabled: formDisabled,
+    errorMessage,
+    setValue,
+    showError,
+    value,
+  } = useField<ImageValue | null>({
     potentiallyStalePath: path,
   })
   const input = useRef<HTMLInputElement>(null)
@@ -52,7 +58,9 @@ export const ImageField = ({
   const [failure, setFailure] = useState<string>()
   // File names in the media folder while the picker is open.
   const [library, setLibrary] = useState<null | string[]>(null)
-  const disabled = busy || readOnly
+  // The form locks its fields while an action runs.
+  const locked = Boolean(readOnly) || formDisabled
+  const disabled = busy || locked
 
   const set = (next: Pick<ImageValue, 'height' | 'src' | 'width'>): void =>
     setValue({ alt: '', focalX: null, focalY: null, ...next } satisfies ImageValue)
@@ -112,7 +120,7 @@ export const ImageField = ({
     })
 
   const setFocalPoint = (event: React.MouseEvent<HTMLButtonElement>): void => {
-    if (!value) {
+    if (!value || locked) {
       return
     }
     const box = event.currentTarget.getBoundingClientRect()
@@ -154,7 +162,7 @@ export const ImageField = ({
             <button
               aria-label={t('focalPoint')}
               className="pb-image__focal"
-              disabled={readOnly}
+              disabled={locked}
               onClick={setFocalPoint}
               title={t('focalPointTitle')}
               type="button"
@@ -201,7 +209,7 @@ export const ImageField = ({
           {value && (
             <Button
               buttonStyle="secondary"
-              disabled={readOnly}
+              disabled={locked}
               onClick={() => setValue(null)}
               size="small"
             >
@@ -236,7 +244,7 @@ export const ImageField = ({
             setValue({ ...value, alt: event.target.value })
           }
           path={`${path}.alt`}
-          readOnly={readOnly}
+          readOnly={locked}
           value={value.alt}
         />
       )}

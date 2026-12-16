@@ -8,7 +8,7 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
         <nav style={{ display: 'flex', gap: 16, padding: 16 }}>
           <a href="/">Home</a>
           <a href="/about-us">About us</a>
-          <a href="/admin/git-pages">Admin</a>
+          <a href="/admin/site-pages">Admin</a>
         </nav>
         {children}
       </body>

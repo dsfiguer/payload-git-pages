@@ -1,6 +1,13 @@
 import type { Localization } from '../types.js'
-import { type DataField, dataFields, emptyValue, type FieldShape, rowFields } from './fields.js'
-import { asObject, isEmptyValue, isObject, type JsonObject } from './objects.js'
+import {
+  type DataField,
+  dataFields,
+  emptyValue,
+  type FieldShape,
+  isImageField,
+  rowFields,
+} from './fields.js'
+import { asObject, isObject, type JsonObject } from './objects.js'
 
 export type LocaleOptions = { locale: string; localization: Localization }
 
@@ -36,6 +43,28 @@ export const isLocaleObject = (value: unknown, codes: readonly string[]): value 
   Object.keys(value).length > 0 &&
   Object.keys(value).every((key) => codes.includes(key))
 
+/**
+ * One locale of a localized field's stored value, by Payload's afterRead rule (promise.js:57-88):
+ * the value is replaced only when it is null or undefined, or `''` on a text or textarea field,
+ * and only by the first of the other locales in `chain` that is not null, undefined or `''`,
+ * when that is truthy.
+ */
+const readLocale = (field: DataField, byLocale: JsonObject, chain: readonly string[]): unknown => {
+  const [locale = '', ...fallbacks] = chain
+  const own = byLocale[locale]
+  const replaceable =
+    own === null ||
+    own === undefined ||
+    (own === '' && (field.type === 'text' || field.type === 'textarea'))
+  if (!replaceable) {
+    return own
+  }
+  const fallback = fallbacks
+    .map((code) => byLocale[code])
+    .find((entry) => entry !== undefined && entry !== null && entry !== '')
+  return fallback ? fallback : own
+}
+
 // Payload merges locales by row id, so a hand-written row without one gets its index.
 const withRowId = (row: unknown, index: number): JsonObject => {
   const data = asObject(row)
@@ -66,8 +95,8 @@ const mapNested = (
 }
 
 /**
- * `stored` in one locale. A localized field takes the first non-empty value (`null`,
- * `undefined` and `''` are empty) along `fallbackChain`; fields inside a localized field are read
+ * `stored` in one locale. A localized field falls back along `fallbackChain` by Payload's rule
+ * (see `readLocale`); fields inside a localized field are read
  * as plain, as Payload does. Missing values get `emptyValue`. `options` null: no locale handling.
  * Unknown keys are kept.
  */
@@ -88,10 +117,7 @@ export const flattenData = (
       let value = data[field.name]
       const localized = options !== null && !!field.localized && !insideLocalized
       if (localized && isLocaleObject(value, codes)) {
-        const byLocale = value
-        value =
-          chain.map((code) => byLocale[code]).find((entry) => !isEmptyValue(entry)) ??
-          byLocale[options.locale]
+        value = readLocale(field, value, chain)
       }
       out[field.name] =
         value === undefined
@@ -145,7 +171,10 @@ export const convertLocalized = (
           ]),
         )
       } else {
-        const plain = isLocaleObject(value, codes) ? value[defaultLocale] : value
+        // A json value holds any keys, so locale codes among them do not make it a locale object.
+        const hasLocaleKeys =
+          isLocaleObject(value, codes) && (field.type !== 'json' || isImageField(field))
+        const plain = hasLocaleKeys ? value[defaultLocale] : value
         out[field.name] = mapNested(
           field,
           plain,

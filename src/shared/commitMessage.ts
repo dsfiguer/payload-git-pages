@@ -1,14 +1,41 @@
 export const NOTE_MAX_LENGTH = 200
 
-const CI_SKIP_TOKENS = /\[\s*(?:skip\s+ci|ci\s+skip)\s*\]/gi
+const SEPARATOR = String.raw`[\s_-]*`
+const TARGETS = [
+  'ci',
+  'actions',
+  'netlify',
+  'vercel',
+  'deploy',
+  'build',
+  'cf-pages',
+  'cloudflare-pages',
+]
+  .map((target) => target.replace('-', SEPARATOR))
+  .join('|')
+const CI_SKIP_TOKENS = new RegExp(
+  String.raw`\[${SEPARATOR}(?:(?:skip|no)${SEPARATOR}(?:${TARGETS})|(?:${TARGETS})${SEPARATOR}skip)${SEPARATOR}\]|skip-checks\s*:\s*true`,
+  'gi',
+)
 
 /**
- * An editor's change note as one line: whitespace collapsed, and `[skip ci]` / `[ci skip]`
- * removed so a note cannot stop the deploy. The caller rejects notes longer than NOTE_MAX_LENGTH.
+ * An editor's change note as one line: whitespace collapsed, and the markers that stop a deploy
+ * (`[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[skip netlify]`, `[CF-Pages-Skip]`,
+ * `skip-checks: true`, with space, `-` or `_` between words) removed, repeatedly so a marker
+ * nested in another cannot rebuild one. The caller rejects notes longer than NOTE_MAX_LENGTH.
  */
-export const cleanNote = (raw: unknown): string =>
-  typeof raw === 'string' ? raw.replace(CI_SKIP_TOKENS, ' ').replace(/\s+/g, ' ').trim() : ''
+export const cleanNote = (raw: unknown): string => {
+  if (typeof raw !== 'string') {
+    return ''
+  }
+  let note = raw
+  for (let previous = ''; previous !== note;) {
+    previous = note
+    note = note.replace(CI_SKIP_TOKENS, ' ')
+  }
+  return note.replace(/\s+/g, ' ').trim()
+}
 
-/** The publish commit message: the note, or "Publish <label>". */
+/** The publish commit message: the cleaned note, or "Publish <label>". */
 export const publishMessage = (note: string, pageLabel: string): string =>
-  note || `Publish ${pageLabel}`
+  cleanNote(note) || `Publish ${pageLabel}`

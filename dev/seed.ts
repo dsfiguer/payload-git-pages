@@ -4,6 +4,8 @@ import path from 'node:path'
 import type { Payload } from 'payload'
 import sharp from 'sharp'
 
+import { getRuntime } from '../src/runtime.js'
+import { normalizePage, serializeContent } from '../src/shared/content.js'
 import { devUser } from './helpers/credentials.js'
 
 const heroImageFile = 'dev-hero.png'
@@ -112,7 +114,8 @@ const exists = (file: string): Promise<boolean> =>
     () => false,
   )
 
-const seedSiteFiles = async (siteRoot: string): Promise<void> => {
+const seedSiteFiles = async (payload: Payload, siteRoot: string): Promise<void> => {
+  const { pages, sections } = getRuntime(payload.config).options
   const pagesDir = path.join(siteRoot, 'content', 'pages')
   const mediaDir = path.join(siteRoot, 'public', 'content-media')
   await fs.mkdir(pagesDir, { recursive: true })
@@ -135,8 +138,10 @@ const seedSiteFiles = async (siteRoot: string): Promise<void> => {
 
   for (const [slug, content] of Object.entries(pageFiles)) {
     const file = path.join(pagesDir, `${slug}.json`)
-    if (!(await exists(file))) {
-      await fs.writeFile(file, `${JSON.stringify(content, null, 2)}\n`)
+    const page = pages.find((candidate) => candidate.slug === slug)
+    if (page && !(await exists(file))) {
+      const stored = normalizePage(page, sections, content, payload.config.localization)
+      await fs.writeFile(file, serializeContent(stored))
     }
   }
 }
@@ -158,5 +163,5 @@ export const seed = async (payload: Payload, { siteRoot }: { siteRoot: string })
     })
   }
 
-  await seedSiteFiles(siteRoot)
+  await seedSiteFiles(payload, siteRoot)
 }

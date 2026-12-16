@@ -4,12 +4,15 @@ import { toast, useForm } from '@payloadcms/ui'
 import { useState } from 'react'
 
 import type { PageState } from '../pages/queries.js'
+import type { SectionShape } from '../shared/fields.js'
 import { asObject } from '../shared/objects.js'
 import type { DraftState } from '../shared/status.js'
 import type { GitPagesKey } from '../translations.js'
+import type { PageDefinition } from '../types.js'
 import { type ApiFailure, postJson, toastFailure, toastOffline, useApiUrls } from './api.js'
 import { formatWhen, useT } from './editorText.js'
-import { addFieldErrors } from './payloadAdapter.js'
+import { pageFormValues } from './formValues.js'
+import { addFieldErrors, type ServerErrors } from './payloadAdapter.js'
 import type { Refresh } from './useRefresh.js'
 
 type PageActionsInput = {
@@ -17,11 +20,14 @@ type PageActionsInput = {
   gitHosted: boolean
   /** The admin's locale; null without localization. */
   locale: null | string
+  page: PageDefinition
   refresh: Refresh
   restoredFrom: { date: string; id: string } | null
   /** Switches to the tab holding a content path. */
   reveal: (path: string | undefined) => void
-  slug: string
+  sectionShapes: readonly SectionShape[]
+  /** Field errors from the last failed action, kept on their fields until the value changes. */
+  serverErrors: ServerErrors
   state: PageState
   urlWith: (version: null | string) => string
 }
@@ -43,10 +49,12 @@ const isFieldPath = (path: string): boolean => /^(?:sections|seo)\./.test(path)
 export const usePageActions = ({
   gitHosted,
   locale,
+  page,
   refresh,
   restoredFrom,
   reveal,
-  slug,
+  sectionShapes,
+  serverErrors,
   state,
   urlWith,
 }: PageActionsInput): PageActions => {
@@ -54,16 +62,20 @@ export const usePageActions = ({
   const urls = useApiUrls()
   const [publishing, setPublishing] = useState(false)
   const [saving, setSaving] = useState(false)
-  const { dispatchFields, getData, setModified, setSubmitted } = useForm()
+  const { dispatchFields, getData, getFields, setModified, setProcessing, setSubmitted } =
+    useForm()
+  const { slug } = page
 
   // Payload's field errors (content paths are form paths): show them and reveal the first.
   const showFailure = ({ errors, message }: ApiFailure): void => {
     const onFields = Object.entries(errors).filter(([path]) => isFieldPath(path))
     if (onFields.length > 0) {
-      addFieldErrors(
+      addFieldErrors({
         dispatchFields,
-        onFields.map(([path, fieldMessage]) => ({ message: fieldMessage, path })),
-      )
+        errors: onFields.map(([path, fieldMessage]) => ({ message: fieldMessage, path })),
+        fields: getFields(),
+        serverErrors,
+      })
       // Payload shows field errors once a form is submitted.
       setSubmitted(true)
     }
@@ -82,10 +94,12 @@ export const usePageActions = ({
     extra: Record<string, unknown>,
   ): Promise<Data | null> => {
     setSaving(true)
+    // Fields lock while the request runs, so nothing typed meanwhile is lost to setModified(false).
+    setProcessing(true)
+    serverErrors.clear()
     try {
-      const data = getData()
       const result = await postJson<Data>(url, {
-        data: { sections: asObject(data.sections), seo: asObject(data.seo) },
+        data: pageFormValues(asObject(getData()), page, sectionShapes),
         expectedDraftSha: state.draftSha,
         expectedSha: state.sha,
         from: restoredFrom?.id,
@@ -105,6 +119,7 @@ export const usePageActions = ({
     } catch {
       toastOffline(t, t(action))
     } finally {
+      setProcessing(false)
       setSaving(false)
     }
     return null
@@ -160,6 +175,8 @@ export const usePageActions = ({
     reload: boolean,
   ): Promise<void> => {
     setSaving(true)
+    setProcessing(true)
+    serverErrors.clear()
     try {
       const result = await postJson(url, { expectedDraftSha: state.draftSha })
       if (result.ok) {
@@ -174,6 +191,7 @@ export const usePageActions = ({
     } catch {
       toastOffline(t, t(action))
     } finally {
+      setProcessing(false)
       setSaving(false)
     }
   }

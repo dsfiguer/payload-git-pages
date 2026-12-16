@@ -1,7 +1,7 @@
 'use client'
 
 import { Collapsible } from '@payloadcms/ui'
-import React from 'react'
+import React, { useId } from 'react'
 
 import type { SectionShape } from '../shared/fields.js'
 import { sectionSummary } from '../shared/summary.js'
@@ -35,13 +35,16 @@ export function PageForm({
   values: StoredContent
 }): React.JSX.Element {
   const t = useT()
+  const idPrefix = useId()
   const clientFields = usePageFields(page.slug)
   return (
     <div className="git-pages-editor">
       <div className="pb-tabs" role="tablist">
         {TABS.map((name) => (
           <button
+            aria-controls={`${idPrefix}-panel-${name}`}
             aria-selected={tab === name}
+            id={`${idPrefix}-tab-${name}`}
             key={name}
             onClick={() => setTab(name)}
             role="tab"
@@ -53,7 +56,12 @@ export function PageForm({
       </div>
 
       {/* Hidden, not unmounted, so collapsible state survives tab switches. */}
-      <div hidden={tab !== 'content'} role="tabpanel">
+      <div
+        aria-labelledby={`${idPrefix}-tab-content`}
+        hidden={tab !== 'content'}
+        id={`${idPrefix}-panel-content`}
+        role="tabpanel"
+      >
         {page.sections.map(({ id, type }, index) => {
           const shape = sectionShapes.find(({ slug }) => slug === type)
           if (!shape) {
@@ -85,7 +93,12 @@ export function PageForm({
         })}
       </div>
 
-      <div hidden={tab !== 'seo'} role="tabpanel">
+      <div
+        aria-labelledby={`${idPrefix}-tab-seo`}
+        hidden={tab !== 'seo'}
+        id={`${idPrefix}-panel-seo`}
+        role="tabpanel"
+      >
         <PageFields fields={clientFields.seo} pageSlug={page.slug} path="seo" />
       </div>
     </div>

@@ -83,8 +83,10 @@ Option errors, form `[@dsfiguer/payload-git-pages] <option>: <problem>. <fix>`:
 - `sections.<slug>.fields.<path>: blockReferences are not supported. Define the blocks inline.`
 - `pages: expected a non-empty array. Define at least one page.`
 - `pages[<i>].slug: "<slug>" is used twice. Give each page its own slug.`
+- `pages[<i>].slug: "id" is reserved for Payload's id field. Choose another slug, such as "home".`
 - `pages.<slug>.sections: section id "<id>" is used twice. Give each section on a page its own id.`
 - `pages.<slug>.sections.<id>.type: no section type "<type>". Use one of: <slugs>.`
+- `sections.<slug>.fields.<path>: expected a field object with a string type, received <kind>. Pass Payload fields: objects with a type.` (also for `fields`, `blocks` and `tabs` that are not arrays of such objects)
 - `preview.url: expected a function, received <kind>. Pass ({ slug, locale }) => string.`
 - `preview.breakpoints[<i>]: width and height must be positive whole numbers. Example: { label: 'Tablet', width: 768, height: 1024 }.`
 - `github.repo: "<value>" is not owner/name. Example: 'acme/site'.`
@@ -100,12 +102,14 @@ Runtime errors: one `errors.ts`, each with code, HTTP status and i18n key; Engli
 - `stale` 409 "This page was changed since you opened it. Reload to see the latest."
 - `invalid` 400 "The page has errors: <summary>." (per-field errors shown on fields)
 - `not-found` 404 "No page <slug>."
-- `forbidden` 403 / `unauthorized` 401.
+- `forbidden` 403 / `unauthorized` 401. Saving over or discarding a scheduled draft without publish access is `forbidden`.
+- `branch-busy` 409 "The branch kept changing while saving. Try again." (GitHub refused the ref update three times)
+- `write-denied` 503 "This server isn't allowed to write <path>. Check the folder's permissions." (EACCES, EPERM; EROFS stays `read-only`)
 - `read-only` 503 "This server can't write files. Edit locally, or set the github option."
 - `github-auth` 502 "GitHub refused the token. Check that it can read and write <repo>."
-- `github-not-found` 502 "GitHub can't find <repo> or branch <branch>."
-- `rate-limited` 429 with Retry-After "GitHub's rate limit is reached. Try again after <time>."
-- `upstream` 502 "GitHub didn't answer. Try again."
+- `github-not-found` 502 "GitHub can't find <repo> or branch <branch>." (also when a 404 on a file or folder is followed by a missing branch)
+- `rate-limited` 429 (also GitHub's secondary limit: a 403 whose message says "rate limit") with Retry-After "GitHub's rate limit is reached. Try again after <time>."
+- `upstream` 502 "GitHub didn't answer. Try again." (also after a 30 second timeout)
 - `bad-image` 400 "Upload a JPEG, PNG, WebP, AVIF or GIF." / `too-large` 413 "Images can be at most <size>."
 - `past-time` 400 "Pick a time in the future."
 - `bad-secret` 401 on publish-due.

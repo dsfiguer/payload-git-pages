@@ -1,7 +1,7 @@
 'use client'
 
 import { Button, ConfirmationModal, toast, useModal } from '@payloadcms/ui'
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import type { VersionItem } from '../pages/queries.js'
 import { diffPage } from '../shared/diff.js'
@@ -40,6 +40,7 @@ export function VersionsView({
   sections: readonly SectionMeta[]
 }): React.JSX.Element {
   const t = useT()
+  const idPrefix = useId()
   const urls = useApiUrls()
   const { openModal } = useModal()
   const sectionShapes = useSectionShapes(page, sections)
@@ -156,8 +157,9 @@ export function VersionsView({
           <div className="pb-doc-tabs" role="tablist">
             {(['changes', 'preview'] as const).map((name) => (
               <button
-                aria-current={subview === name}
+                aria-controls={`${idPrefix}-panel`}
                 aria-selected={subview === name}
+                id={`${idPrefix}-tab-${name}`}
                 key={name}
                 onClick={() => setSubview(name)}
                 role="tab"
@@ -184,22 +186,28 @@ export function VersionsView({
             onConfirm={restore}
           />
         </div>
-        {!after ? (
-          <p className="pb-empty">{t('loading')}</p>
-        ) : subview === 'changes' ? (
-          diffs && <DiffView diffs={diffs} />
-        ) : previewUrl ? (
-          <ContentPreview
-            breakpoints={breakpoints}
-            content={after}
-            mediaPublicPath={mediaPublicPath}
-            page={page}
-            previewUrl={previewUrl}
-            sections={sections}
-          />
-        ) : (
-          <p className="pb-empty">{t('noPreviewURL')}</p>
-        )}
+        <div
+          aria-labelledby={`${idPrefix}-tab-${subview}`}
+          id={`${idPrefix}-panel`}
+          role="tabpanel"
+        >
+          {!after ? (
+            <p className="pb-empty">{t('loading')}</p>
+          ) : subview === 'changes' ? (
+            diffs && <DiffView diffs={diffs} />
+          ) : previewUrl ? (
+            <ContentPreview
+              breakpoints={breakpoints}
+              content={after}
+              mediaPublicPath={mediaPublicPath}
+              page={page}
+              previewUrl={previewUrl}
+              sections={sections}
+            />
+          ) : (
+            <p className="pb-empty">{t('noPreviewURL')}</p>
+          )}
+        </div>
       </div>
     </div>
   )

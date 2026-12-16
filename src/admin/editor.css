@@ -164,7 +164,8 @@
 .pb-doc-tabs button:hover {
   color: var(--theme-text);
 }
-.pb-doc-tabs button[aria-current='true'] {
+.pb-doc-tabs button[aria-current='true'],
+.pb-doc-tabs button[aria-selected='true'] {
   background: var(--theme-elevation-100);
   color: var(--theme-text);
   font-weight: 600;

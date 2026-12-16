@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 
 import { GitPagesError } from '../errors.js'
-import type { Actor, PageDeps } from './deps.js'
 import { isPlainFilename } from '../shared/layout.js'
+import type { Actor, PageDeps } from './deps.js'
 
 type OutputFormat = 'avif' | 'gif' | 'jpeg' | 'png' | 'webp'
 
@@ -26,7 +26,8 @@ export const mediaContentTypes: Record<string, string> = {
 const contentTypeOf = (filename: string): string | undefined =>
   mediaContentTypes[filename.split('.').pop() ?? '']
 
-const formatSize = (bytes: number): string =>
+/** A byte count for messages: `512 KB`, `2.5 MB`. */
+export const formatSize = (bytes: number): string =>
   bytes >= 1024 * 1024
     ? `${Math.round((bytes / 1024 / 1024) * 10) / 10} MB`
     : `${Math.round(bytes / 1024)} KB`

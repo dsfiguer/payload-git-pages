@@ -355,6 +355,13 @@ const resolvePages = (
     if (slugs.includes(slug)) {
       throw optionError(`${at}.slug`, `"${slug}" is used twice`, 'Give each page its own slug.')
     }
+    if (slug === 'id') {
+      throw optionError(
+        `${at}.slug`,
+        '"id" is reserved for Payload\'s id field',
+        'Choose another slug, such as "home".',
+      )
+    }
     slugs.push(slug)
     const where = `pages.${slug}`
     expectNonEmptyString(`${where}.label`, page.label, 'Name the page for editors.')

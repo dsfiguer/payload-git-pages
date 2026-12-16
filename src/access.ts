@@ -23,17 +23,17 @@ export const requireAdminUser = async (req: PayloadRequest): Promise<void> => {
   }
 }
 
+/** What the `access` option says; true without one. It does not check the admin gate. */
+export const isAllowed = async (options: ResolvedOptions, args: AccessArgs): Promise<boolean> =>
+  options.access ? await options.access(args) : true
+
 /** The admin gate, then the `access` option, which can only narrow it. */
 export const canAccess = async (options: ResolvedOptions, args: AccessArgs): Promise<boolean> =>
-  (await isAdminUser(args.req)) && (options.access ? await options.access(args) : true)
+  (await isAdminUser(args.req)) && (await isAllowed(options, args))
 
-/** 401 without an admin user, 403 when the `access` option refuses. */
-export const requireAccess = async (
-  options: ResolvedOptions,
-  args: AccessArgs,
-): Promise<void> => {
-  await requireAdminUser(args.req)
-  if (options.access && !(await options.access(args))) {
+/** 403 when the `access` option refuses; the caller has already passed `requireAdminUser`. */
+export const requireAllowed = async (options: ResolvedOptions, args: AccessArgs): Promise<void> => {
+  if (!(await isAllowed(options, args))) {
     throw new GitPagesError('forbidden')
   }
 }

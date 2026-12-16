@@ -1,11 +1,21 @@
 import type { FieldShape } from './shared/fields.js'
+import { isObject, kindOf } from './shared/objects.js'
 
 export type FieldRuleViolation = { fix: string; path: string; problem: string }
 
 const DATABASE_ID_TYPES = new Set(['join', 'relationship', 'upload'])
 
+const NOT_A_FIELD_FIX = 'Pass Payload fields: objects with a `type`.'
+
+const notAnArray = (path: string, what: string, value: unknown): FieldRuleViolation => ({
+  fix: NOT_A_FIELD_FIX,
+  path,
+  problem: `${what} must be an array, received ${kindOf(value)}`,
+})
+
 /**
- * The first field a section cannot use: `upload`, `relationship` and `join` store database ids,
+ * The first field a section cannot use, or the first entry that is not a field (an object with
+ * a string `type`; nested `fields`, `blocks` and `tabs` arrays of such objects): `upload`, `relationship` and `join` store database ids,
  * and `blocks` with `blockReferences` point at blocks defined elsewhere in the config. `path`
  * is the field names from the section's top, joined with `.` (blocks add the block slug).
  */
@@ -13,8 +23,38 @@ export const findFieldRuleViolation = (
   fields: readonly FieldShape[],
   parentPath = '',
 ): FieldRuleViolation | null => {
-  for (const field of fields) {
-    const path = field.name ? [parentPath, field.name].filter(Boolean).join('.') : parentPath
+  for (const [index, field] of fields.entries()) {
+    // The config is user input: the type says object, the value may be anything.
+    const entry: unknown = field
+    if (!isObject(entry) || typeof entry.type !== 'string') {
+      return {
+        fix: NOT_A_FIELD_FIX,
+        path: [parentPath, String(index)].filter(Boolean).join('.'),
+        problem: `expected a field object with a string type, received ${kindOf(entry)}`,
+      }
+    }
+    const path =
+      typeof field.name === 'string' && field.name
+        ? [parentPath, field.name].filter(Boolean).join('.')
+        : parentPath
+    for (const key of ['fields', 'blocks', 'tabs'] as const) {
+      if (field[key] !== undefined && !Array.isArray(field[key])) {
+        return notAnArray(path, key, field[key])
+      }
+    }
+    const malformedBlock = (field.blocks ?? []).findIndex(
+      (block) => !isObject(block) || !Array.isArray(block.fields),
+    )
+    const malformedTab = (field.tabs ?? []).findIndex(
+      (tab) => !isObject(tab) || !Array.isArray(tab.fields),
+    )
+    if (malformedBlock !== -1 || malformedTab !== -1) {
+      return {
+        fix: NOT_A_FIELD_FIX,
+        path,
+        problem: `${malformedBlock === -1 ? 'tabs' : 'blocks'} entries must be objects with a fields array`,
+      }
+    }
     if (DATABASE_ID_TYPES.has(field.type)) {
       return {
         fix: 'Use imageField() for images, or a text field.',

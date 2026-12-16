@@ -1,6 +1,6 @@
 import type { PayloadHandler, PayloadRequest } from 'payload'
 
-import { requireAccess, requireAdminUser } from '../access.js'
+import { requireAdminUser, requireAllowed } from '../access.js'
 import { errorResponse, GitPagesError, isGitPagesError } from '../errors.js'
 import type { AccessAction } from '../options.js'
 import { type Actor, actorOf, createPageDeps, type PageDeps } from '../pages/deps.js'
@@ -53,10 +53,10 @@ const guarded =
     respond(req, async (runtime) => {
       await requireAdminUser(req)
       const page = resolvePage(runtime, req)
-      await requireAccess(runtime.options, { action, page, req })
+      await requireAllowed(runtime.options, { action, page, req })
       return handle({
         actor: actorOf(req.user),
-        deps: createPageDeps(runtime, req.payload),
+        deps: createPageDeps(runtime, req.payload, req),
         page,
         req,
         runtime,
@@ -86,9 +86,4 @@ export const pageRoute = (
 export const siteRoute = (
   action: AccessAction,
   handle: (context: RouteContext<null>) => Promise<Response>,
-): PayloadHandler =>
-  guarded(
-    action,
-    () => null,
-    handle,
-  )
+): PayloadHandler => guarded(action, () => null, handle)

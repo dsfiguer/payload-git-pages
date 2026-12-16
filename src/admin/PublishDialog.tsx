@@ -21,6 +21,7 @@ export function PublishDialog({
   busy,
   canSchedule,
   initialNote,
+  initialWhen,
   onClose,
   onPublish,
   onSchedule,
@@ -28,6 +29,8 @@ export function PublishDialog({
   busy: boolean
   canSchedule: boolean
   initialNote: string
+  /** A datetime-local value, or empty for none. */
+  initialWhen: string
   onClose: () => void
   onPublish: (note: string) => void
   /** `when`: a datetime-local value. */
@@ -35,7 +38,7 @@ export function PublishDialog({
 }): React.JSX.Element {
   const t = useT()
   const [note, setNote] = useState(initialNote)
-  const [when, setWhen] = useState('')
+  const [when, setWhen] = useState(initialWhen)
   const [earliest] = useState(() => localInputValue(new Date()))
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => ref.current?.showModal(), [])

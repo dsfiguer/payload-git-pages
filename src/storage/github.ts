@@ -16,6 +16,7 @@ export type GitHubStorageOptions = {
 }
 
 const RETRIES_ON_RACE = 3
+const REQUEST_TIMEOUT_MS = 30_000
 const CACHE_MAX_ENTRIES = 500
 const CACHE_MAX_BODY_LENGTH = 256 * 1024
 
@@ -32,6 +33,15 @@ const messageOf = async (response: Response): Promise<string> => {
     return text(asObject(await response.json()).message) || response.statusText
   } catch {
     return response.statusText
+  }
+}
+
+/** A body read; one that fails midway (the request timed out, the connection dropped) is `upstream`. */
+const bodyOf = async <Body>(read: () => Promise<Body>): Promise<Body> => {
+  try {
+    return await read()
+  } catch (error) {
+    throw new GitPagesError('upstream', {}, { cause: error })
   }
 }
 
@@ -95,6 +105,7 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
           ...(hit ? { 'If-None-Match': hit.etag } : {}),
         },
         method,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       })
     } catch (error) {
       throw new GitPagesError('upstream', {}, { cause: error })
@@ -108,7 +119,7 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
     if (!key || !etag || response.status !== 200) {
       return response
     }
-    const responseText = await response.text()
+    const responseText = await bodyOf(() => response.text())
     cache.delete(key)
     if (responseText.length <= CACHE_MAX_BODY_LENGTH) {
       cache.set(key, { body: responseText, etag })
@@ -123,11 +134,15 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
   }
 
   const failure = async (response: Response): Promise<GitPagesError> => {
-    const detail = new Error(`GitHub answered ${response.status}: ${await messageOf(response)}`)
+    const message = await messageOf(response)
+    const detail = new Error(`GitHub answered ${response.status}: ${message}`)
     const { headers, status } = response
+    // The secondary rate limit is a 403 that names itself in the message only.
     if (
       (status === 403 || status === 429) &&
-      (headers.get('x-ratelimit-remaining') === '0' || headers.has('retry-after'))
+      (headers.get('x-ratelimit-remaining') === '0' ||
+        headers.has('retry-after') ||
+        /rate limit/i.test(message))
     ) {
       // retry-after is seconds to wait; x-ratelimit-reset is epoch seconds.
       const resetAt = headers.has('retry-after')
@@ -158,10 +173,19 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
     if (!response.ok) {
       throw await failure(response)
     }
-    return response.json()
+    return bodyOf(() => response.json())
   }
 
-  const readFile = async (relative: string, ref: string): Promise<null | StoredFile> => {
+  /** After a 404: the repo or branch is wrong (`github-not-found`), or only the path is missing. */
+  const confirmBranch = async (): Promise<void> => {
+    await headSha()
+  }
+
+  const readFile = async (
+    relative: string,
+    ref: string,
+    branchConfirmed = false,
+  ): Promise<null | StoredFile> => {
     const response = await request(
       'GET',
       `${api}/contents/${encodePath(inRepo(relative))}?ref=${encodeURIComponent(ref)}`,
@@ -169,12 +193,15 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
       'application/vnd.github.object+json',
     )
     if (response.status === 404) {
+      if (!branchConfirmed) {
+        await confirmBranch()
+      }
       return null
     }
     if (!response.ok) {
       throw await failure(response)
     }
-    const body: unknown = await response.json()
+    const body: unknown = await bodyOf(() => response.json())
     const file = asObject(body)
     if (Array.isArray(body) || (file.type && file.type !== 'file')) {
       return null
@@ -196,7 +223,7 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
   const assertExpected = async (head: string, expect: CommitInput['expect']): Promise<void> => {
     const entries = Object.entries(expect)
     const current = await Promise.all(
-      entries.map(async ([relative]) => (await readFile(relative, head))?.sha ?? null),
+      entries.map(async ([relative]) => (await readFile(relative, head, true))?.sha ?? null),
     )
     if (entries.some(([, expected], index) => current[index] !== expected)) {
       throw new GitPagesError('stale')
@@ -254,7 +281,7 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
           throw await failure(response)
         }
       }
-      throw new GitPagesError('stale')
+      throw new GitPagesError('branch-busy')
     },
 
     kind: 'github',
@@ -265,12 +292,13 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
         `${api}/git/trees/${encodePath(branch)}:${encodePath(inRepo(relative))}`,
       )
       if (response.status === 404) {
+        await confirmBranch()
         return []
       }
       if (!response.ok) {
         throw await failure(response)
       }
-      return rowsOf(asObject(await response.json()).tree)
+      return rowsOf(asObject(await bodyOf(() => response.json())).tree)
         .map(asObject)
         .filter((entry) => entry.type === 'blob')
         .map((entry) => text(entry.path))
@@ -284,13 +312,17 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
       })
       const response = await request('GET', `${api}/commits?${query}`)
       // 404 or 409: the ref is missing or has no commits.
-      if (response.status === 404 || response.status === 409) {
+      if (response.status === 404) {
+        await confirmBranch()
+        return []
+      }
+      if (response.status === 409) {
         return []
       }
       if (!response.ok) {
         throw await failure(response)
       }
-      return rowsOf(await response.json())
+      return rowsOf(await bodyOf(() => response.json()))
         .map(asObject)
         .map((row) => {
           const commit = asObject(row.commit)
