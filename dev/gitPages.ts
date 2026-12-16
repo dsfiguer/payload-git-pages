@@ -17,15 +17,6 @@ const hero: SectionDefinition = {
     { name: 'heading', type: 'text', localized: true, maxLength: 80, required: true },
     { name: 'text', type: 'richText', localized: true },
     imageField({ name: 'image' }),
-    {
-      name: 'theme',
-      type: 'select',
-      defaultValue: 'light',
-      options: [
-        { label: 'Light', value: 'light' },
-        { label: 'Dark', value: 'dark' },
-      ],
-    },
     { name: 'links', type: 'array', fields: [linkField({ name: 'link', localized: true })] },
   ],
   label: 'Hero',
@@ -90,6 +81,9 @@ const aboutUs: PageDefinition = {
 export const contentDir = 'content/pages'
 
 export const mediaDir = 'public/content-media'
+
+/** Every page has a light/dark setting; the site renders it as the page's colours. */
+export const theme = true
 
 export const sections: SectionDefinition[] = [hero, servicesList, callout]
 

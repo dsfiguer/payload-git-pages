@@ -8,7 +8,7 @@ import type { SectionShape } from '../shared/fields.js'
 import { setLocaleData } from '../shared/locales.js'
 import { asObject } from '../shared/objects.js'
 import { seoFields } from '../shared/seo.js'
-import type { PageContent, PageDefinition, StoredContent } from '../types.js'
+import type { PageContent, PageDefinition, StoredContent, Theme } from '../types.js'
 import { useLocalization, usePageContent, useSectionShapes } from './clientSections.js'
 import { pageFormValues } from './formValues.js'
 import { useMediaUrl, withMediaUrls } from './media.js'
@@ -24,6 +24,7 @@ export const useEditorContent = ({
   metas,
   page,
   stored,
+  theme,
 }: {
   locale: null | string
   mediaPublicPath: string
@@ -31,6 +32,8 @@ export const useEditorContent = ({
   page: PageDefinition
   /** The page as saved, every locale. */
   stored: StoredContent
+  /** A page with a light/dark setting: its default and the value the editor shows. */
+  theme: { defaultValue: Theme; value: Theme } | undefined
 }): { previewContent: PageContent; sectionShapes: SectionShape[]; values: StoredContent } => {
   const sectionShapes = useSectionShapes(page, metas)
   const localization = useLocalization()
@@ -57,12 +60,13 @@ export const useEditorContent = ({
     return {
       sections,
       seo: setLocaleData(seoFields, asObject(stored.seo), values.seo, locale ?? '', localization),
+      ...(theme ? { theme: theme.value } : {}),
     }
-  }, [localization, locale, page.sections, sectionShapes, stored, values])
+  }, [localization, locale, page.sections, sectionShapes, stored, theme, values])
   // The preview gets content by message, never rendered on the server; images load through the
   // admin, which has them before the site.
   const mediaUrl = useMediaUrl(mediaPublicPath, { absolute: true })
-  const content = usePageContent(page, metas, merged)
+  const content = usePageContent(page, metas, merged, theme?.defaultValue)
   const previewContent = useMemo(() => withMediaUrls(content, mediaUrl), [content, mediaUrl])
   return { previewContent, sectionShapes, values }
 }

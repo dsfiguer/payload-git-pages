@@ -1,10 +1,11 @@
 import type { Condition, GroupField, JSONField, PayloadRequest, Validate } from 'payload'
 
+import { componentPath } from '../shared/componentPaths.js'
 import { IMAGE_FIELD_MARK } from '../shared/constants.js'
 import { imageError } from '../shared/images.js'
+import { isLinkUrl } from '../shared/links.js'
 import { isEmptyValue } from '../shared/objects.js'
 
-const LINK_URL_PATTERN = /^(?:\/|#|https?:\/\/|mailto:|tel:)/
 const BAD_LINK_MESSAGE = 'Enter a full URL or a path starting with /.'
 
 const requiredMessage = (req?: PayloadRequest): string =>
@@ -47,6 +48,7 @@ export const linkField = (options: {
     {
       name: 'url',
       type: 'text',
+      admin: { components: { Field: componentPath('client', 'LinkUrlField') } },
       label: 'URL',
       required: options.required,
       // A custom validate replaces Payload's, so `required` is checked here too.
@@ -54,7 +56,7 @@ export const linkField = (options: {
         if (isEmptyValue(value)) {
           return required ? requiredMessage(req) : true
         }
-        return typeof value === 'string' && LINK_URL_PATTERN.test(value) ? true : BAD_LINK_MESSAGE
+        return isLinkUrl(value) ? true : BAD_LINK_MESSAGE
       }) as Validate,
     },
   ],

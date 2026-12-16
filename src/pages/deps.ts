@@ -5,8 +5,9 @@ import type { FieldEngine, RequestContext } from '../payload/fieldEngine.js'
 import type { Runtime } from '../runtime.js'
 import { createLayout, type Layout } from '../shared/layout.js'
 import { asObject } from '../shared/objects.js'
+import { pageTheme, type ResolvedTheme } from '../shared/theme.js'
 import type { StoragePort } from '../storage/port.js'
-import type { Author, Localization } from '../types.js'
+import type { Author, Localization, PageDefinition } from '../types.js'
 
 /** `payload.config.sharp`, the image library the host passed to Payload. */
 export type SharpDependency = NonNullable<Payload['config']['sharp']>
@@ -23,6 +24,10 @@ export type PageDeps = {
   sharp: SharpDependency | null
   storage: StoragePort
 }
+
+/** The page's light/dark setting under the plugin options; null when it has none. */
+export const themeOf = (deps: Pick<PageDeps, 'options'>, page: PageDefinition): ResolvedTheme =>
+  pageTheme(page, deps.options.theme)
 
 export const createPageDeps = (
   runtime: Runtime,

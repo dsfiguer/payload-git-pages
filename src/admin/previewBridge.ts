@@ -6,6 +6,7 @@ import {
   isFromPreview,
   PREVIEW_CONTENT,
   PREVIEW_FOCUS,
+  PREVIEW_NAVIGATION_BLOCKED,
   PREVIEW_READY,
   type ToPreview,
 } from '../shared/previewProtocol.js'
@@ -18,14 +19,16 @@ const originOf = (previewUrl: string): string => new URL(previewUrl, window.loca
 
 /**
  * Sends `content` to the preview iframe (debounced, and at once when the frame says it is ready)
- * and calls `onFocus` for sections clicked in it. Only messages from the preview URL's origin
- * and that iframe's window are accepted. `onFocus` should be stable.
+ * and calls `onFocus` for sections clicked in it and `onNavigationBlocked` for links it did not
+ * follow. Only messages from the preview URL's origin and that iframe's window are accepted.
+ * The callbacks should be stable.
  */
 export const usePreviewBridge = (
   frame: RefObject<HTMLIFrameElement | null>,
   previewUrl: null | string,
   content: PageContent,
   onFocus: (sectionId: string) => void,
+  onNavigationBlocked: () => void,
 ): void => {
   const send = useCallback((): void => {
     if (previewUrl) {
@@ -51,11 +54,13 @@ export const usePreviewBridge = (
         send()
       } else if (message.type === PREVIEW_FOCUS) {
         onFocus(message.sectionId)
+      } else if (message.type === PREVIEW_NAVIGATION_BLOCKED) {
+        onNavigationBlocked()
       }
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [frame, onFocus, previewUrl, send])
+  }, [frame, onFocus, onNavigationBlocked, previewUrl, send])
 
   useEffect(() => {
     const timer = setTimeout(send, SEND_DELAY_MS)

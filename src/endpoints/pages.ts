@@ -46,7 +46,7 @@ export const pageEndpoints = (): Endpoint[] => [
     path: endpointPaths.page,
   },
   {
-    // { expectedSha, expectedDraftSha?, data: { sections, seo }, locale, from? } -> { draft, saved }
+    // { expectedSha, expectedDraftSha?, data: { sections, seo, theme? }, locale, from? } -> { draft, saved }
     handler: pageRoute('edit', async ({ actor, deps, page, req }) =>
       Response.json(
         await saveDraft(deps, page, actor, {

@@ -1,6 +1,7 @@
 import type { Endpoint } from 'payload'
 
 import { cronEndpoints } from './cron.js'
+import { linkEndpoints } from './links.js'
 import { mediaEndpoints } from './media.js'
 import { pageEndpoints } from './pages.js'
 
@@ -8,5 +9,6 @@ import { pageEndpoints } from './pages.js'
 export const createEndpoints = (): Endpoint[] => [
   ...cronEndpoints(),
   ...pageEndpoints(),
+  ...linkEndpoints(),
   ...mediaEndpoints(),
 ]

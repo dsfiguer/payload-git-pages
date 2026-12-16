@@ -1,14 +1,15 @@
 'use client'
 
-import { Form, useForm, useFormModified, useModal } from '@payloadcms/ui'
+import { Form, toast, useForm, useFormModified, useModal } from '@payloadcms/ui'
 import type { FormState } from 'payload'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { PageState } from '../pages/queries.js'
-import type { PageContent, PageDefinition, PreviewBreakpoint } from '../types.js'
+import type { PageContent, PageDefinition, PreviewBreakpoint, Theme } from '../types.js'
 import { DISCARD_MODAL, EditorConfirmations, STALE_MODAL } from './ConfirmModals.js'
 import { EditorBanners } from './EditorBanners.js'
 import { EditorControls } from './EditorControls.js'
+import { LocaleSwitch, ThemeSwitch } from './EditorSwitches.js'
 import { useT } from './editorText.js'
 import { LeaveGuard } from './LeaveGuard.js'
 import { type EditorTab, PageForm } from './PageForm.js'
@@ -113,12 +114,32 @@ function EditorBody({
   const unchanged = !modified && !restoredFrom
 
   const { refresh, refreshing, urlWith } = useRefresh(initialState)
+
+  // The theme is not a form field. The editor's change is held until the next page state lands
+  // (a save, restore or discard) and then dropped if the form is clean again.
+  const [themeChange, setThemeChange] = useState<Theme | null>(null)
+  const [themeState, setThemeState] = useState(state)
+  if (themeState !== state) {
+    setThemeState(state)
+    if (!modified) {
+      setThemeChange(null)
+    }
+  }
+  const savedTheme = state.content.theme ?? state.themeDefault
+  const theme = state.themeEnabled ? (themeChange ?? savedTheme) : undefined
+  const themeSetting = theme ? { defaultValue: state.themeDefault, value: theme } : undefined
+  const changeTheme = (next: Theme): void => {
+    setThemeChange(next)
+    setModified(true)
+  }
+
   const { previewContent, sectionShapes, values } = useEditorContent({
     locale,
     mediaPublicPath,
     metas,
     page,
     stored: state.content,
+    theme: themeSetting,
   })
 
   // Switch to the tab holding `path`, expanding its section if collapsed.
@@ -146,7 +167,11 @@ function EditorBody({
   // The preview gets unsaved content.
   const frame = useRef<HTMLIFrameElement>(null)
   const shownPreviewUrl = showPreview ? previewUrl : null
-  usePreviewBridge(frame, shownPreviewUrl, previewContent, focusSection)
+  // One toast however many links are clicked.
+  const notifyNavigationBlocked = useCallback((): void => {
+    toast.info(t('previewStaysOnPage'), { id: 'git-pages-navigation-blocked' })
+  }, [t])
+  usePreviewBridge(frame, shownPreviewUrl, previewContent, focusSection, notifyNavigationBlocked)
   useEffect(() => {
     if (scrollTarget) {
       document
@@ -165,6 +190,7 @@ function EditorBody({
     sectionShapes,
     serverErrors,
     state,
+    theme,
     urlWith,
   })
   const busy = actions.saving || refreshing
@@ -188,18 +214,24 @@ function EditorBody({
     <>
       <header className="pb-doc-header">
         <h1>{page.label}</h1>
-        <nav className="pb-doc-tabs">
-          <button aria-current={view === 'edit'} onClick={() => setView('edit')} type="button">
-            {t('edit')}
-          </button>
-          <button
-            aria-current={view === 'versions'}
-            onClick={() => setView('versions')}
-            type="button"
-          >
-            {t('versions')} <span className="pb-doc-tabs__count">{state.versionCount}</span>
-          </button>
-        </nav>
+        <div className="pb-doc-header__tools">
+          <LocaleSwitch />
+          {theme && (
+            <ThemeSwitch disabled={busy || !canEdit} onChange={changeTheme} theme={theme} />
+          )}
+          <nav className="pb-doc-tabs">
+            <button aria-current={view === 'edit'} onClick={() => setView('edit')} type="button">
+              {t('edit')}
+            </button>
+            <button
+              aria-current={view === 'versions'}
+              onClick={() => setView('versions')}
+              type="button"
+            >
+              {t('versions')} <span className="pb-doc-tabs__count">{state.versionCount}</span>
+            </button>
+          </nav>
+        </div>
       </header>
 
       <EditorBanners
@@ -276,6 +308,7 @@ function EditorBody({
           page={page}
           previewUrl={previewUrl}
           sections={metas}
+          themeDefault={state.themeEnabled ? state.themeDefault : undefined}
         />
       )}
 

@@ -1,6 +1,7 @@
 import type { Author, StoredContent } from '../types.js'
 import { stableStringify } from './json.js'
 import { isObject, objectEntries } from './objects.js'
+import { isTheme } from './theme.js'
 
 /** Why a scheduled draft did not go live when due. */
 export type BlockedReason = 'changed' | 'invalid'
@@ -74,7 +75,11 @@ export const parseDraft = (raw: unknown): DraftFile | null => {
     base,
     blocked: blocked && copyBlocked(blocked),
     by,
-    content: { sections: objectEntries(content.sections), seo: content.seo },
+    content: {
+      sections: objectEntries(content.sections),
+      seo: content.seo,
+      ...(isTheme(content.theme) ? { theme: content.theme } : {}),
+    },
     note,
     publishAt: publishAt === null ? null : new Date(time).toISOString(),
   }

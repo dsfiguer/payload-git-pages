@@ -2,14 +2,14 @@
 
 import React, { useMemo, useRef } from 'react'
 
-import type { PageDefinition, PreviewBreakpoint, StoredContent } from '../types.js'
+import type { PageDefinition, PreviewBreakpoint, StoredContent, Theme } from '../types.js'
 import { usePageContent } from './clientSections.js'
 import { useMediaUrl, withMediaUrls } from './media.js'
 import { usePreviewBridge } from './previewBridge.js'
 import { PreviewPane } from './PreviewPane.js'
 import type { SectionMeta } from './sectionMetas.js'
 
-const ignoreFocus = (): void => {}
+const ignore = (): void => {}
 
 /** Read-only preview of stored content (a version) over the preview bridge. */
 export function ContentPreview({
@@ -19,6 +19,7 @@ export function ContentPreview({
   page,
   previewUrl,
   sections,
+  themeDefault,
 }: {
   breakpoints: PreviewBreakpoint[]
   content: StoredContent
@@ -26,11 +27,13 @@ export function ContentPreview({
   page: PageDefinition
   previewUrl: string
   sections: readonly SectionMeta[]
+  /** Set on a page with a light/dark setting: the version then shows its theme or this default. */
+  themeDefault: Theme | undefined
 }): React.JSX.Element {
   const frame = useRef<HTMLIFrameElement>(null)
   const mediaUrl = useMediaUrl(mediaPublicPath, { absolute: true })
-  const shown = usePageContent(page, sections, content)
+  const shown = usePageContent(page, sections, content, themeDefault)
   const withUrls = useMemo(() => withMediaUrls(shown, mediaUrl), [shown, mediaUrl])
-  usePreviewBridge(frame, previewUrl, withUrls, ignoreFocus)
+  usePreviewBridge(frame, previewUrl, withUrls, ignore, ignore)
   return <PreviewPane breakpoints={breakpoints} frame={frame} url={previewUrl} />
 }

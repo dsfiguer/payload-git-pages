@@ -5,7 +5,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import type { VersionItem } from '../pages/queries.js'
 import { diffPage } from '../shared/diff.js'
-import type { PageDefinition, PreviewBreakpoint, StoredContent } from '../types.js'
+import type { PageDefinition, PreviewBreakpoint, StoredContent, Theme } from '../types.js'
 import { getJson, useApiUrls } from './api.js'
 import { useLocalization, useSectionShapes } from './clientSections.js'
 import { ContentPreview } from './ContentPreview.js'
@@ -28,6 +28,7 @@ export function VersionsView({
   page,
   previewUrl,
   sections,
+  themeDefault,
 }: {
   breakpoints: PreviewBreakpoint[]
   /** The form has unsaved edits, which a restore would replace. */
@@ -38,6 +39,8 @@ export function VersionsView({
   page: PageDefinition
   previewUrl: null | string
   sections: readonly SectionMeta[]
+  /** The default theme of a page with a light/dark setting; undefined on a page without one. */
+  themeDefault: Theme | undefined
 }): React.JSX.Element {
   const t = useT()
   const idPrefix = useId()
@@ -203,6 +206,7 @@ export function VersionsView({
               page={page}
               previewUrl={previewUrl}
               sections={sections}
+              themeDefault={themeDefault}
             />
           ) : (
             <p className="pb-empty">{t('noPreviewURL')}</p>

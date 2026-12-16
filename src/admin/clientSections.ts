@@ -7,7 +7,7 @@ import { useMemo } from 'react'
 import { FIELDS_COLLECTION_SLUG } from '../shared/constants.js'
 import type { SectionShape } from '../shared/fields.js'
 import { getPage } from '../site/index.js'
-import type { Localization, PageContent, PageDefinition, StoredContent } from '../types.js'
+import type { Localization, PageContent, PageDefinition, StoredContent, Theme } from '../types.js'
 import type { SectionMeta } from './sectionMetas.js'
 
 /** The fields inside the group named `name`; empty when there is none. */
@@ -52,18 +52,25 @@ export const useLocalization = (): Localization => {
   return config.localization || false
 }
 
-/** `stored` (all locales) as the site reads it in the admin's current locale, with fallback. */
+/**
+ * `stored` (all locales) as the site reads it in the admin's current locale, with fallback.
+ * `themeDefault` is set on a page with a light/dark setting; the content then has its `theme`.
+ */
 export const usePageContent = (
   page: PageDefinition,
   metas: readonly SectionMeta[],
   stored: StoredContent,
+  themeDefault: Theme | undefined,
 ): PageContent => {
   const shapes = useSectionShapes(page, metas)
   const localization = useLocalization()
   const locale = useLocale()?.code
   return useMemo(
     () =>
-      getPage(page, shapes, stored, localization && locale ? { locale, localization } : undefined),
-    [page, shapes, stored, localization, locale],
+      getPage(page, shapes, stored, {
+        ...(localization && locale ? { locale, localization } : {}),
+        ...(themeDefault ? { theme: { defaultValue: themeDefault } } : {}),
+      }),
+    [page, shapes, stored, localization, locale, themeDefault],
   )
 }

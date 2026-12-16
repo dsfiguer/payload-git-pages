@@ -151,7 +151,6 @@ export interface GitPagesField {
           | number
           | boolean
           | null;
-        theme?: ('light' | 'dark') | null;
         links?:
           | {
               link?: {
@@ -222,7 +221,6 @@ export interface GitPagesField {
           | number
           | boolean
           | null;
-        theme?: ('light' | 'dark') | null;
         links?:
           | {
               link?: {
@@ -313,7 +311,6 @@ export interface HeroSection {
     | number
     | boolean
     | null;
-  theme?: ('light' | 'dark') | null;
   links?:
     | {
         link?: {
@@ -483,7 +480,6 @@ export interface GitPagesFieldsSelect<T extends boolean = true> {
                     heading?: T;
                     text?: T;
                     image?: T;
-                    theme?: T;
                     links?:
                       | T
                       | {
@@ -533,7 +529,6 @@ export interface GitPagesFieldsSelect<T extends boolean = true> {
                     heading?: T;
                     text?: T;
                     image?: T;
-                    theme?: T;
                     links?:
                       | T
                       | {
@@ -587,7 +582,6 @@ export interface HeroSectionSelect<T extends boolean = true> {
   heading?: T;
   text?: T;
   image?: T;
-  theme?: T;
   links?:
     | T
     | {

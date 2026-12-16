@@ -105,29 +105,100 @@
   transform: translate(-50%, -50%);
   width: 12px;
 }
-.pb-image__library {
+.pb-media-grid {
   display: grid;
-  gap: calc(var(--base) / 2);
-  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-  margin-top: calc(var(--base) / 2);
-  max-height: 320px;
-  overflow-y: auto;
+  gap: var(--base);
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  list-style: none;
+  margin: 0;
+  padding: 0 0 var(--base);
 }
-.pb-image__library button {
+.pb-media-grid__item {
+  background: none;
+  border: 0;
+  color: var(--theme-text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  font: inherit;
+  gap: calc(var(--base) / 4);
+  padding: 0;
+  text-align: left;
+  width: 100%;
+}
+.pb-media-grid__thumb {
   aspect-ratio: 1;
   background: repeating-conic-gradient(#d9d9d9 0% 25%, #fff 0% 50%) 0 0 / 16px 16px;
   border: 1px solid var(--theme-elevation-150);
   border-radius: var(--style-radius-s);
-  cursor: pointer;
-  padding: 0;
+  display: block;
+  overflow: hidden;
+  width: 100%;
 }
-.pb-image__library img {
+.pb-media-grid__item:hover .pb-media-grid__thumb,
+.pb-media-grid__item:focus-visible .pb-media-grid__thumb {
+  border-color: var(--theme-text);
+}
+.pb-media-grid__thumb img {
+  display: block;
   height: 100%;
   object-fit: contain;
   width: 100%;
 }
+.pb-media-grid__name {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .field-type.image .field-type.text {
   margin-top: calc(var(--base) / 2);
+}
+
+/* Link URL combobox. */
+.pb-link-url .field-type__wrap {
+  position: relative;
+}
+.pb-link-url__list {
+  background: var(--theme-input-bg);
+  border: 1px solid var(--theme-elevation-150);
+  border-radius: var(--style-radius-s);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
+  left: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 10;
+}
+.pb-link-url__group {
+  color: var(--theme-elevation-500);
+  font-size: 12px;
+  font-weight: 600;
+  padding: calc(var(--base) / 2) calc(var(--base) / 2) calc(var(--base) / 4);
+  text-transform: uppercase;
+}
+.pb-link-url__option {
+  align-items: baseline;
+  cursor: pointer;
+  display: flex;
+  gap: calc(var(--base) / 2);
+  justify-content: space-between;
+  padding: calc(var(--base) / 3) calc(var(--base) / 2);
+}
+.pb-link-url__option[data-active='true'] {
+  background: var(--theme-elevation-100);
+}
+.pb-link-url__option[aria-selected='true'] {
+  font-weight: 600;
+}
+.pb-link-url__url {
+  color: var(--theme-elevation-500);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Document header: title left, Edit / Versions tabs right, like Payload's doc header. */
@@ -177,6 +248,63 @@
   min-width: 16px;
   padding: 0 4px;
   text-align: center;
+}
+
+/* Locale and theme switches next to the tabs. */
+.pb-doc-header__tools {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--base);
+  justify-content: flex-end;
+}
+.pb-switch {
+  align-items: center;
+  border: 1px solid var(--theme-elevation-150);
+  border-radius: var(--style-radius-s);
+  color: var(--theme-text);
+  display: inline-flex;
+  font-size: 13px;
+}
+.pb-switch--menu {
+  cursor: pointer;
+  gap: 2px;
+  padding: 4px 8px;
+}
+.pb-switch--menu svg {
+  height: 14px;
+  width: 14px;
+}
+.pb-switch--segments button {
+  background: none;
+  border: 0;
+  color: var(--theme-elevation-500);
+  cursor: pointer;
+  font: inherit;
+  padding: 4px 12px;
+}
+.pb-switch--segments button + button {
+  border-left: 1px solid var(--theme-elevation-150);
+}
+.pb-switch--segments button:hover:not(:disabled) {
+  color: var(--theme-text);
+}
+.pb-switch--segments button[aria-pressed='true'] {
+  background: var(--theme-elevation-100);
+  color: var(--theme-text);
+  font-weight: 600;
+}
+.pb-switch--segments button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.pb-visually-hidden {
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
 }
 
 /* Status bar: meta left, actions right; stays in view while the form scrolls. */

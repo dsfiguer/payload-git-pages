@@ -9,14 +9,20 @@ import { checkImages } from '../shared/images.js'
 import { flattenData, localeCodes } from '../shared/locales.js'
 import { asObject, isObject, type JsonObject } from '../shared/objects.js'
 import { seoFields } from '../shared/seo.js'
+import { pageTheme } from '../shared/theme.js'
 import { checkValueShape, emptyRowCounts } from '../shared/valueShape.js'
-import type { PageDefinition, StoredContent } from '../types.js'
+import type { PageDefinition, StoredContent, Theme } from '../types.js'
 
 /** The request's language and user, so Payload's messages and hooks see the editor. */
 export type RequestContext = Pick<PayloadRequest, 'i18n' | 'user'>
 
 /** One locale of a page, as the editor posts it. */
-export type PageData = { sections: JsonObject; seo: JsonObject }
+export type PageData = {
+  sections: JsonObject
+  seo: JsonObject
+  /** Not a field: the engine never validates it; it is kept when the page has a theme setting. */
+  theme?: Theme
+}
 
 export type MergeInput = {
   /** What the editor posted, in `locale`. Unknown sections and keys are dropped. */
@@ -263,6 +269,15 @@ export const createFieldEngine = (payload: Payload, options: ResolvedOptions): F
       result.sections[id] = { ...stored.sections[id], ...asObject(mergedSections[id]) }
     }
     result.seo = { ...stored.seo, ...pickFields(asObject(merged.data.seo), seoFields) }
+    const setting = pageTheme(page, options.theme)
+    // Posting the value the page already shows stores nothing, so an untouched switch makes no draft.
+    const theme =
+      setting && data.theme !== undefined && data.theme !== (stored.theme ?? setting.defaultValue)
+        ? data.theme
+        : setting && stored.theme
+    if (theme) {
+      result.theme = theme
+    }
     return { errors: [], stored: result }
   }
 

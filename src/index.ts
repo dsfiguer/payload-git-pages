@@ -16,9 +16,14 @@ export type {
   AdminOptions,
   GitHubOptions,
   GitPagesOptions,
+  LinksExtraFunction,
+  LinksOptions,
+  LinkTarget,
   MediaOptions,
+  PageUrlFunction,
   PreviewOptions,
   ScheduleOptions,
+  ThemeOption,
 } from './options.js'
 export type { GitPagesTranslations } from './translations.js'
 export type {
@@ -28,10 +33,12 @@ export type {
   PreviewBreakpoint,
   SectionDefinition,
   Seo,
+  Theme,
 } from './types.js'
 
 const clientPaths = {
   imageField: componentPath('client', 'ImageField'),
+  linkUrlField: componentPath('client', 'LinkUrlField'),
   navLinks: componentPath('client', 'NavLinks'),
 }
 const viewPaths = {
@@ -65,7 +72,6 @@ export const gitPages =
               clientProps: {
                 disabled: options.disabled,
                 label: options.admin.groupLabel,
-                pages: options.pages.map(({ label, slug }) => ({ label, slug })),
               },
               path: clientPaths.navLinks,
             },

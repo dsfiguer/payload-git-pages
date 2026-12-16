@@ -14,11 +14,11 @@ import { blobSha } from '../storage/blobSha.js'
 import type { FileChange } from '../storage/port.js'
 import { formatMessage, gitPagesEn } from '../translations.js'
 import type { PageDefinition, StoredContent } from '../types.js'
-import type { Actor, PageDeps } from './deps.js'
+import { type Actor, type PageDeps, themeOf } from './deps.js'
 import { draftStateOf, encodeText, type LiveFile, readDraft, readLive } from './files.js'
 
 export type SaveInput = {
-  /** One locale's page data, as the form holds it. */
+  /** One locale's page data, as the form holds it, with the page's `theme` when it has one. */
   data: PageData
   /** The draft file's sha the editor loaded (`PageState.draftSha`); null: no draft. */
   expectedDraftSha: null | string
@@ -90,7 +90,13 @@ const buildPage = async (
     }
     raw = parseJsonBytes(version.bytes)
   }
-  const base = normalizePage(page, deps.options.sections, raw, deps.localization)
+  const base = normalizePage(
+    page,
+    deps.options.sections,
+    raw,
+    deps.localization,
+    themeOf(deps, page),
+  )
   const merged = await deps.engine.merge({
     data: input.data,
     locale: input.locale,

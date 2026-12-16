@@ -7,7 +7,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation.js'
 import React, { cache } from 'react'
 
-import { contentDir, pages, sections, siteRoot } from '../../../gitPages.js'
+import { contentDir, pages, sections, siteRoot, theme } from '../../../gitPages.js'
 import { Sections } from '../Sections.js'
 
 export const dynamic = 'force-dynamic'
@@ -44,7 +44,7 @@ const load = cache(async (slug: string, requestedLocale: string | undefined) => 
       page,
       sections,
       raw,
-      localization && locale ? { locale, localization } : undefined,
+      localization && locale ? { locale, localization, theme } : { theme },
     ),
     locale,
     locales: localization ? localization.localeCodes : [],

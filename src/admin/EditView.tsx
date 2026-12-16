@@ -41,14 +41,12 @@ const loadEditorProps = async ({
       : null
   const state = restored ? { ...loaded, content: restored.content } : loaded
   // This locale's values without fallback, as Payload's own edit view shows them.
-  const data = getPage(
-    page,
-    options.sections,
-    state.content,
-    localization && locale
+  const data = getPage(page, options.sections, state.content, {
+    ...(localization && locale
       ? { locale, localization: { ...localization, fallback: false } }
-      : undefined,
-  )
+      : {}),
+    ...(state.themeEnabled ? { theme: { defaultValue: state.themeDefault } } : {}),
+  })
   return {
     breakpoints: options.preview.breakpoints,
     gitHosted: options.github !== null,

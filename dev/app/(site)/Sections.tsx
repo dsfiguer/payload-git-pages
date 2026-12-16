@@ -3,11 +3,11 @@
 /* oxlint-disable typescript/no-unsafe-type-assertion -- the section values are typed by the generated section interfaces; `image` is an `ImageValue` */
 /* oxlint-disable next/no-img-element -- the images come from the dev site's own media route */
 
+import { sectionAttrs } from '@dsfiguer/payload-git-pages/site'
+import { useLivePage } from '@dsfiguer/payload-git-pages/site-client'
 import { RichText } from '@payloadcms/richtext-lexical/react'
 import React from 'react'
 
-import { useLivePage } from '@dsfiguer/payload-git-pages/site-client'
-import { sectionAttrs } from '@dsfiguer/payload-git-pages/site'
 import type { ImageValue, PageContent } from '../../../src/types.js'
 import type { CalloutSection, HeroSection, ServicesListSection } from '../../payload-types.js'
 
@@ -31,14 +31,7 @@ const Image = ({ image }: { image: ImageValue | null | undefined }) =>
   ) : null
 
 const Hero = ({ id, section }: { id: string; section: HeroSection }) => (
-  <section
-    {...sectionAttrs(id)}
-    style={{
-      background: section.theme === 'dark' ? '#111827' : '#f3f4f6',
-      color: section.theme === 'dark' ? '#f9fafb' : '#111827',
-      padding: 24,
-    }}
-  >
+  <section {...sectionAttrs(id)} style={{ padding: 24 }}>
     <h1>{section.heading}</h1>
     {section.text && <RichText data={section.text} />}
     <Image image={section.image as ImageValue | null | undefined} />
@@ -82,6 +75,11 @@ const Callout = ({ id, section }: { id: string; section: CalloutSection }) => (
   </section>
 )
 
+const themeStyles = {
+  dark: { background: '#111827', color: '#f9fafb', minHeight: '100vh' },
+  light: { background: '#ffffff', color: '#111827', minHeight: '100vh' },
+} as const
+
 export function Sections({
   initial,
   sections,
@@ -89,9 +87,9 @@ export function Sections({
   initial: PageContent
   sections: readonly { id: string; type: string }[]
 }) {
-  const { sections: values } = useLivePage(initial)
+  const { sections: values, theme = 'light' } = useLivePage(initial)
   return (
-    <main>
+    <main className={`theme-${theme}`} style={themeStyles[theme]}>
       {sections.map(({ id, type }) => {
         const section = values[id]
         if (!section) {

@@ -1,1 +1,8 @@
-export { getPage, type LocaleOptions, sectionAttrs, seoMetadata } from '../site/index.js'
+export {
+  getPage,
+  type GetPageOptions,
+  type LocaleOptions,
+  type ThemeOption,
+  sectionAttrs,
+  seoMetadata,
+} from '../site/index.js'

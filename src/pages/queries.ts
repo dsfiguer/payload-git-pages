@@ -1,10 +1,11 @@
 import { normalizePage } from '../shared/content.js'
 import { dataFields } from '../shared/fields.js'
-import { slugOfFile } from '../shared/layout.js'
 import { parseJsonBytes } from '../shared/json.js'
+import { slugOfFile } from '../shared/layout.js'
 import { type DraftState, type PageStatus, pageStatus } from '../shared/status.js'
-import type { PageDefinition, SectionDefinition, StoredContent } from '../types.js'
+import type { PageDefinition, SectionDefinition, StoredContent, Theme } from '../types.js'
 import type { PageDeps } from './deps.js'
+import { themeOf } from './deps.js'
 import { draftStateOf, readDraft, readLive } from './files.js'
 import { mapLimit, READ_PARALLELISM } from './mapLimit.js'
 
@@ -12,7 +13,10 @@ import { mapLimit, READ_PARALLELISM } from './mapLimit.js'
 export const VERSION_LIMIT = 50
 
 export type PageState = {
-  /** The page as the editor opens it, every locale: the draft when there is one, else the live file. */
+  /**
+   * The page as the editor opens it, every locale: the draft when there is one, else the live
+   * file. `theme` is as stored; absent until an editor chose one.
+   */
   content: StoredContent
   /** When the file was first committed; null when it has more than VERSION_LIMIT commits. */
   createdAt: null | string
@@ -30,6 +34,10 @@ export type PageState = {
   /** The live file's blob sha; null when there is none. Sent back. */
   sha: null | string
   status: PageStatus
+  /** The page has a light/dark setting. */
+  themeEnabled: boolean
+  /** The theme of a page that stored none; 'light' when the page has no setting. */
+  themeDefault: Theme
   /** Local storage: the live file has saved changes that are not committed. */
   uncommitted: boolean
   /** The live file exists but is not JSON; `content` then starts empty unless a draft is shown. */
@@ -68,6 +76,7 @@ export const orphanedPaths = (
 /** One page with its draft, shas, status and dates: one read of each file and one log call. */
 export const loadPage = async (deps: PageDeps, page: PageDefinition): Promise<PageState> => {
   const { layout, options, storage } = deps
+  const theme = themeOf(deps, page)
   const [live, stored, log, uncommitted] = await Promise.all([
     readLive(deps, page.slug),
     readDraft(deps, page.slug),
@@ -79,6 +88,7 @@ export const loadPage = async (deps: PageDeps, page: PageDefinition): Promise<Pa
     options.sections,
     stored.file ? stored.file.content : live.raw,
     deps.localization,
+    theme,
   )
   const draft = stored.file && stored.sha ? draftStateOf(stored.file, stored.sha, live.sha) : null
   const draftUnreadable = stored.sha !== null && stored.file === null
@@ -97,6 +107,8 @@ export const loadPage = async (deps: PageDeps, page: PageDefinition): Promise<Pa
       liveUnreadable: live.unreadable,
       uncommitted: uncommitted !== null,
     }),
+    themeDefault: theme?.defaultValue ?? 'light',
+    themeEnabled: theme !== null,
     uncommitted: uncommitted !== null,
     unreadable: live.unreadable,
     updatedAt: uncommitted?.date ?? log[0]?.date ?? null,
@@ -155,7 +167,7 @@ export const listVersions = async (
     current:
       live.sha === null
         ? null
-        : normalizePage(page, options.sections, live.raw, deps.localization),
+        : normalizePage(page, options.sections, live.raw, deps.localization, themeOf(deps, page)),
     versions: log.map((commit) => ({
       author: commit.authorName,
       date: commit.date,
@@ -182,6 +194,7 @@ export const getVersion = async (
       deps.options.sections,
       parseJsonBytes(stored.bytes),
       deps.localization,
+      themeOf(deps, page),
     ),
   }
 }

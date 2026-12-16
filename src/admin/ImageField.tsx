@@ -2,14 +2,23 @@
 
 /* oxlint-disable next/no-img-element -- the images come from the plugin's media route, not a path next/image can optimize */
 
-import { Button, FieldError, FieldLabel, TextInput, useField } from '@payloadcms/ui'
+import {
+  Button,
+  FieldError,
+  FieldLabel,
+  TextInput,
+  useDrawerSlug,
+  useField,
+  useModal,
+} from '@payloadcms/ui'
 import type { JSONFieldClientProps } from 'payload'
 import React, { useRef, useState } from 'react'
 
 import type { ImageValue } from '../types.js'
-import { getJson, request, useApiUrls } from './api.js'
+import { request, useApiUrls } from './api.js'
 import { useT } from './editorText.js'
 import { useMediaUrl } from './media.js'
+import { MediaDrawer } from './MediaDrawer.js'
 
 const ACCEPT = 'image/jpeg,image/png,image/webp,image/avif,image/gif'
 
@@ -56,8 +65,8 @@ export const ImageField = ({
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string>()
-  // File names in the media folder while the picker is open.
-  const [library, setLibrary] = useState<null | string[]>(null)
+  const drawerSlug = useDrawerSlug('git-pages-media')
+  const { closeModal, openModal } = useModal()
   // The form locks its fields while an action runs.
   const locked = Boolean(readOnly) || formDisabled
   const disabled = busy || locked
@@ -103,21 +112,13 @@ export const ImageField = ({
       set({ height: height ?? null, src, width: width ?? null })
     })
 
-  const openLibrary = (): Promise<void> =>
-    run(async () => {
-      const result = await getJson<{ files: string[] }>(urls.media())
-      if (!result.ok) {
-        throw new Error(String(result.status))
-      }
-      setLibrary(result.data.files)
-    })
-
-  const choose = (file: string): Promise<void> =>
-    run(async () => {
+  const choose = (file: string): Promise<void> => {
+    closeModal(drawerSlug)
+    return run(async () => {
       const src = `${publicPath}/${file}`
       set({ ...(await sizeOf(mediaUrl(src))), src })
-      setLibrary(null)
     })
+  }
 
   const setFocalPoint = (event: React.MouseEvent<HTMLButtonElement>): void => {
     if (!value || locked) {
@@ -201,10 +202,10 @@ export const ImageField = ({
           <Button
             buttonStyle="secondary"
             disabled={disabled}
-            onClick={() => (library ? setLibrary(null) : void openLibrary())}
+            onClick={() => openModal(drawerSlug)}
             size="small"
           >
-            {t(library ? 'close' : 'chooseExisting')}
+            {t('chooseFromMedia')}
           </Button>
           {value && (
             <Button
@@ -218,25 +219,11 @@ export const ImageField = ({
           )}
         </div>
       </div>
-      {library && (
-        <div className="pb-image__library">
-          {library.length > 0 ? (
-            library.map((file) => (
-              <button
-                aria-label={t('chooseFile', { file })}
-                disabled={disabled}
-                key={file}
-                onClick={() => void choose(file)}
-                type="button"
-              >
-                <img alt="" loading="lazy" src={mediaUrl(`${publicPath}/${file}`)} />
-              </button>
-            ))
-          ) : (
-            <p>{t('noImages')}</p>
-          )}
-        </div>
-      )}
+      <MediaDrawer
+        onChoose={(file) => void choose(file)}
+        publicPath={publicPath}
+        slug={drawerSlug}
+      />
       {value && (
         <TextInput
           label={t('altText')}

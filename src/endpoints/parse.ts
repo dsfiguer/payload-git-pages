@@ -4,6 +4,7 @@ import { GitPagesError } from '../errors.js'
 import type { SaveInput } from '../pages/commands.js'
 import { localeCodes } from '../shared/locales.js'
 import { asObject, isObject, type JsonObject } from '../shared/objects.js'
+import { isTheme } from '../shared/theme.js'
 
 /** The largest JSON body accepted; page content is far smaller. */
 export const JSON_BODY_LIMIT: number = 5 * 1024 * 1024
@@ -105,6 +106,7 @@ export const parseSaveInput = (req: PayloadRequest, body: JsonObject): SaveInput
     !isObject(data) ||
     !isObject(data.sections) ||
     !isObject(data.seo) ||
+    !(data.theme === undefined || isTheme(data.theme)) ||
     !isShaOrNull(expectedSha) ||
     !localeValid ||
     (from !== undefined && !isCommitSha(from))
@@ -112,11 +114,14 @@ export const parseSaveInput = (req: PayloadRequest, body: JsonObject): SaveInput
     throw badRequest()
   }
   return {
-    data: { sections: asObject(data.sections), seo: asObject(data.seo) },
+    data: {
+      sections: asObject(data.sections),
+      seo: asObject(data.seo),
+      ...(isTheme(data.theme) ? { theme: data.theme } : {}),
+    },
     expectedDraftSha: parseExpectedDraftSha(body),
     expectedSha,
     ...(from === undefined ? {} : { from }),
     locale: typeof locale === 'string' ? locale : null,
   }
 }
-

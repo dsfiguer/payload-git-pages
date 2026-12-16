@@ -7,6 +7,7 @@
 export const endpointPaths = {
   draft: '/git-pages/pages/:slug/draft',
   draftDiscard: '/git-pages/pages/:slug/draft/discard',
+  linkTargets: '/git-pages/link-targets',
   media: '/git-pages/media',
   mediaFile: '/git-pages/media/:file',
   page: '/git-pages/pages/:slug',
@@ -40,6 +41,8 @@ export const createApiUrls = (apiRoute: string) => {
   return {
     draft: (slug: string): string => at(endpointPaths.draft, { slug }),
     draftDiscard: (slug: string): string => at(endpointPaths.draftDiscard, { slug }),
+    linkTargets: (locale?: null | string): string =>
+      `${at(endpointPaths.linkTargets)}${locale ? `?locale=${encodeURIComponent(locale)}` : ''}`,
     media: (): string => at(endpointPaths.media),
     mediaFile: (file: string): string => at(endpointPaths.mediaFile, { file }),
     page: (slug: string): string => at(endpointPaths.page, { slug }),

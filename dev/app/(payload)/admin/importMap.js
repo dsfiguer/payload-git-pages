@@ -20,6 +20,7 @@ import { BlockquoteFeatureClient as BlockquoteFeatureClient_e70f5e05f09f93e00b99
 import { HorizontalRuleFeatureClient as HorizontalRuleFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from '@payloadcms/richtext-lexical/client'
 import { InlineToolbarFeatureClient as InlineToolbarFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from '@payloadcms/richtext-lexical/client'
 import { ImageField as ImageField_4468b51955355a69b16338cf8c80e83a } from '@dsfiguer/payload-git-pages/client'
+import { LinkUrlField as LinkUrlField_4468b51955355a69b16338cf8c80e83a } from '@dsfiguer/payload-git-pages/client'
 import { NavLinks as NavLinks_4468b51955355a69b16338cf8c80e83a } from '@dsfiguer/payload-git-pages/client'
 import { EditView as EditView_46f764f3715b251246f3fad19b7b180e } from '@dsfiguer/payload-git-pages/rsc'
 import { ListView as ListView_46f764f3715b251246f3fad19b7b180e } from '@dsfiguer/payload-git-pages/rsc'
@@ -49,6 +50,7 @@ export const importMap = {
   "@payloadcms/richtext-lexical/client#HorizontalRuleFeatureClient": HorizontalRuleFeatureClient_e70f5e05f09f93e00b997edb1ef0c864,
   "@payloadcms/richtext-lexical/client#InlineToolbarFeatureClient": InlineToolbarFeatureClient_e70f5e05f09f93e00b997edb1ef0c864,
   "@dsfiguer/payload-git-pages/client#ImageField": ImageField_4468b51955355a69b16338cf8c80e83a,
+  "@dsfiguer/payload-git-pages/client#LinkUrlField": LinkUrlField_4468b51955355a69b16338cf8c80e83a,
   "@dsfiguer/payload-git-pages/client#NavLinks": NavLinks_4468b51955355a69b16338cf8c80e83a,
   "@dsfiguer/payload-git-pages/rsc#EditView": EditView_46f764f3715b251246f3fad19b7b180e,
   "@dsfiguer/payload-git-pages/rsc#ListView": ListView_46f764f3715b251246f3fad19b7b180e,

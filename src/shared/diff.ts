@@ -181,7 +181,8 @@ const diffFields = (
 /**
  * Changes from `before` to `after` (stored, all locales). With `options.locale`, both are read in
  * that locale (no fallback) and labels carry no locale; without, localized fields compare per
- * locale, labelled `Heading (es)`.
+ * locale, labelled `Heading (es)`. A change of the page's `theme` is a last entry labelled `Theme`;
+ * a page that stored none shows as `Default`.
  */
 export const diffPage = (
   page: PageDefinition,
@@ -230,8 +231,33 @@ export const diffPage = (
   if (seoChanges.length) {
     diffs.push({ id: 'seo', changes: seoChanges, label: 'SEO' })
   }
+  diffs.push(...diffTheme(before, after))
   return diffs
 }
+
+const themeLabels = { dark: 'Dark', light: 'Light' } as const
+
+const themeText = (theme: StoredContent['theme']): string =>
+  theme ? themeLabels[theme] : 'Default'
+
+const diffTheme = (before: StoredContent, after: StoredContent): SectionDiff[] =>
+  before.theme === after.theme
+    ? []
+    : [
+        {
+          id: 'theme',
+          changes: [
+            {
+              after: themeText(after.theme),
+              before: themeText(before.theme),
+              kind: 'value',
+              label: 'Theme',
+              path: 'theme',
+            },
+          ],
+          label: 'Theme',
+        },
+      ]
 
 export const changeSummary = (diffs: SectionDiff[]): string =>
   diffs

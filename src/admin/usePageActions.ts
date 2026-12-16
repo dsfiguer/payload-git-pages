@@ -8,7 +8,7 @@ import type { SectionShape } from '../shared/fields.js'
 import { asObject } from '../shared/objects.js'
 import type { DraftState } from '../shared/status.js'
 import type { GitPagesKey } from '../translations.js'
-import type { PageDefinition } from '../types.js'
+import type { PageDefinition, Theme } from '../types.js'
 import { type ApiFailure, postJson, toastFailure, toastOffline, useApiUrls } from './api.js'
 import { formatWhen, useT } from './editorText.js'
 import { pageFormValues } from './formValues.js'
@@ -29,6 +29,8 @@ type PageActionsInput = {
   /** Field errors from the last failed action, kept on their fields until the value changes. */
   serverErrors: ServerErrors
   state: PageState
+  /** The page's light/dark setting as the form shows it; undefined on a page without one. */
+  theme: Theme | undefined
   urlWith: (version: null | string) => string
 }
 
@@ -56,14 +58,14 @@ export const usePageActions = ({
   sectionShapes,
   serverErrors,
   state,
+  theme,
   urlWith,
 }: PageActionsInput): PageActions => {
   const t = useT()
   const urls = useApiUrls()
   const [publishing, setPublishing] = useState(false)
   const [saving, setSaving] = useState(false)
-  const { dispatchFields, getData, getFields, setModified, setProcessing, setSubmitted } =
-    useForm()
+  const { dispatchFields, getData, getFields, setModified, setProcessing, setSubmitted } = useForm()
   const { slug } = page
 
   // Payload's field errors (content paths are form paths): show them and reveal the first.
@@ -99,7 +101,10 @@ export const usePageActions = ({
     serverErrors.clear()
     try {
       const result = await postJson<Data>(url, {
-        data: pageFormValues(asObject(getData()), page, sectionShapes),
+        data: {
+          ...pageFormValues(asObject(getData()), page, sectionShapes),
+          ...(theme ? { theme } : {}),
+        },
         expectedDraftSha: state.draftSha,
         expectedSha: state.sha,
         from: restoredFrom?.id,

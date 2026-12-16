@@ -6,7 +6,11 @@ import { findFieldRuleViolation } from './fieldRules.js'
 import { SLUG_PATTERN } from './shared/constants.js'
 import { dataFields } from './shared/fields.js'
 import { isObject, kindOf } from './shared/objects.js'
-import type { PageDefinition, PreviewBreakpoint, SectionDefinition } from './types.js'
+import { isTheme, pageHasTheme, type ResolvedTheme, type ThemeOption } from './shared/theme.js'
+import type { PageDefinition, PreviewBreakpoint, SectionDefinition, Theme } from './types.js'
+
+export { pageHasTheme }
+export type { ThemeOption }
 
 export type AccessAction = 'edit' | 'publish' | 'read'
 
@@ -46,6 +50,27 @@ export type PreviewOptions = {
   url?: PreviewUrlFunction
 }
 
+/** One entry of the link field's URL picker. */
+export type LinkTarget = {
+  label: string
+  /** A path, `#anchor`, http(s), mailto: or tel: URL. */
+  url: string
+}
+
+export type PageUrlFunction = (args: { locale: null | string; slug: string }) => string
+
+export type LinksExtraFunction = (args: {
+  locale: null | string
+  req: PayloadRequest
+}) => LinkTarget[] | Promise<LinkTarget[]>
+
+export type LinksOptions = {
+  /** More entries for the URL picker, such as blog posts or other routes. Defaults to none. */
+  extra?: LinksExtraFunction
+  /** Path of each page, offered in the URL picker. Defaults to `/` for `home` and `/<slug>` otherwise. */
+  pageUrl?: PageUrlFunction
+}
+
 export type MediaOptions = {
   /** Uploaded images, relative to the root. Defaults to `public/content-media`. */
   dir?: string
@@ -78,6 +103,8 @@ export type GitPagesOptions = {
   admin?: AdminOptions
   /** Page files, relative to the root. Defaults to `content/pages`. */
   contentDir?: string
+  /** Link URL picker: where the pages live, and more entries. */
+  links?: LinksOptions
   /** Turns the plugin's behaviour off; its collection, views and import-map entries stay registered. Defaults to `false`. */
   disabled?: boolean
   /** Save pages and images as commits to a GitHub repo instead of local files. Defaults to local files. */
@@ -94,6 +121,11 @@ export type GitPagesOptions = {
   schedule?: ScheduleOptions
   /** Section types the pages are built from. */
   sections: SectionDefinition[]
+  /**
+   * Gives every page a light/dark setting, switched at the top of the editor; `true` means
+   * `{ defaultValue: 'light' }`. Defaults to off; a page can opt out with `pages[].theme`.
+   */
+  theme?: ThemeOption
 }
 
 export type ResolvedGitHubOptions = Required<GitHubOptions>
@@ -105,12 +137,14 @@ export type ResolvedOptions = {
   contentDir: string
   disabled: boolean
   github: null | ResolvedGitHubOptions
+  links: { extra: LinksExtraFunction | null; pageUrl: PageUrlFunction }
   media: { dir: string; maxBytes: number; maxWidth: number; publicPath: string }
   pages: PageDefinition[]
   preview: { breakpoints: PreviewBreakpoint[]; url: null | PreviewUrlFunction }
   rootDir: null | string
   schedule: null | ScheduleOptions
   sections: SectionDefinition[]
+  theme: ResolvedTheme
 }
 
 export const optionError = (option: string, problem: string, fix: string): Error =>
@@ -121,6 +155,8 @@ const defaultBreakpoints: PreviewBreakpoint[] = [
   { height: 1024, label: 'Tablet', width: 768 },
   { height: 667, label: 'Mobile', width: 375 },
 ]
+
+const defaultPageUrl: PageUrlFunction = ({ slug }) => (slug === 'home' ? '/' : `/${slug}`)
 
 const defaults = {
   branch: 'main',
@@ -144,18 +180,22 @@ const validKeys = {
     'contentDir',
     'disabled',
     'github',
+    'links',
     'media',
     'pages',
     'preview',
     'rootDir',
     'schedule',
     'sections',
+    'theme',
   ],
-  page: ['label', 'sections', 'slug'],
+  links: ['extra', 'pageUrl'],
+  page: ['label', 'sections', 'slug', 'theme'],
   preview: ['breakpoints', 'url'],
   schedule: ['secret'],
   section: ['fields', 'interfaceName', 'label', 'slug', 'summaryField'],
   sectionReference: ['id', 'type'],
+  theme: ['defaultValue'],
 }
 
 /** Options of the previous API, so a rename gets a direct hint. */
@@ -342,6 +382,7 @@ const resolveSections = (sections: GitPagesOptions['sections']): SectionDefiniti
 const resolvePages = (
   pages: GitPagesOptions['pages'],
   sectionSlugs: readonly string[],
+  theme: ResolvedTheme,
 ): PageDefinition[] => {
   expectArray('pages', pages, 'Define at least one page.')
   if (pages.length === 0) {
@@ -365,6 +406,22 @@ const resolvePages = (
     slugs.push(slug)
     const where = `pages.${slug}`
     expectNonEmptyString(`${where}.label`, page.label, 'Name the page for editors.')
+    if (page.theme !== undefined) {
+      if (typeof page.theme !== 'boolean') {
+        throw optionError(
+          `${where}.theme`,
+          `expected a boolean, received ${kindOf(page.theme)}`,
+          'Pass true or false.',
+        )
+      }
+      if (page.theme && theme === null) {
+        throw optionError(
+          `${where}.theme`,
+          'the page turns theme on, but the theme option is off',
+          'Set theme: true in the plugin options.',
+        )
+      }
+    }
     expectArray(`${where}.sections`, page.sections, 'Pass an array of { id, type }.')
     const ids: string[] = []
     page.sections.forEach((reference, referenceIndex) => {
@@ -445,6 +502,60 @@ const resolvePreview = (preview: PreviewOptions | undefined): ResolvedOptions['p
         : resolveBreakpoints(preview.breakpoints),
     url: preview.url ?? null,
   }
+}
+
+const resolveTheme = (theme: unknown): ResolvedTheme => {
+  if (theme === undefined || theme === false) {
+    return null
+  }
+  if (theme === true) {
+    return { defaultValue: 'light' }
+  }
+  if (!isObject(theme)) {
+    throw optionError(
+      'theme',
+      `expected true, false or { defaultValue }, received ${kindOf(theme)}`,
+      "Example: theme: { defaultValue: 'dark' }.",
+    )
+  }
+  rejectUnknownKeys('theme', theme, validKeys.theme)
+  const { defaultValue } = theme
+  if (defaultValue !== undefined && !isTheme(defaultValue)) {
+    throw optionError(
+      'theme.defaultValue',
+      `${describe(defaultValue)} is not a theme`,
+      "Use 'light' or 'dark'.",
+    )
+  }
+  const resolved: Theme = defaultValue ?? 'light'
+  return { defaultValue: resolved }
+}
+
+const resolveLinks = (links: LinksOptions | undefined): ResolvedOptions['links'] => {
+  if (links === undefined) {
+    return { extra: null, pageUrl: defaultPageUrl }
+  }
+  rejectUnknownKeys(
+    'links',
+    expectObject('links', links, 'Pass { pageUrl, extra }.'),
+    validKeys.links,
+  )
+  const { extra, pageUrl } = links
+  if (pageUrl !== undefined && typeof pageUrl !== 'function') {
+    throw optionError(
+      'links.pageUrl',
+      `expected a function, received ${kindOf(pageUrl)}`,
+      'Pass ({ slug, locale }) => string.',
+    )
+  }
+  if (extra !== undefined && typeof extra !== 'function') {
+    throw optionError(
+      'links.extra',
+      `expected a function, received ${kindOf(extra)}`,
+      'Pass ({ locale, req }) => [{ label, url }].',
+    )
+  }
+  return { extra: extra ?? null, pageUrl: pageUrl ?? defaultPageUrl }
 }
 
 const resolveGitHub = (github: GitHubOptions | undefined): null | ResolvedGitHubOptions => {
@@ -605,20 +716,24 @@ export const resolveOptions = (input: GitPagesOptions | undefined): ResolvedOpti
   }
 
   const sections = resolveSections(input.sections)
+  const theme = resolveTheme(input.theme)
   return {
     access: access ?? null,
     admin: resolveAdmin(input.admin),
     contentDir: relativePath('contentDir', contentDir, false),
     disabled,
     github: resolveGitHub(input.github),
+    links: resolveLinks(input.links),
     media: resolveMedia(input.media),
     pages: resolvePages(
       input.pages,
       sections.map(({ slug }) => slug),
+      theme,
     ),
     preview: resolvePreview(input.preview),
     rootDir: rootDir ?? null,
     schedule: resolveSchedule(input.schedule),
     sections,
+    theme,
   }
 }

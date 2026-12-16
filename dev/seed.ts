@@ -6,7 +6,8 @@ import type { Payload } from 'payload'
 import sharp from 'sharp'
 
 import { normalizePage, serializeContent } from '../src/shared/content.js'
-import { contentDir, mediaDir, pages, sections } from './gitPages.js'
+import { pageTheme, resolveThemeOption } from '../src/shared/theme.js'
+import { contentDir, mediaDir, pages, sections, theme } from './gitPages.js'
 import { devUser } from './helpers/credentials.js'
 
 const heroImageFile = 'dev-hero.png'
@@ -54,7 +55,6 @@ const pageFiles: Record<string, unknown> = {
           { id: 'intro-contact', link: { label: 'Contact', url: 'mailto:hello@example.com' } },
         ],
         text: { en: paragraph('We are a small team that builds fast sites.') },
-        theme: 'dark',
       },
       note: {
         body: { en: paragraph('Click this block in the preview to edit it.') },
@@ -66,6 +66,7 @@ const pageFiles: Record<string, unknown> = {
       description: localized('Who we are and what we do.', 'Quiénes somos y qué hacemos.'),
       title: localized('About us', 'Sobre nosotros'),
     },
+    theme: 'dark',
   },
   home: {
     sections: {
@@ -80,7 +81,6 @@ const pageFiles: Record<string, unknown> = {
           en: paragraph('Pages edited in the admin, saved as JSON files.'),
           es: paragraph('Páginas editadas en el admin, guardadas como archivos JSON.'),
         },
-        theme: 'light',
       },
       services: {
         columns: '3',
@@ -106,6 +106,7 @@ const pageFiles: Record<string, unknown> = {
       description: localized('A page edited with Git Pages.', 'Una página editada con Git Pages.'),
       title: localized('Home', 'Inicio'),
     },
+    theme: 'light',
   },
 }
 
@@ -140,7 +141,13 @@ const seedSiteFiles = async (payload: Payload, siteRoot: string): Promise<void> 
     const file = path.join(pagesDir, `${slug}.json`)
     const page = pages.find((candidate) => candidate.slug === slug)
     if (page && !(await exists(file))) {
-      const stored = normalizePage(page, sections, content, payload.config.localization)
+      const stored = normalizePage(
+        page,
+        sections,
+        content,
+        payload.config.localization,
+        pageTheme(page, resolveThemeOption(theme)),
+      )
       await fs.writeFile(file, serializeContent(stored))
     }
   }
