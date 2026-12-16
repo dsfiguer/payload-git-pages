@@ -26,12 +26,15 @@ Plugin function `gitPages(options)`. Unknown keys are rejected with a "Did you m
 | `media.maxBytes` | `number` | `10485760` | Largest accepted upload. | Positive integer. |
 | `media.maxWidth` | `number` | `2400` | Wider uploads are scaled down. | Positive integer. |
 | `schedule.secret` | `string` | scheduling off | Enables scheduling; bearer token for the publish-due endpoint. | String, at least 16 characters. |
-| `access` | `({ action, page, req }) => boolean \| Promise<boolean>` | admin users | Narrows who may `read`, `edit` or `publish` each page. | Function. |
+| `access` | `({ action, kind, page, req }) => boolean \| Promise<boolean>` | admin users | Narrows who may `read`, `edit` or `publish` each page and global. `kind` is `'page'` or `'global'`; `page` is the page's or global's definition. | Function. |
 | `admin.groupLabel` | `string \| Record<string, string>` | `Site pages` | Label of the sidebar link to the page list (per-language object allowed). | Non-empty. |
 | `theme` | `boolean \| { defaultValue?: 'light' \| 'dark' }` | off | Gives every page a light/dark setting, switched at the top of the editor. `true` means `{ defaultValue: 'light' }`. | Boolean or object; `defaultValue` is `light` or `dark`. |
 | `pages[].theme` | `boolean` | follows `theme` | Turns the page's light/dark setting off (or on, when `theme` is set) for one page. | Boolean; `true` needs the top-level `theme` option. |
 | `links.pageUrl` | `({ slug, locale }) => string` | `/` for `home`, `/<slug>` otherwise | Path of each page, offered in link fields' URL picker. `locale` is `null` without localization. | Function. |
 | `links.extra` | `({ locale, req }) => LinkTarget[] \| Promise<LinkTarget[]>` | none | More entries for the URL picker (blog posts, other routes). `LinkTarget` is `{ label, url }`. | Function; each returned entry needs a non-empty `label` and a `url` that passes the link rule. |
+| `globals` | `GlobalDefinition[]` | none | Site-wide content such as menus and footers: like a page, built from sections, but with no URL of its own. `GlobalDefinition` is `{ slug, label, sections, previewPage? }`. | Array; slugs `^[a-z0-9-]+$`, unique among globals and pages; section ids unique per global, `^[a-z0-9-]+$`; each `type` is a section slug; `label` non-empty; `previewPage` a page slug. |
+| `globals[].previewPage` | `string` | first page | The page shown in the live preview while the global is edited. | A slug from `pages`. |
+| `globalsDir` | `string` | `content/globals` | Global files, relative to the root. | Relative, no `..`, not empty, not equal to `contentDir`. |
 | `disabled` | `boolean` | `false` | Turn behaviour off. | Boolean. |
 
 Changes from the old API: `git` → `github`; `livePreviewURL`/`previewBreakpoints` → `preview.url`/`preview.breakpoints`; `mediaDir`/`mediaPublicPath`/`maxImageSize`/`maxImageWidth` → `media.*`; `adminGroupLabel` → `admin.groupLabel`.
@@ -73,10 +76,23 @@ Runtime (same as old unless noted):
 - `[skip ci]` prefix on draft, schedule, unschedule, discard and image commits when `github.skipCi`.
 - Dropped: legacy `_scheduled/` migration.
 
-Site exports:
+Site exports (globals: see 3a):
 - `@dsfiguer/payload-git-pages/site`: `getPage(page, sections, raw, { locale, localization }?)`, `seoMetadata(seo)`, `sectionAttrs(id)`. With `theme` on, `getPage` also returns `theme: 'light' | 'dark'` (the page's value, or the default).
 - `@dsfiguer/payload-git-pages/site-client`: `useLivePage(initial, { allowedOrigins }?)`. Inside the editor's preview it also stops link clicks and form submissions from leaving the page and tells the editor, which shows the toast "The preview stays on this page. Open the site to follow links."
 - Root: `gitPages`, `imageField`, `linkField`, types (`SectionDefinition`, `PageDefinition`, `PageContent`, `ImageValue`, `Seo`, `GitPagesOptions`, `GitPagesTranslations`, `AccessArgs`).
+
+## 3a. Site-wide content (globals)
+Owner, walkthrough round 2: menus and other site-wide content must be editable and localized like pages (option A).
+- A global is edited exactly like a page: same editor, language switcher, draft, publish, schedule, versions, restore, image and link fields, unknown-content notice, statuses and 409 on stale shas. It has no SEO tab, no theme switch and no URL.
+- Files: `<globalsDir>/<slug>.json` live, `<globalsDir>/_drafts/<slug>.json` draft. Same JSON format as pages, without `seo` and `theme`.
+- Schema collection: one group per global beside the page groups; slugs are unique across pages and globals, so group names never clash.
+- Admin: the list view shows pages, then a "Site-wide" heading with the globals (hidden when there are none). The editor opens at `/admin/site-pages/:slug` for both.
+- Endpoints: `/api/git-pages/globals/:slug/...` mirrors every `/pages/:slug/...` route (load, draft, discard, publish, schedule, unschedule, versions). `GET /pages` keeps listing pages; `GET /globals` lists globals with status. publish-due publishes due pages and globals in one commit.
+- Link picker: globals are not offered (no URL).
+- Live preview: the preview shows `preview.url({ slug: previewPage, locale })`. Preview messages name the document they are for (`{ kind: 'page' | 'global', slug }`); `useLivePage` takes page messages only, `useLiveGlobal` takes messages for its slug only. Section focus messages carry the same target, and the editor ignores focus for another document.
+- Commit message default: "Publish <label>", as for pages.
+- Site exports: `getGlobal(global, sections, raw, { locale, localization }?)` in `/site` returns `{ sections }`; `useLiveGlobal(slug, initial, { allowedOrigins }?)` in `/site-client`; `sectionAttrs(id, { global: slug }?)` marks a global's section for click-to-edit. Root exports `GlobalDefinition` and `GlobalContent`.
+- Dev app: a `header` global ("Header menu") with one `menu` section: `items`, an array of `linkField({ name: 'link', localized: true, required: true })`. The site's header renders it in the visitor's language inside the themed page, replaces the hard-coded links, and updates live while the header is edited. Dev `links.pageUrl` adds `?locale=<code>` for non-default locales, so menu links keep the language.
 
 ## 4. Error messages
 Option errors, form `[@dsfiguer/payload-git-pages] <option>: <problem>. <fix>`:
@@ -105,6 +121,10 @@ Option errors, form `[@dsfiguer/payload-git-pages] <option>: <problem>. <fix>`:
 - `theme: expected true, false or { defaultValue }, received <kind>. Example: theme: { defaultValue: 'dark' }.`
 - `theme.defaultValue: "<value>" is not a theme. Use 'light' or 'dark'.`
 - `pages.<slug>.theme: the page turns theme on, but the theme option is off. Set theme: true in the plugin options.`
+- `globals: expected an array, received <kind>. Pass [{ slug, label, sections }].`
+- `globals[<i>].slug: "<slug>" is used by a page or another global. Give each page and global its own slug.`
+- `globals.<slug>.previewPage: no page "<slug>". Use one of: <slugs>.`
+- `globalsDir: must differ from contentDir. Example: 'content/globals'.`
 - `links.pageUrl: expected a function, received <kind>. Pass ({ slug, locale }) => string.`
 - `links.extra: expected a function, received <kind>. Pass ({ locale, req }) => [{ label, url }].`
 Runtime, logged and left out of the picker: `links.extra returned an entry without a label or with a URL that is not allowed (<url>).`
