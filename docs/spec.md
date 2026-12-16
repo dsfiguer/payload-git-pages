@@ -27,20 +27,24 @@ Plugin function `gitPages(options)`. Unknown keys are rejected with a "Did you m
 | `media.maxWidth` | `number` | `2400` | Wider uploads are scaled down. | Positive integer. |
 | `schedule.secret` | `string` | scheduling off | Enables scheduling; bearer token for the publish-due endpoint. | String, at least 16 characters. |
 | `access` | `({ action, page, req }) => boolean \| Promise<boolean>` | admin users | Narrows who may `read`, `edit` or `publish` each page. | Function. |
-| `admin.groupLabel` | `string \| Record<string, string>` | `Site pages` | Sidebar group label (per-language object allowed). | Non-empty. |
+| `admin.groupLabel` | `string \| Record<string, string>` | `Site pages` | Label of the sidebar link to the page list (per-language object allowed). | Non-empty. |
+| `theme` | `boolean \| { defaultValue?: 'light' \| 'dark' }` | off | Gives every page a light/dark setting, switched at the top of the editor. `true` means `{ defaultValue: 'light' }`. | Boolean or object; `defaultValue` is `light` or `dark`. |
+| `pages[].theme` | `boolean` | follows `theme` | Turns the page's light/dark setting off (or on, when `theme` is set) for one page. | Boolean; `true` needs the top-level `theme` option. |
+| `links.pageUrl` | `({ slug, locale }) => string` | `/` for `home`, `/<slug>` otherwise | Path of each page, offered in link fields' URL picker. `locale` is `null` without localization. | Function. |
+| `links.extra` | `({ locale, req }) => LinkTarget[] \| Promise<LinkTarget[]>` | none | More entries for the URL picker (blog posts, other routes). `LinkTarget` is `{ label, url }`. | Function; each returned entry needs a non-empty `label` and a `url` that passes the link rule. |
 | `disabled` | `boolean` | `false` | Turn behaviour off. | Boolean. |
 
 Changes from the old API: `git` → `github`; `livePreviewURL`/`previewBreakpoints` → `preview.url`/`preview.breakpoints`; `mediaDir`/`mediaPublicPath`/`maxImageSize`/`maxImageWidth` → `media.*`; `adminGroupLabel` → `admin.groupLabel`.
 
 Field rules (checked at startup): `upload`, `relationship`, `join` and `blocks` with `blockReferences` throw. Allowed: text, textarea, email, number, code, json, date, point, checkbox, select, radio, richText, group, array, blocks (inline), row, collapsible, tabs, ui. Rich text without its own `editor` gets the config's editor minus id-storing features (upload, relationship, internal links).
 
-Field helpers: `imageField({ name, label?, required?, localized?, admin? })`, `linkField({ name, label?, required?, localized? })` (URL must start with `/`, `#`, `http://`, `https://`, `mailto:` or `tel:`).
+Field helpers: `imageField({ name, label?, required?, localized?, admin? })`, `linkField({ name, label?, required?, localized? })` (URL must start with `/`, `#`, `http://`, `https://`, `mailto:` or `tel:`). The link URL input is a combobox: it lists every page (`links.pageUrl`) and `links.extra` entries, filtered as you type, and still accepts any URL.
 
 ## 3. Behaviour
 Config changes:
 - One hidden collection `git-pages-fields`: schema carrier for form state, validation and type generation. Never written to. One group per page, one field per section; section interfaces named `interfaceName` or PascalCase slug + `Section`.
 - Admin views `/admin/site-pages` (list) and `/admin/site-pages/:slug` (editor), both `exact`.
-- `afterNavLinks`: a "Site pages" nav group linking each page.
+- `afterNavLinks`: one "Site pages" link to the page list.
 - Endpoints under `/api/git-pages`:
   - `GET /pages` list with status; `GET /pages/:slug` load (page, draft, shas, unknown content, status, last change).
   - `POST /pages/:slug/draft` save draft; `POST /pages/:slug/draft/discard`.
@@ -49,6 +53,7 @@ Config changes:
   - `GET /pages/:slug/versions`; `GET /pages/:slug/versions/:sha`.
   - `GET /media` list; `POST /media` upload; `GET /media/:file` serve.
   - `GET|POST /publish-due` (bearer secret).
+  - `GET /link-targets?locale=` returns `{ targets: [{ label, url, group: 'pages' | 'other' }] }` for the URL picker (read access).
 - i18n namespace `git-pages`, English shipped, host translations win.
 - `config.custom.gitPages` holds no secrets the client can see (server-only `custom`).
 - `disabled: true`: collection, views, nav component and import-map entries stay registered; endpoints answer 404 and the nav group is hidden; views show "Site pages are turned off".
@@ -69,8 +74,8 @@ Runtime (same as old unless noted):
 - Dropped: legacy `_scheduled/` migration.
 
 Site exports:
-- `@dsfiguer/payload-git-pages/site`: `getPage(page, sections, raw, { locale, localization }?)`, `seoMetadata(seo)`, `sectionAttrs(id)`.
-- `@dsfiguer/payload-git-pages/site-client`: `useLivePage(initial, { allowedOrigins }?)`.
+- `@dsfiguer/payload-git-pages/site`: `getPage(page, sections, raw, { locale, localization }?)`, `seoMetadata(seo)`, `sectionAttrs(id)`. With `theme` on, `getPage` also returns `theme: 'light' | 'dark'` (the page's value, or the default).
+- `@dsfiguer/payload-git-pages/site-client`: `useLivePage(initial, { allowedOrigins }?)`. Inside the editor's preview it also stops link clicks and form submissions from leaving the page and tells the editor, which shows the toast "The preview stays on this page. Open the site to follow links."
 - Root: `gitPages`, `imageField`, `linkField`, types (`SectionDefinition`, `PageDefinition`, `PageContent`, `ImageValue`, `Seo`, `GitPagesOptions`, `GitPagesTranslations`, `AccessArgs`).
 
 ## 4. Error messages
@@ -97,6 +102,12 @@ Option errors, form `[@dsfiguer/payload-git-pages] <option>: <problem>. <fix>`:
 - `rootDir: "<value>" is not absolute. Resolve it with path.resolve(…).`
 - `schedule.secret: must be at least 16 characters. Generate one with openssl rand -hex 32.`
 - `access: expected a function, received <kind>. Pass ({ action, page, req }) => boolean.`
+- `theme: expected true, false or { defaultValue }, received <kind>. Example: theme: { defaultValue: 'dark' }.`
+- `theme.defaultValue: "<value>" is not a theme. Use 'light' or 'dark'.`
+- `pages.<slug>.theme: the page turns theme on, but the theme option is off. Set theme: true in the plugin options.`
+- `links.pageUrl: expected a function, received <kind>. Pass ({ slug, locale }) => string.`
+- `links.extra: expected a function, received <kind>. Pass ({ locale, req }) => [{ label, url }].`
+Runtime, logged and left out of the picker: `links.extra returned an entry without a label or with a URL that is not allowed (<url>).`
 
 Runtime errors: one `errors.ts`, each with code, HTTP status and i18n key; English text:
 - `stale` 409 "This page was changed since you opened it. Reload to see the latest."
@@ -121,7 +132,13 @@ Runtime errors: one `errors.ts`, each with code, HTTP status and i18n key; Engli
 Yes: one hidden collection, `git-pages-fields` (SQL table with id and timestamps; needs a migration). `HAS_DATABASE` on.
 
 ## 7. Admin UI
-Yes: list view, editor view (form + live preview + breakpoints, Content/SEO tabs, Edit/Versions tabs), publish dialog (note, schedule time), draft banners, versions view with diff, image field, nav group. Look identical to the old plugin. `HAS_ADMIN_UI` on.
+Yes: list view, editor view (form + live preview + breakpoints, Content/SEO tabs, Edit/Versions tabs), publish dialog (note, schedule time), draft banners, versions view with diff, image field, nav link. Look identical to the old plugin, with these changes from the walkthrough:
+- Sidebar: one "Site pages" link to the list; pages are opened from the list.
+- Editor header: a language switcher next to Edit/Versions (only with localization), kept in sync with Payload's locale menu; with `theme` on, a light/dark switch beside it. The theme is stored once per page (not per language) as top-level `theme` in the page JSON and shown live in the preview.
+- Image field: "Choose from media" opens a Payload drawer with a grid of the images in `media.dir`, a close button, Escape and click-outside to close.
+- Link URL: combobox as in section 2.
+- Preview: blocked navigation shows a toast.
+`HAS_ADMIN_UI` on.
 
 ## 8. Outside services
 GitHub REST API (`api.github.com`), only with the `github` option. No other calls.
