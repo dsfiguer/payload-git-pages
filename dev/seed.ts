@@ -1,8 +1,147 @@
+import fs from 'node:fs/promises'
+import path from 'node:path'
+
 import type { Payload } from 'payload'
+import sharp from 'sharp'
 
 import { devUser } from './helpers/credentials.js'
 
-export const seed = async (payload: Payload) => {
+const heroImageFile = 'dev-hero.png'
+
+const paragraph = (text: string) => ({
+  root: {
+    type: 'root',
+    children: [
+      {
+        type: 'paragraph',
+        children: [
+          { type: 'text', detail: 0, format: 0, mode: 'normal', style: '', text, version: 1 },
+        ],
+        direction: 'ltr',
+        format: '',
+        indent: 0,
+        textFormat: 0,
+        version: 1,
+      },
+    ],
+    direction: 'ltr',
+    format: '',
+    indent: 0,
+    version: 1,
+  },
+})
+
+const localized = (en: string, es: string) => ({ en, es })
+
+const heroImage = {
+  alt: 'A blue gradient',
+  focalX: null,
+  focalY: null,
+  height: 600,
+  src: `/content-media/${heroImageFile}`,
+  width: 1200,
+}
+
+const pageFiles: Record<string, unknown> = {
+  'about-us': {
+    sections: {
+      intro: {
+        heading: localized('About us', 'Sobre nosotros'),
+        links: [
+          { id: 'intro-contact', link: { label: 'Contact', url: 'mailto:hello@example.com' } },
+        ],
+        text: { en: paragraph('We are a small team that builds fast sites.') },
+        theme: 'dark',
+      },
+      note: {
+        body: { en: paragraph('Click this block in the preview to edit it.') },
+        link: { en: { label: 'Read more', url: '/' }, es: { label: 'Leer más', url: '/' } },
+        showBorder: true,
+      },
+    },
+    seo: {
+      description: localized('Who we are and what we do.', 'Quiénes somos y qué hacemos.'),
+      title: localized('About us', 'Sobre nosotros'),
+    },
+  },
+  home: {
+    sections: {
+      hero: {
+        heading: localized('Welcome', 'Bienvenidos'),
+        image: heroImage,
+        links: [
+          { id: 'hero-about', link: { label: 'About us', url: '/about-us' } },
+          { id: 'hero-docs', link: { label: 'Docs', url: 'https://payloadcms.com/docs' } },
+        ],
+        text: {
+          en: paragraph('Pages edited in the admin, saved as JSON files.'),
+          es: paragraph('Páginas editadas en el admin, guardadas como archivos JSON.'),
+        },
+        theme: 'light',
+      },
+      services: {
+        columns: '3',
+        heading: localized('Services', 'Servicios'),
+        items: [
+          {
+            id: 'service-design',
+            description: localized('Layouts that fit every screen.', 'Diseños para cada pantalla.'),
+            featured: true,
+            title: localized('Design', 'Diseño'),
+          },
+          {
+            id: 'service-build',
+            description: localized('Fast pages with Next.js.', 'Páginas rápidas con Next.js.'),
+            featured: false,
+            title: localized('Build', 'Desarrollo'),
+          },
+          { id: 'service-host', featured: false, title: localized('Hosting', 'Alojamiento') },
+        ],
+      },
+    },
+    seo: {
+      description: localized('A page edited with Git Pages.', 'Una página editada con Git Pages.'),
+      title: localized('Home', 'Inicio'),
+    },
+  },
+}
+
+const exists = (file: string): Promise<boolean> =>
+  fs.access(file).then(
+    () => true,
+    () => false,
+  )
+
+const seedSiteFiles = async (siteRoot: string): Promise<void> => {
+  const pagesDir = path.join(siteRoot, 'content', 'pages')
+  const mediaDir = path.join(siteRoot, 'public', 'content-media')
+  await fs.mkdir(pagesDir, { recursive: true })
+  await fs.mkdir(mediaDir, { recursive: true })
+
+  const imagePath = path.join(mediaDir, heroImageFile)
+  if (!(await exists(imagePath))) {
+    const image = await sharp({
+      create: {
+        background: '#3b82f6',
+        channels: 3,
+        height: heroImage.height,
+        width: heroImage.width,
+      },
+    })
+      .png()
+      .toBuffer()
+    await fs.writeFile(imagePath, image)
+  }
+
+  for (const [slug, content] of Object.entries(pageFiles)) {
+    const file = path.join(pagesDir, `${slug}.json`)
+    if (!(await exists(file))) {
+      await fs.writeFile(file, `${JSON.stringify(content, null, 2)}\n`)
+    }
+  }
+}
+
+export const seed = async (payload: Payload, { siteRoot }: { siteRoot: string }) => {
   const { totalDocs } = await payload.count({
     collection: 'users',
     where: {
@@ -18,4 +157,6 @@ export const seed = async (payload: Payload) => {
       data: devUser,
     })
   }
+
+  await seedSiteFiles(siteRoot)
 }

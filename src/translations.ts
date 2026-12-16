@@ -14,7 +14,7 @@ export const gitPagesEn = {
   errorForbidden: 'You are not allowed to do this.',
   errorGithubAuth: 'GitHub refused the token. Check that it can read and write {{repo}}.',
   errorGithubNotFound: "GitHub can't find {{repo}} or branch {{branch}}.",
-  errorInvalid: 'The page has errors: {{summary}}.',
+  errorInvalid: 'The page has errors: {{summary}}',
   errorNotFound: 'No page {{slug}}.',
   errorPastTime: 'Pick a time in the future.',
   errorRateLimited: "GitHub's rate limit is reached. Try again after {{time}}.",

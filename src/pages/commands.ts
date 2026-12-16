@@ -1,13 +1,18 @@
-import { GitPagesError } from '../errors.js'
+import {
+  type ErrorFieldDetail,
+  type ErrorParams,
+  GitPagesError,
+  type MessageKey,
+} from '../errors.js'
 import type { PageData } from '../payload/fieldEngine.js'
 import { cleanNote, NOTE_MAX_LENGTH, publishMessage } from '../shared/commitMessage.js'
 import { normalizePage, serializeContent } from '../shared/content.js'
 import { type DraftFile, serializeDraft } from '../shared/draftFile.js'
-import type { FieldError } from '../shared/fields.js'
 import { parseJsonBytes } from '../shared/json.js'
 import type { DraftState } from '../shared/status.js'
 import { blobSha } from '../storage/blobSha.js'
 import type { FileChange } from '../storage/port.js'
+import { formatMessage, gitPagesEn } from '../translations.js'
 import type { PageDefinition, StoredContent } from '../types.js'
 import type { Actor, PageDeps } from './deps.js'
 import { draftStateOf, encodeText, type LiveFile, readDraft, readLive } from './files.js'
@@ -28,17 +33,19 @@ export type SaveInput = {
   locale: null | string
 }
 
-const invalidError = (errors: FieldError[], summary: string): GitPagesError =>
+const invalidError = (errors: ErrorFieldDetail[], summary: string): GitPagesError =>
   new GitPagesError('invalid', { summary }, { fieldErrors: errors })
 
-const invalidDraft = (path: string, message: string): GitPagesError =>
-  invalidError([{ message, path }], message)
+const invalidDraft = (path: string, key: MessageKey, params?: ErrorParams): GitPagesError => {
+  const message = formatMessage(gitPagesEn[key], params)
+  return invalidError([{ i18n: { key, params }, message, path }], message)
+}
 
 /** The note as one line, without CI skip tokens; `invalid` when longer than NOTE_MAX_LENGTH. */
 const checkedNote = (raw: string): string => {
   const note = cleanNote(raw)
   if (note.length > NOTE_MAX_LENGTH) {
-    throw invalidDraft('note', `Keep the note under ${NOTE_MAX_LENGTH} characters.`)
+    throw invalidDraft('note', 'noteTooLong', { max: NOTE_MAX_LENGTH })
   }
   return note
 }
@@ -62,10 +69,7 @@ const buildPage = async (
   input: SaveInput,
   validate: 'always' | 'if-scheduled',
 ): Promise<Built> => {
-  const [live, stored] = await Promise.all([
-    readLive(deps, page.slug),
-    readDraft(deps, page.slug),
-  ])
+  const [live, stored] = await Promise.all([readLive(deps, page.slug), readDraft(deps, page.slug)])
   if (live.sha !== input.expectedSha || stored.sha !== input.expectedDraftSha) {
     throw new GitPagesError('stale')
   }
@@ -73,7 +77,7 @@ const buildPage = async (
   if (input.from) {
     const version = await deps.storage.read(deps.layout.pageFile(page.slug), input.from)
     if (!version) {
-      throw invalidDraft('data', 'This version is not in the page history.')
+      throw invalidDraft('data', 'versionNotInHistory')
     }
     raw = parseJsonBytes(version.bytes)
   }
@@ -122,7 +126,12 @@ export const saveDraft = async (
   actor: Actor,
   input: SaveInput,
 ): Promise<{ draft: DraftState | null; saved: boolean }> => {
-  const { content, draft, draftSha, json, live } = await buildPage(deps, page, input, 'if-scheduled')
+  const { content, draft, draftSha, json, live } = await buildPage(
+    deps,
+    page,
+    input,
+    'if-scheduled',
+  )
   const draftPath = deps.layout.draftFile(page.slug)
   const base = {
     author: actor.author,
@@ -210,7 +219,7 @@ export const schedulePage = async (
   const note = checkedNote(input.note)
   const { content, draftSha, json, live } = await buildPage(deps, page, input, 'always')
   if (blobSha(encodeText(json)) === live.sha) {
-    throw invalidDraft('data', 'Nothing to schedule: this is already the live page.')
+    throw invalidDraft('data', 'nothingToSchedule')
   }
   const publishAt = new Date(time).toISOString()
   const file: DraftFile = {
@@ -238,10 +247,7 @@ type DraftAction = { expectedDraftSha: null | string }
 
 /** The page's live file and draft, checked against the draft sha the editor loaded. */
 const readDraftForAction = async (deps: PageDeps, page: PageDefinition, input: DraftAction) => {
-  const [live, stored] = await Promise.all([
-    readLive(deps, page.slug),
-    readDraft(deps, page.slug),
-  ])
+  const [live, stored] = await Promise.all([readLive(deps, page.slug), readDraft(deps, page.slug)])
   if (stored.sha !== input.expectedDraftSha) {
     throw new GitPagesError('stale')
   }
@@ -263,7 +269,7 @@ export const unschedulePage = async (
     throw new GitPagesError('stale')
   }
   if (!stored.file) {
-    throw invalidDraft('data', 'This draft cannot be read. Discard it or save over it.')
+    throw invalidDraft('data', 'draftUnreadableAction')
   }
   if (stored.file.publishAt === null) {
     return { draft: draftStateOf(stored.file, stored.sha, live.sha) }

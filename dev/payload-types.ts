@@ -67,8 +67,6 @@ export interface Config {
   };
   blocks: {};
   collections: {
-    posts: Post;
-    media: Media;
     'git-pages-fields': GitPagesField;
     'payload-kv': PayloadKv;
     users: User;
@@ -78,8 +76,6 @@ export interface Config {
   };
   collectionsJoins: {};
   collectionsSelect: {
-    posts: PostsSelect<false> | PostsSelect<true>;
-    media: MediaSelect<false> | MediaSelect<true>;
     'git-pages-fields': GitPagesFieldsSelect<false> | GitPagesFieldsSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     users: UsersSelect<false> | UsersSelect<true>;
@@ -90,10 +86,10 @@ export interface Config {
   db: {
     defaultIDType: number;
   };
-  fallbackLocale: null;
+  fallbackLocale: ('false' | 'none' | 'null') | false | null | ('en' | 'es') | ('en' | 'es')[];
   globals: {};
   globalsSelect: {};
-  locale: null;
+  locale: 'en' | 'es';
   widgets: {
     collections: CollectionsWidget;
   };
@@ -123,33 +119,6 @@ export interface UserAuthOperations {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "posts".
- */
-export interface Post {
-  id: number;
-  updatedAt: string;
-  createdAt: string;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "media".
- */
-export interface Media {
-  id: number;
-  updatedAt: string;
-  createdAt: string;
-  url?: string | null;
-  thumbnailURL?: string | null;
-  filename?: string | null;
-  mimeType?: string | null;
-  filesize?: number | null;
-  width?: number | null;
-  height?: number | null;
-  focalX?: number | null;
-  focalY?: number | null;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "git-pages-fields".
  */
 export interface GitPagesField {
@@ -158,7 +127,21 @@ export interface GitPagesField {
     sections: {
       hero: {
         heading: string;
-        body?: string | null;
+        text?: {
+          root: {
+            type: string;
+            children: {
+              type: any;
+              version: number;
+              [k: string]: unknown;
+            }[];
+            direction: ('ltr' | 'rtl') | null;
+            format: 'left' | 'start' | 'center' | 'right' | 'end' | 'justify' | '';
+            indent: number;
+            version: number;
+          };
+          [k: string]: unknown;
+        } | null;
         image?:
           | {
               [k: string]: unknown;
@@ -168,6 +151,109 @@ export interface GitPagesField {
           | number
           | boolean
           | null;
+        theme?: ('light' | 'dark') | null;
+        links?:
+          | {
+              link?: {
+                label?: string | null;
+                url?: string | null;
+              };
+              id?: string | null;
+            }[]
+          | null;
+      };
+      services?: {
+        heading?: string | null;
+        items?:
+          | {
+              title: string;
+              description?: string | null;
+              featured?: boolean | null;
+              id?: string | null;
+            }[]
+          | null;
+        columns?: ('2' | '3') | null;
+      };
+    };
+    seo?: {
+      title?: string | null;
+      description?: string | null;
+      image?:
+        | {
+            [k: string]: unknown;
+          }
+        | unknown[]
+        | string
+        | number
+        | boolean
+        | null;
+      /**
+       * Only set this if the same content lives at another URL. Leave empty to use this page’s own URL.
+       */
+      canonical?: string | null;
+      noIndex?: boolean | null;
+    };
+  };
+  'about-us': {
+    sections: {
+      intro: {
+        heading: string;
+        text?: {
+          root: {
+            type: string;
+            children: {
+              type: any;
+              version: number;
+              [k: string]: unknown;
+            }[];
+            direction: ('ltr' | 'rtl') | null;
+            format: 'left' | 'start' | 'center' | 'right' | 'end' | 'justify' | '';
+            indent: number;
+            version: number;
+          };
+          [k: string]: unknown;
+        } | null;
+        image?:
+          | {
+              [k: string]: unknown;
+            }
+          | unknown[]
+          | string
+          | number
+          | boolean
+          | null;
+        theme?: ('light' | 'dark') | null;
+        links?:
+          | {
+              link?: {
+                label?: string | null;
+                url?: string | null;
+              };
+              id?: string | null;
+            }[]
+          | null;
+      };
+      note?: {
+        body?: {
+          root: {
+            type: string;
+            children: {
+              type: any;
+              version: number;
+              [k: string]: unknown;
+            }[];
+            direction: ('ltr' | 'rtl') | null;
+            format: 'left' | 'start' | 'center' | 'right' | 'end' | 'justify' | '';
+            indent: number;
+            version: number;
+          };
+          [k: string]: unknown;
+        } | null;
+        link?: {
+          label?: string | null;
+          url?: string | null;
+        };
+        showBorder?: boolean | null;
       };
     };
     seo?: {
@@ -191,6 +277,8 @@ export interface GitPagesField {
   };
   _types: {
     hero: HeroSection;
+    'services-list'?: ServicesListSection;
+    callout?: CalloutSection;
   };
   updatedAt: string;
   createdAt: string;
@@ -201,7 +289,21 @@ export interface GitPagesField {
  */
 export interface HeroSection {
   heading: string;
-  body?: string | null;
+  text?: {
+    root: {
+      type: string;
+      children: {
+        type: any;
+        version: number;
+        [k: string]: unknown;
+      }[];
+      direction: ('ltr' | 'rtl') | null;
+      format: 'left' | 'start' | 'center' | 'right' | 'end' | 'justify' | '';
+      indent: number;
+      version: number;
+    };
+    [k: string]: unknown;
+  } | null;
   image?:
     | {
         [k: string]: unknown;
@@ -211,6 +313,58 @@ export interface HeroSection {
     | number
     | boolean
     | null;
+  theme?: ('light' | 'dark') | null;
+  links?:
+    | {
+        link?: {
+          label?: string | null;
+          url?: string | null;
+        };
+        id?: string | null;
+      }[]
+    | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "ServicesListSection".
+ */
+export interface ServicesListSection {
+  heading?: string | null;
+  items?:
+    | {
+        title: string;
+        description?: string | null;
+        featured?: boolean | null;
+        id?: string | null;
+      }[]
+    | null;
+  columns?: ('2' | '3') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "CalloutSection".
+ */
+export interface CalloutSection {
+  body?: {
+    root: {
+      type: string;
+      children: {
+        type: any;
+        version: number;
+        [k: string]: unknown;
+      }[];
+      direction: ('ltr' | 'rtl') | null;
+      format: 'left' | 'start' | 'center' | 'right' | 'end' | 'justify' | '';
+      indent: number;
+      version: number;
+    };
+    [k: string]: unknown;
+  } | null;
+  link?: {
+    label?: string | null;
+    url?: string | null;
+  };
+  showBorder?: boolean | null;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -263,14 +417,6 @@ export interface PayloadLockedDocument {
   id: number;
   document?:
     | ({
-        relationTo: 'posts';
-        value: number | Post;
-      } | null)
-    | ({
-        relationTo: 'media';
-        value: number | Media;
-      } | null)
-    | ({
         relationTo: 'git-pages-fields';
         value: number | GitPagesField;
       } | null)
@@ -322,31 +468,6 @@ export interface PayloadMigration {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "posts_select".
- */
-export interface PostsSelect<T extends boolean = true> {
-  updatedAt?: T;
-  createdAt?: T;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "media_select".
- */
-export interface MediaSelect<T extends boolean = true> {
-  updatedAt?: T;
-  createdAt?: T;
-  url?: T;
-  thumbnailURL?: T;
-  filename?: T;
-  mimeType?: T;
-  filesize?: T;
-  width?: T;
-  height?: T;
-  focalX?: T;
-  focalY?: T;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "git-pages-fields_select".
  */
 export interface GitPagesFieldsSelect<T extends boolean = true> {
@@ -360,8 +481,82 @@ export interface GitPagesFieldsSelect<T extends boolean = true> {
                 | T
                 | {
                     heading?: T;
-                    body?: T;
+                    text?: T;
                     image?: T;
+                    theme?: T;
+                    links?:
+                      | T
+                      | {
+                          link?:
+                            | T
+                            | {
+                                label?: T;
+                                url?: T;
+                              };
+                          id?: T;
+                        };
+                  };
+              services?:
+                | T
+                | {
+                    heading?: T;
+                    items?:
+                      | T
+                      | {
+                          title?: T;
+                          description?: T;
+                          featured?: T;
+                          id?: T;
+                        };
+                    columns?: T;
+                  };
+            };
+        seo?:
+          | T
+          | {
+              title?: T;
+              description?: T;
+              image?: T;
+              canonical?: T;
+              noIndex?: T;
+            };
+      };
+  'about-us'?:
+    | T
+    | {
+        sections?:
+          | T
+          | {
+              intro?:
+                | T
+                | {
+                    heading?: T;
+                    text?: T;
+                    image?: T;
+                    theme?: T;
+                    links?:
+                      | T
+                      | {
+                          link?:
+                            | T
+                            | {
+                                label?: T;
+                                url?: T;
+                              };
+                          id?: T;
+                        };
+                  };
+              note?:
+                | T
+                | {
+                    body?: T;
+                    link?:
+                      | T
+                      | {
+                          label?: T;
+                          url?: T;
+                        };
+                    showBorder?: T;
                   };
             };
         seo?:
@@ -378,6 +573,8 @@ export interface GitPagesFieldsSelect<T extends boolean = true> {
     | T
     | {
         hero?: T | HeroSectionSelect<T>;
+        'services-list'?: T | ServicesListSectionSelect<T>;
+        callout?: T | CalloutSectionSelect<T>;
       };
   updatedAt?: T;
   createdAt?: T;
@@ -388,8 +585,50 @@ export interface GitPagesFieldsSelect<T extends boolean = true> {
  */
 export interface HeroSectionSelect<T extends boolean = true> {
   heading?: T;
-  body?: T;
+  text?: T;
   image?: T;
+  theme?: T;
+  links?:
+    | T
+    | {
+        link?:
+          | T
+          | {
+              label?: T;
+              url?: T;
+            };
+        id?: T;
+      };
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "ServicesListSection_select".
+ */
+export interface ServicesListSectionSelect<T extends boolean = true> {
+  heading?: T;
+  items?:
+    | T
+    | {
+        title?: T;
+        description?: T;
+        featured?: T;
+        id?: T;
+      };
+  columns?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "CalloutSection_select".
+ */
+export interface CalloutSectionSelect<T extends boolean = true> {
+  body?: T;
+  link?:
+    | T
+    | {
+        label?: T;
+        url?: T;
+      };
+  showBorder?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema

@@ -22,7 +22,15 @@ export type ErrorCode =
 
 export type ErrorParams = Record<string, number | string>
 
-export type ErrorFieldDetail = { message: string; path: string }
+/** A translatable message: keys of `gitPagesEn` without plural forms. */
+export type MessageKey = Exclude<keyof typeof gitPagesEn, `${string}_${'one' | 'other'}`>
+
+/** `message` is English; `i18n`, when set, is what the endpoint translates it from. */
+export type ErrorFieldDetail = {
+  i18n?: { key: MessageKey; params?: ErrorParams }
+  message: string
+  path: string
+}
 
 type ErrorKey = Extract<keyof typeof gitPagesEn, 'disabled' | `error${string}`>
 
@@ -90,12 +98,23 @@ export const isGitPagesError = (error: unknown): error is GitPagesError =>
 export const errorResponse = (
   error: GitPagesError,
   translate?: (key: GitPagesKey, params?: ErrorParams) => string,
-): Response =>
-  Response.json(
+): Response => {
+  const fieldMessage = ({ i18n, message }: ErrorFieldDetail): string =>
+    translate && i18n ? translate(i18n.key, i18n.params) : message
+  // A summary that repeats a translatable field message is translated with it.
+  const summaryDetail = error.fieldErrors.find(
+    (detail) => detail.i18n && detail.message === error.params.summary,
+  )
+  const params = summaryDetail
+    ? { ...error.params, summary: fieldMessage(summaryDetail) }
+    : error.params
+  return Response.json(
     {
       code: error.code,
-      errors: Object.fromEntries(error.fieldErrors.map(({ message, path }) => [path, message])),
-      message: translate ? translate(error.i18nKey, error.params) : error.message,
+      errors: Object.fromEntries(
+        error.fieldErrors.map((detail) => [detail.path, fieldMessage(detail)]),
+      ),
+      message: translate ? translate(error.i18nKey, params) : error.message,
     },
     {
       headers:
@@ -105,3 +124,4 @@ export const errorResponse = (
       status: error.status,
     },
   )
+}
