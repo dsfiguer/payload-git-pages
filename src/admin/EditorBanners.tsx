@@ -30,6 +30,7 @@ export function EditorBanners({
 }): React.JSX.Element {
   const t = useT()
   const { draft } = state
+  const canDiscard = canEdit && (!draft?.publishAt || canPublish)
   return (
     <>
       {restoredFrom && (
@@ -83,7 +84,7 @@ export function EditorBanners({
             )}
             <Button
               buttonStyle="secondary"
-              disabled={busy || !canEdit}
+              disabled={busy || !canDiscard}
               margin={false}
               onClick={onDiscard}
               size="small"
@@ -100,7 +101,7 @@ export function EditorBanners({
           <span className="pb-banner__actions">
             <Button
               buttonStyle="secondary"
-              disabled={busy || !canEdit}
+              disabled={busy || !canDiscard}
               margin={false}
               onClick={onDiscard}
               size="small"

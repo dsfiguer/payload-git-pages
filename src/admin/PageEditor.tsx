@@ -215,7 +215,9 @@ function EditorBody({
       />
 
       <EditorControls
-        canSaveDraft={!(busy || unchanged || !canEdit)}
+        canSaveDraft={
+          !(busy || unchanged || !canEdit || (Boolean(state.draft?.publishAt) && !canPublish))
+        }
         canStartPublish={!(busy || (unchanged && !state.draftSha) || !canPublish)}
         onPublish={() => {
           setPendingRequest(null)

@@ -51,7 +51,7 @@ export const AdminShell = ({
         {runtime.options.disabled ? (
           <p>{t('disabled')}</p>
         ) : (
-          children({ deps: createPageDeps(runtime, payload), runtime, t })
+          children({ deps: createPageDeps(runtime, payload, req), runtime, t })
         )}
       </Gutter>
     </DefaultTemplate>

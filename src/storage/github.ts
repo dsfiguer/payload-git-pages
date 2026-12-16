@@ -17,6 +17,7 @@ export type GitHubStorageOptions = {
 
 const RETRIES_ON_RACE = 3
 const REQUEST_TIMEOUT_MS = 30_000
+const BRANCH_CONFIRM_TTL_MS = 60_000
 const CACHE_MAX_ENTRIES = 500
 const CACHE_MAX_BODY_LENGTH = 256 * 1024
 
@@ -144,10 +145,13 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
         headers.has('retry-after') ||
         /rate limit/i.test(message))
     ) {
-      // retry-after is seconds to wait; x-ratelimit-reset is epoch seconds.
+      // retry-after is seconds to wait. x-ratelimit-reset (epoch seconds) belongs to the primary
+      // limit only; after a secondary limit without retry-after GitHub asks for at least a minute.
       const resetAt = headers.has('retry-after')
         ? Date.now() + Number(headers.get('retry-after')) * 1000
-        : Number(headers.get('x-ratelimit-reset')) * 1000
+        : headers.get('x-ratelimit-remaining') === '0'
+          ? Number(headers.get('x-ratelimit-reset')) * 1000
+          : Date.now() + 60_000
       const known = Number.isFinite(resetAt) && resetAt > 0
       return new GitPagesError(
         'rate-limited',
@@ -177,8 +181,13 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
   }
 
   /** After a 404: the repo or branch is wrong (`github-not-found`), or only the path is missing. */
+  let branchConfirmedAt = Number.NEGATIVE_INFINITY
   const confirmBranch = async (): Promise<void> => {
+    if (Date.now() - branchConfirmedAt < BRANCH_CONFIRM_TTL_MS) {
+      return
+    }
     await headSha()
+    branchConfirmedAt = Date.now()
   }
 
   const readFile = async (
