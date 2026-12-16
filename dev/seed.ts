@@ -1,11 +1,12 @@
+import { execFile } from 'node:child_process'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import type { Payload } from 'payload'
 import sharp from 'sharp'
 
-import { getRuntime } from '../src/runtime.js'
 import { normalizePage, serializeContent } from '../src/shared/content.js'
+import { contentDir, mediaDir, pages, sections } from './gitPages.js'
 import { devUser } from './helpers/credentials.js'
 
 const heroImageFile = 'dev-hero.png'
@@ -115,13 +116,12 @@ const exists = (file: string): Promise<boolean> =>
   )
 
 const seedSiteFiles = async (payload: Payload, siteRoot: string): Promise<void> => {
-  const { pages, sections } = getRuntime(payload.config).options
-  const pagesDir = path.join(siteRoot, 'content', 'pages')
-  const mediaDir = path.join(siteRoot, 'public', 'content-media')
+  const pagesDir = path.join(siteRoot, contentDir)
+  const imagesDir = path.join(siteRoot, mediaDir)
   await fs.mkdir(pagesDir, { recursive: true })
-  await fs.mkdir(mediaDir, { recursive: true })
+  await fs.mkdir(imagesDir, { recursive: true })
 
-  const imagePath = path.join(mediaDir, heroImageFile)
+  const imagePath = path.join(imagesDir, heroImageFile)
   if (!(await exists(imagePath))) {
     const image = await sharp({
       create: {
@@ -146,6 +146,31 @@ const seedSiteFiles = async (payload: Payload, siteRoot: string): Promise<void> 
   }
 }
 
+const git = (siteRoot: string, ...args: string[]): Promise<void> =>
+  new Promise((resolve, reject) => {
+    execFile('git', ['-C', siteRoot, ...args], (error) => (error ? reject(error) : resolve()))
+  })
+
+// The site root is a git repo so the editor's Versions tab and "Not committed" status have history.
+const commitSiteFiles = async (siteRoot: string): Promise<void> => {
+  if (await exists(path.join(siteRoot, '.git'))) {
+    return
+  }
+  await git(siteRoot, 'init', '-q', '-b', 'main')
+  await git(siteRoot, 'add', '-A')
+  await git(
+    siteRoot,
+    '-c',
+    'user.name=Dev seed',
+    '-c',
+    'user.email=dev@payloadcms.com',
+    'commit',
+    '-q',
+    '-m',
+    'Seed site content',
+  )
+}
+
 export const seed = async (payload: Payload, { siteRoot }: { siteRoot: string }) => {
   const { totalDocs } = await payload.count({
     collection: 'users',
@@ -164,4 +189,5 @@ export const seed = async (payload: Payload, { siteRoot }: { siteRoot: string })
   }
 
   await seedSiteFiles(payload, siteRoot)
+  await commitSiteFiles(siteRoot)
 }

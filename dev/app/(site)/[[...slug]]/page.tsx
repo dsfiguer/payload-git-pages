@@ -1,13 +1,13 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 
+import { getPage, seoMetadata } from '@dsfiguer/payload-git-pages/site'
 import config from '@payload-config'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation.js'
 import React, { cache } from 'react'
 
-import { getPage, seoMetadata } from '@dsfiguer/payload-git-pages/site'
-import type { ResolvedOptions } from '../../../../src/options.js'
+import { contentDir, pages, sections, siteRoot } from '../../../gitPages.js'
 import { Sections } from '../Sections.js'
 
 export const dynamic = 'force-dynamic'
@@ -27,10 +27,8 @@ const readJson = async (file: string): Promise<unknown> => {
 
 // `?locale=` picks the language; real sites usually route by path (`/es/...`) instead.
 const load = cache(async (slug: string, requestedLocale: string | undefined) => {
-  const { custom, localization } = await config
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `custom` is untyped; the plugin stores its resolved options there
-  const options = custom?.gitPages as ResolvedOptions
-  const page = options.pages.find((candidate) => candidate.slug === slug)
+  const { localization } = await config
+  const page = pages.find((candidate) => candidate.slug === slug)
   if (!page) {
     notFound()
   }
@@ -40,13 +38,11 @@ const load = cache(async (slug: string, requestedLocale: string | undefined) => 
   }
   // Read per request: the files change while the server runs, and a static import would bundle
   // the content of the day the server started.
-  const raw = await readJson(
-    path.join(options.rootDir ?? process.cwd(), options.contentDir, `${page.slug}.json`),
-  )
+  const raw = await readJson(path.join(siteRoot, contentDir, `${page.slug}.json`))
   return {
     content: getPage(
       page,
-      options.sections,
+      sections,
       raw,
       localization && locale ? { locale, localization } : undefined,
     ),

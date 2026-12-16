@@ -1,9 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import config from '@payload-config'
-
-import type { ResolvedOptions } from '../../../../../src/options.js'
+import { mediaDir, siteRoot } from '../../../../gitPages.js'
 
 const contentTypes: Record<string, string> = {
   avif: 'image/avif',
@@ -20,9 +18,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ nam
   if (!contentType) {
     return new Response(null, { status: 404 })
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `custom` is untyped; the plugin stores its resolved options there
-  const options = (await config).custom?.gitPages as ResolvedOptions
-  const file = path.join(options.rootDir ?? process.cwd(), options.media.dir, name)
+  const file = path.join(siteRoot, mediaDir, name)
   try {
     return new Response(await readFile(file), { headers: { 'Content-Type': contentType } })
   } catch {
