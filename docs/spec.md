@@ -14,6 +14,7 @@ Plugin function `gitPages(options)`. Unknown keys are rejected with a "Did you m
 | `sections` | `SectionDefinition[]` | required | Section types. | Non-empty array; slugs unique, `^[a-z0-9-]+$`; `fields` checked as in "Field rules". |
 | `pages` | `PageDefinition[]` | required | Editable pages and their sections. | Non-empty array; slugs unique, `^[a-z0-9-]+$`; section ids unique per page, `^[a-z0-9-]+$`; each `type` is a section slug; `label` non-empty string. |
 | `preview.url` | `({ slug, locale }) => string` | no preview | Live preview URL; may be relative. `locale` is `null` without localization. | Function. |
+| `preview.draftUrl` | `({ slug, locale }) => string` | `preview.url` with `draft=1` added to its query | URL of the saved-draft view of a page, opened from the preview toolbar. | Function. |
 | `preview.breakpoints` | `{ label, width, height }[]` | Desktop 1440×900, Tablet 768×1024, Mobile 375×667 | Sizes offered above the preview besides Fit; `[]` for Fit only. | Labels non-empty and unique; width and height positive integers. |
 | `github` | `{ repo, token, branch?, dir?, skipCi? }` | local files | Save as commits to GitHub instead of local files. | `repo` is `owner/name`; `token` non-empty string. |
 | `github.branch` | `string` | `main` | Live branch; commits go here. | Non-empty, valid git ref name, no leading `refs/`. |
@@ -94,6 +95,14 @@ Owner, walkthrough round 2: menus and other site-wide content must be editable a
 - Site exports: `getGlobal(global, sections, raw, { locale, localization }?)` in `/site` returns `{ sections }`; `useLiveGlobal(slug, initial, { allowedOrigins }?)` in `/site-client`; `sectionAttrs(id, { global: slug }?)` marks a global's section for click-to-edit. Root exports `GlobalDefinition` and `GlobalContent`.
 - Dev app: a `header` global ("Header menu") with one `menu` section: `items`, an array of `linkField({ name: 'link', localized: true, required: true })`. The site's header renders it in the visitor's language inside the themed page, replaces the hard-coded links, and updates live while the header is edited. Dev `links.pageUrl` adds `?locale=<code>` for non-default locales, so menu links keep the language.
 
+## 3b. Saved-draft view
+Owner, walkthrough round 2: the preview toolbar's open-in-new-window button shows the saved draft, not the live site.
+- The toolbar button opens `preview.draftUrl({ slug, locale })` (for a global: its `previewPage`). Label "Open the saved draft in a new window"; title adds "Unsaved changes are not shown." The header's open button keeps opening the published page; label "Open the published page in a new window".
+- Server export `@dsfiguer/payload-git-pages/server`: `loadDocument({ payload, headers, kind?, slug, draft })` returns the raw JSON to pass to `getPage`/`getGlobal`. With `draft: true` it returns the saved draft when one exists and the request's Payload user (`payload.auth({ headers })`) passes the plugin's `read` access for that document; otherwise the live file. It reads through the plugin's storage, so on GitHub sites it fetches drafts from GitHub (drafts are committed with `[skip ci]` and are not in the deployed build). Without a user it never reveals a draft.
+- The site decides when to ask for drafts; the plugin's convention is the `draft=1` query param. In draft view the site loads drafts for the page and every global it shows, so a menu draft is visible on its preview page.
+- Draft view responses must not be cached: the helper is for dynamic rendering only (documented).
+- Dev app: the site page and header use `loadDocument` with `draft` from `?draft=1`, and show a small "Draft preview" bar when a draft was shown.
+
 ## 4. Error messages
 Option errors, form `[@dsfiguer/payload-git-pages] <option>: <problem>. <fix>`:
 - `<key>: unknown option. Did you mean "<x>"? Valid options: …`
@@ -108,6 +117,7 @@ Option errors, form `[@dsfiguer/payload-git-pages] <option>: <problem>. <fix>`:
 - `pages.<slug>.sections: section id "<id>" is used twice. Give each section on a page its own id.`
 - `pages.<slug>.sections.<id>.type: no section type "<type>". Use one of: <slugs>.`
 - `sections.<slug>.fields.<path>: expected a field object with a string type, received <kind>. Pass Payload fields: objects with a type.` (also for `fields`, `blocks` and `tabs` that are not arrays of such objects)
+- `preview.draftUrl: expected a function, received <kind>. Pass ({ slug, locale }) => string.`
 - `preview.url: expected a function, received <kind>. Pass ({ slug, locale }) => string.`
 - `preview.breakpoints[<i>]: width and height must be positive whole numbers. Example: { label: 'Tablet', width: 768, height: 1024 }.`
 - `github.repo: "<value>" is not owner/name. Example: 'acme/site'.`
