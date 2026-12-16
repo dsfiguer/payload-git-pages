@@ -1,0 +1,186 @@
+'use client'
+
+import { toast, useForm } from '@payloadcms/ui'
+import { useState } from 'react'
+
+import type { PageState } from '../pages/queries.js'
+import { asObject } from '../shared/objects.js'
+import type { DraftState } from '../shared/status.js'
+import type { GitPagesKey } from '../translations.js'
+import { type ApiFailure, postJson, toastFailure, toastOffline, useApiUrls } from './api.js'
+import { formatWhen, useT } from './editorText.js'
+import { addFieldErrors } from './payloadAdapter.js'
+import type { Refresh } from './useRefresh.js'
+
+type PageActionsInput = {
+  /** Saves go to GitHub, so a save is live once the host rebuilds. */
+  gitHosted: boolean
+  /** The admin's locale; null without localization. */
+  locale: null | string
+  refresh: Refresh
+  restoredFrom: { date: string; id: string } | null
+  /** Switches to the tab holding a content path. */
+  reveal: (path: string | undefined) => void
+  slug: string
+  state: PageState
+  urlWith: (version: null | string) => string
+}
+
+export type PageActions = {
+  discard: () => Promise<void>
+  publishing: boolean
+  publishNow: (note: string) => Promise<void>
+  saveDraft: () => Promise<void>
+  saving: boolean
+  schedule: (note: string, when: string) => Promise<void>
+  setPublishing: (publishing: boolean) => void
+  unschedule: () => Promise<void>
+}
+
+const isFieldPath = (path: string): boolean => /^(?:sections|seo)\./.test(path)
+
+/** Save draft, publish, schedule, unschedule and discard, with their toasts and field errors. */
+export const usePageActions = ({
+  gitHosted,
+  locale,
+  refresh,
+  restoredFrom,
+  reveal,
+  slug,
+  state,
+  urlWith,
+}: PageActionsInput): PageActions => {
+  const t = useT()
+  const urls = useApiUrls()
+  const [publishing, setPublishing] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const { dispatchFields, getData, setModified, setSubmitted } = useForm()
+
+  // Payload's field errors (content paths are form paths): show them and reveal the first.
+  const showFailure = ({ errors, message }: ApiFailure): void => {
+    const onFields = Object.entries(errors).filter(([path]) => isFieldPath(path))
+    if (onFields.length > 0) {
+      addFieldErrors(
+        dispatchFields,
+        onFields.map(([path, fieldMessage]) => ({ message: fieldMessage, path })),
+      )
+      // Payload shows field errors once a form is submitted.
+      setSubmitted(true)
+    }
+    // Errors not tied to a field (a bad note or time) only show in the toast.
+    toast.error(message || errors.note || errors.publishAt || errors.data || t('fixFields'))
+    reveal(onFields[0]?.[0])
+  }
+
+  /**
+   * Posts this locale's form values (and `extra`) to `url`; field errors show on the fields.
+   * Resolves with the answer, or null when the action failed.
+   */
+  const send = async <Data>(
+    url: string,
+    action: GitPagesKey,
+    extra: Record<string, unknown>,
+  ): Promise<Data | null> => {
+    setSaving(true)
+    try {
+      const data = getData()
+      const result = await postJson<Data>(url, {
+        data: { sections: asObject(data.sections), seo: asObject(data.seo) },
+        expectedDraftSha: state.draftSha,
+        expectedSha: state.sha,
+        from: restoredFrom?.id,
+        locale,
+        ...extra,
+      })
+      if (result.ok) {
+        setModified(false)
+        setSubmitted(false)
+        return result.data
+      }
+      if (result.status === 400) {
+        showFailure(result.failure)
+      } else {
+        toastFailure(t, t(action), result)
+      }
+    } catch {
+      toastOffline(t, t(action))
+    } finally {
+      setSaving(false)
+    }
+    return null
+  }
+  const afterSave = (): void => refresh(restoredFrom ? { url: urlWith(null) } : {})
+
+  /** Stores this locale's values as the page's draft; the live page is untouched. */
+  const saveDraft = async (): Promise<void> => {
+    const data = await send<{ draft: DraftState | null; saved: boolean }>(
+      urls.draft(slug),
+      'actionSave',
+      {},
+    )
+    if (data) {
+      afterSave()
+      toast.success(t(!data.saved ? 'noChanges' : data.draft ? 'draftSaved' : 'draftRemoved'))
+    }
+  }
+
+  /** Payload validates every locale, then the page file is written and the draft removed. */
+  const publishNow = async (note: string): Promise<void> => {
+    setPublishing(false)
+    const data = await send<{ saved: boolean; sha: null | string }>(
+      urls.publish(slug),
+      'actionPublish',
+      { note },
+    )
+    if (data) {
+      afterSave()
+      toast.success(t(!data.saved ? 'noChanges' : gitHosted ? 'publishedGit' : 'publishedLocal'))
+    }
+  }
+
+  /** Stores the form, validated, as the draft to go live at `when` (a datetime-local value). */
+  const schedule = async (note: string, when: string): Promise<void> => {
+    setPublishing(false)
+    const data = await send<{ draft: { publishAt: string; sha: string } }>(
+      urls.schedule(slug),
+      'actionSchedule',
+      { note, publishAt: new Date(when).toISOString() },
+    )
+    if (data) {
+      afterSave()
+      toast.success(t('scheduledFor', { when: formatWhen(data.draft.publishAt) }))
+    }
+  }
+
+  /** A draft action without form data: unschedule or discard. */
+  const draftAction = async (
+    url: string,
+    action: GitPagesKey,
+    done: GitPagesKey,
+    reload: boolean,
+  ): Promise<void> => {
+    setSaving(true)
+    try {
+      const result = await postJson(url, { expectedDraftSha: state.draftSha })
+      if (result.ok) {
+        if (reload) {
+          setModified(false)
+        }
+        refresh({ reload })
+        toast.success(t(done))
+      } else {
+        toastFailure(t, t(action), result)
+      }
+    } catch {
+      toastOffline(t, t(action))
+    } finally {
+      setSaving(false)
+    }
+  }
+  const unschedule = (): Promise<void> =>
+    draftAction(urls.unschedule(slug), 'actionUnschedule', 'unscheduled', false)
+  const discard = (): Promise<void> =>
+    draftAction(urls.draftDiscard(slug), 'actionDiscard', 'draftDiscarded', true)
+
+  return { discard, publishing, publishNow, saveDraft, saving, schedule, setPublishing, unschedule }
+}

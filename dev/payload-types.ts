@@ -69,7 +69,7 @@ export interface Config {
   collections: {
     posts: Post;
     media: Media;
-    'example-items': ExampleItem;
+    'git-pages-fields': GitPagesField;
     'payload-kv': PayloadKv;
     users: User;
     'payload-locked-documents': PayloadLockedDocument;
@@ -80,7 +80,7 @@ export interface Config {
   collectionsSelect: {
     posts: PostsSelect<false> | PostsSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
-    'example-items': ExampleItemsSelect<false> | ExampleItemsSelect<true>;
+    'git-pages-fields': GitPagesFieldsSelect<false> | GitPagesFieldsSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     users: UsersSelect<false> | UsersSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
@@ -127,7 +127,6 @@ export interface UserAuthOperations {
  */
 export interface Post {
   id: number;
-  addedByPlugin?: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -151,13 +150,67 @@ export interface Media {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "example-items".
+ * via the `definition` "git-pages-fields".
  */
-export interface ExampleItem {
+export interface GitPagesField {
   id: number;
-  title?: string | null;
+  home: {
+    sections: {
+      hero: {
+        heading: string;
+        body?: string | null;
+        image?:
+          | {
+              [k: string]: unknown;
+            }
+          | unknown[]
+          | string
+          | number
+          | boolean
+          | null;
+      };
+    };
+    seo?: {
+      title?: string | null;
+      description?: string | null;
+      image?:
+        | {
+            [k: string]: unknown;
+          }
+        | unknown[]
+        | string
+        | number
+        | boolean
+        | null;
+      /**
+       * Only set this if the same content lives at another URL. Leave empty to use this page’s own URL.
+       */
+      canonical?: string | null;
+      noIndex?: boolean | null;
+    };
+  };
+  _types: {
+    hero: HeroSection;
+  };
   updatedAt: string;
   createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "HeroSection".
+ */
+export interface HeroSection {
+  heading: string;
+  body?: string | null;
+  image?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -218,8 +271,8 @@ export interface PayloadLockedDocument {
         value: number | Media;
       } | null)
     | ({
-        relationTo: 'example-items';
-        value: number | ExampleItem;
+        relationTo: 'git-pages-fields';
+        value: number | GitPagesField;
       } | null)
     | ({
         relationTo: 'users';
@@ -272,7 +325,6 @@ export interface PayloadMigration {
  * via the `definition` "posts_select".
  */
 export interface PostsSelect<T extends boolean = true> {
-  addedByPlugin?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -295,12 +347,49 @@ export interface MediaSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "example-items_select".
+ * via the `definition` "git-pages-fields_select".
  */
-export interface ExampleItemsSelect<T extends boolean = true> {
-  title?: T;
+export interface GitPagesFieldsSelect<T extends boolean = true> {
+  home?:
+    | T
+    | {
+        sections?:
+          | T
+          | {
+              hero?:
+                | T
+                | {
+                    heading?: T;
+                    body?: T;
+                    image?: T;
+                  };
+            };
+        seo?:
+          | T
+          | {
+              title?: T;
+              description?: T;
+              image?: T;
+              canonical?: T;
+              noIndex?: T;
+            };
+      };
+  _types?:
+    | T
+    | {
+        hero?: T | HeroSectionSelect<T>;
+      };
   updatedAt?: T;
   createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "HeroSection_select".
+ */
+export interface HeroSectionSelect<T extends boolean = true> {
+  heading?: T;
+  body?: T;
+  image?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema

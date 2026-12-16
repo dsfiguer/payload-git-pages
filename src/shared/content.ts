@@ -1,10 +1,5 @@
-import type {
-  Localization,
-  PageContent,
-  PageDefinition,
-  SectionDefinition,
-  StoredContent,
-} from '../types.js'
+import type { Localization, PageContent, PageDefinition, StoredContent } from '../types.js'
+import type { SectionShape } from './fields.js'
 import { stableStringify } from './json.js'
 import { convertLocalized, flattenData, type LocaleOptions } from './locales.js'
 import { asObject, objectEntries } from './objects.js'
@@ -17,7 +12,7 @@ import { seoFields, toSeo } from './seo.js'
  */
 export const normalizePage = (
   page: PageDefinition,
-  sections: readonly SectionDefinition[],
+  sections: readonly SectionShape[],
   raw: unknown,
   localization: Localization = false,
 ): StoredContent => {
@@ -45,7 +40,7 @@ export const serializeContent = (content: StoredContent): string => stableString
  */
 export const flattenPage = (
   page: PageDefinition,
-  sections: readonly SectionDefinition[],
+  sections: readonly SectionShape[],
   raw: unknown,
   options?: LocaleOptions,
 ): PageContent => {

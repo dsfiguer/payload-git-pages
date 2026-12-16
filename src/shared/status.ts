@@ -1,6 +1,10 @@
 /** Draft state and page status, shared by the server and the admin's client components. */
 
+import type { Blocked } from './draftFile.js'
+
 export type DraftState = {
+  /** Why the scheduler did not publish it at its time; null when it did not try. */
+  blocked: Blocked | null
   /** Who saved the draft last. */
   by: string
   note: string
@@ -20,7 +24,10 @@ export type PageStatus =
   | 'scheduled'
   | 'unreadable'
 
-/** A draft's own status; `published` when there is none. */
+/**
+ * A draft's own status; `published` when there is none. A scheduled draft needs review when the
+ * scheduler left it unpublished, or the live page changed after it was scheduled.
+ */
 export const draftStatus = (draft: DraftState | null): PageStatus => {
   if (!draft) {
     return 'published'
@@ -28,7 +35,7 @@ export const draftStatus = (draft: DraftState | null): PageStatus => {
   if (draft.publishAt === null) {
     return 'draft'
   }
-  return draft.stale ? 'needs-review' : 'scheduled'
+  return draft.stale || draft.blocked ? 'needs-review' : 'scheduled'
 }
 
 /**

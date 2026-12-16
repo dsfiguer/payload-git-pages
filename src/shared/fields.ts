@@ -27,6 +27,14 @@ export type TabShape = {
   name?: string
 }
 
+/** The part of a section type the shared code reads; `SectionDefinition` satisfies it. */
+export type SectionShape = {
+  fields: readonly FieldShape[]
+  label: string
+  slug: string
+  summaryField?: string
+}
+
 /** A field that holds data. Named tabs are returned as groups, so there is no `tabs` type. */
 export type DataField = FieldShape & { name: string }
 

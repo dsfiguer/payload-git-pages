@@ -41,6 +41,7 @@ export const readDraft = async (deps: PageDeps, slug: string): Promise<StoredDra
 }
 
 export const draftStateOf = (file: DraftFile, sha: string, liveSha: null | string): DraftState => ({
+  blocked: file.blocked,
   by: file.by,
   note: file.note,
   publishAt: file.publishAt,

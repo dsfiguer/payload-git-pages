@@ -1,8 +1,9 @@
 import type { Metadata } from 'next'
 
 import { flattenPage } from '../shared/content.js'
+import type { SectionShape } from '../shared/fields.js'
 import type { LocaleOptions } from '../shared/locales.js'
-import type { PageContent, PageDefinition, SectionDefinition, Seo } from '../types.js'
+import type { PageContent, PageDefinition, Seo } from '../types.js'
 
 export type { LocaleOptions }
 
@@ -13,7 +14,7 @@ export type { LocaleOptions }
  */
 export const getPage = (
   page: PageDefinition,
-  sections: readonly SectionDefinition[],
+  sections: readonly SectionShape[],
   raw: unknown,
   options?: LocaleOptions,
 ): PageContent => flattenPage(page, sections, raw, options)

@@ -1,0 +1,286 @@
+'use client'
+
+import { Form, useForm, useFormModified, useModal } from '@payloadcms/ui'
+import type { FormState } from 'payload'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+
+import type { PageState } from '../pages/queries.js'
+import type { PageContent, PageDefinition, PreviewBreakpoint } from '../types.js'
+import { DISCARD_MODAL, EditorConfirmations, STALE_MODAL } from './ConfirmModals.js'
+import { EditorBanners } from './EditorBanners.js'
+import { EditorControls } from './EditorControls.js'
+import { useT } from './editorText.js'
+import { LeaveGuard } from './LeaveGuard.js'
+import { type EditorTab, PageForm } from './PageForm.js'
+import { PageDocument, useFormStateRequest } from './payloadAdapter.js'
+import { usePreviewBridge } from './previewBridge.js'
+import { PreviewPane } from './PreviewPane.js'
+import { PublishDialog } from './PublishDialog.js'
+import type { SectionMeta } from './sectionMetas.js'
+import { useEditorContent } from './useEditorContent.js'
+import { usePageActions } from './usePageActions.js'
+import { useRefresh } from './useRefresh.js'
+import { VersionsView } from './VersionsView.js'
+
+import './editor.css'
+
+export type PageEditorProps = {
+  breakpoints: PreviewBreakpoint[]
+  /** The `access` option: Save draft and Discard draft are off without it. */
+  canEdit: boolean
+  /** The `access` option: Publish… and Unschedule are off without it. */
+  canPublish: boolean
+  /** Saves go to GitHub, so a save is live once the host rebuilds. */
+  gitHosted: boolean
+  /** This locale's values (no fallback): the form's data. */
+  initialData: PageContent
+  initialState: FormState
+  /** The admin's locale; null without localization. */
+  locale: null | string
+  mediaPublicPath: string
+  page: PageDefinition
+  previewUrl: null | string
+  /** A version loaded into the form (`?version=`), not saved yet: its content is `state.content`. */
+  restoredFrom: { date: string; id: string } | null
+  /** The `schedule` option is set: Publish… offers a time. */
+  scheduleEnabled: boolean
+  sections: SectionMeta[]
+  /** Re-read by `router.refresh()` after a save. */
+  state: PageState
+}
+
+/** A publish or schedule click, held while the stale-draft confirmation is open. */
+type PublishRequest =
+  | { kind: 'publish'; note: string }
+  | { kind: 'schedule'; note: string; when: string }
+
+/** Payload's form over this page's group in the schema collection; paths are content paths. */
+export function PageEditor(props: PageEditorProps): React.JSX.Element {
+  const { initialData, initialState, page } = props
+  const requestFormState = useFormStateRequest(page.slug)
+  const onChange = useCallback(
+    ({ formState }: { formState: FormState }) => requestFormState(formState),
+    [requestFormState],
+  )
+  // Refreshes bring a new `initialState`; the form loads it only when an action asks (restore,
+  // discard), so a save's refresh cannot drop typing or field errors.
+  const [formInitialState] = useState(initialState)
+  return (
+    <PageDocument initialData={initialData} initialState={initialState}>
+      {/* A div, not a form: Enter in an input must not submit. */}
+      <Form el="div" initialState={formInitialState} onChange={[onChange]}>
+        <EditorBody {...props} />
+      </Form>
+    </PageDocument>
+  )
+}
+
+function EditorBody({
+  breakpoints,
+  canEdit,
+  canPublish,
+  gitHosted,
+  initialState,
+  locale,
+  mediaPublicPath,
+  page,
+  previewUrl,
+  restoredFrom,
+  scheduleEnabled,
+  sections: metas,
+  state,
+}: PageEditorProps) {
+  const t = useT()
+  const [tab, setTab] = useState<EditorTab>('content')
+  const [view, setView] = useState<'edit' | 'versions'>('edit')
+  const [showPreview, setShowPreview] = useState(true)
+  // Expanded sections by id; the first starts open.
+  const [open, setOpen] = useState<Record<string, boolean>>(() =>
+    page.sections[0] ? { [page.sections[0].id]: true } : {},
+  )
+  const [pendingRequest, setPendingRequest] = useState<PublishRequest | null>(null)
+  const { setModified } = useForm()
+  const { openModal } = useModal()
+  const modified = useFormModified()
+  // A restored version is a change until it is saved.
+  const unchanged = !modified && !restoredFrom
+
+  const { refresh, refreshing, urlWith } = useRefresh(initialState)
+  const { previewContent, sectionShapes, values } = useEditorContent({
+    locale,
+    mediaPublicPath,
+    metas,
+    page,
+    stored: state.content,
+  })
+
+  // Switch to the tab holding `path`, expanding its section if collapsed.
+  const reveal = useCallback((path: string | undefined): void => {
+    const [root, id] = path?.split('.') ?? []
+    if (root === 'seo') {
+      setTab('seo')
+    } else if (root === 'sections' && id) {
+      setTab('content')
+      setOpen((current) => ({ ...current, [id]: true }))
+    }
+  }, [])
+
+  // Section clicked in the preview: open it and scroll to it once rendered.
+  const [scrollTarget, setScrollTarget] = useState<{ id: string } | null>(null)
+  const focusSection = useCallback(
+    (id: string): void => {
+      if (page.sections.some((section) => section.id === id)) {
+        reveal(`sections.${id}`)
+        setScrollTarget({ id })
+      }
+    },
+    [page.sections, reveal],
+  )
+  // The preview gets unsaved content.
+  const frame = useRef<HTMLIFrameElement>(null)
+  const shownPreviewUrl = showPreview ? previewUrl : null
+  usePreviewBridge(frame, shownPreviewUrl, previewContent, focusSection)
+  useEffect(() => {
+    if (scrollTarget) {
+      document
+        .querySelector(`[data-section-panel="${CSS.escape(scrollTarget.id)}"]`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [scrollTarget])
+
+  const actions = usePageActions({
+    gitHosted,
+    locale,
+    refresh,
+    restoredFrom,
+    reveal,
+    slug: page.slug,
+    state,
+    urlWith,
+  })
+  const busy = actions.saving || refreshing
+
+  const runPublishRequest = (request: PublishRequest): Promise<void> =>
+    request.kind === 'publish'
+      ? actions.publishNow(request.note)
+      : actions.schedule(request.note, request.when)
+  // A stale draft replaces the outside changes: ask first, once the dialog is out of the way.
+  const requestPublish = (request: PublishRequest): void => {
+    if (state.draft?.stale) {
+      actions.setPublishing(false)
+      setPendingRequest(request)
+      openModal(STALE_MODAL)
+    } else {
+      void runPublishRequest(request)
+    }
+  }
+
+  return (
+    <>
+      <header className="pb-doc-header">
+        <h1>{page.label}</h1>
+        <nav className="pb-doc-tabs">
+          <button aria-current={view === 'edit'} onClick={() => setView('edit')} type="button">
+            {t('edit')}
+          </button>
+          <button
+            aria-current={view === 'versions'}
+            onClick={() => setView('versions')}
+            type="button"
+          >
+            {t('versions')} <span className="pb-doc-tabs__count">{state.versionCount}</span>
+          </button>
+        </nav>
+      </header>
+
+      <EditorBanners
+        busy={busy}
+        canEdit={canEdit}
+        canPublish={canPublish}
+        onCancelRestore={() => refresh({ reload: true, url: urlWith(null) })}
+        onDiscard={() => openModal(DISCARD_MODAL)}
+        onUnschedule={() => void actions.unschedule()}
+        restoredFrom={restoredFrom}
+        scheduleEnabled={scheduleEnabled}
+        state={state}
+      />
+
+      <EditorControls
+        canSaveDraft={!(busy || unchanged || !canEdit)}
+        canStartPublish={!(busy || (unchanged && !state.draftSha) || !canPublish)}
+        onPublish={() => actions.setPublishing(true)}
+        onSaveDraft={() => void actions.saveDraft()}
+        onTogglePreview={() => setShowPreview((shown) => !shown)}
+        previewUrl={previewUrl}
+        showPreview={showPreview}
+        showPreviewToggle={view === 'edit'}
+        state={state}
+      />
+
+      {actions.publishing && (
+        <PublishDialog
+          busy={busy}
+          canSchedule={scheduleEnabled}
+          initialNote={pendingRequest?.note ?? state.draft?.note ?? ''}
+          onClose={() => {
+            setPendingRequest(null)
+            actions.setPublishing(false)
+          }}
+          onPublish={(note) => requestPublish({ kind: 'publish', note })}
+          onSchedule={(note, when) => requestPublish({ kind: 'schedule', note, when })}
+        />
+      )}
+
+      <EditorConfirmations
+        hasUnsavedChanges={!unchanged}
+        onCancelStale={() => actions.setPublishing(true)}
+        onConfirmDiscard={actions.discard}
+        onConfirmStale={async () => {
+          const request = pendingRequest
+          setPendingRequest(null)
+          if (request) {
+            await runPublishRequest(request)
+          }
+        }}
+      />
+      <LeaveGuard active={!unchanged} />
+
+      {view === 'versions' && (
+        <VersionsView
+          breakpoints={breakpoints}
+          dirty={!unchanged}
+          mediaPublicPath={mediaPublicPath}
+          onRestore={(id) => {
+            // The navigation loads the version into the form; nothing is saved yet.
+            setModified(false)
+            setView('edit')
+            refresh({ reload: true, url: urlWith(id) })
+          }}
+          page={page}
+          previewUrl={previewUrl}
+          sections={metas}
+        />
+      )}
+
+      {/* Hidden, not unmounted, so the form and preview survive a look at Versions. */}
+      {/* With a preview: form left, site right, like Payload's live preview. */}
+      <div
+        className={shownPreviewUrl ? 'pb-layout pb-layout--preview' : 'pb-layout'}
+        hidden={view !== 'edit'}
+      >
+        <PageForm
+          open={open}
+          page={page}
+          sectionShapes={sectionShapes}
+          setOpen={setOpen}
+          setTab={setTab}
+          tab={tab}
+          values={values}
+        />
+        {shownPreviewUrl && (
+          <PreviewPane breakpoints={breakpoints} frame={frame} url={shownPreviewUrl} />
+        )}
+      </div>
+    </>
+  )
+}

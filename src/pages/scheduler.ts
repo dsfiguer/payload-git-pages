@@ -1,6 +1,6 @@
 import { publishMessage } from '../shared/commitMessage.js'
 import { serializeContent } from '../shared/content.js'
-import { type DraftFile, serializeDraft } from '../shared/draftFile.js'
+import { type Blocked, type DraftFile, serializeDraft } from '../shared/draftFile.js'
 import { slugOfFile } from '../shared/layout.js'
 import type { FileChange } from '../storage/port.js'
 import type { PageDefinition } from '../types.js'
@@ -9,7 +9,7 @@ import { encodeText, type LiveFile, readDraft, readLive } from './files.js'
 import { mapLimit, READ_PARALLELISM } from './mapLimit.js'
 
 export type PublishDueResult = {
-  /** Due, but the live page changed after the change was scheduled: left as Needs review. */
+  /** Due, but the live page changed after the change was scheduled, or an earlier run blocked it: Needs review. */
   blocked: string[]
   /** Due, but no longer valid against the current config: now Needs review. */
   invalid: string[]
@@ -17,12 +17,6 @@ export type PublishDueResult = {
   /** No such page any more, or an unreadable draft file: left in place. */
   skipped: string[]
 }
-
-/**
- * A draft's `base` once it needs review. It is no live file's sha, so the draft counts as
- * changed since it was made (status Needs review) until an editor publishes or schedules it.
- */
-export const NEEDS_REVIEW_BASE = ''
 
 type Candidate = {
   file: DraftFile
@@ -32,6 +26,8 @@ type Candidate = {
   sha: string
   slug: string
 }
+
+type Marked = { blocked: Blocked; candidate: Candidate }
 
 type Loaded =
   | { candidate: Candidate; slug: string; state: 'due' }
@@ -43,7 +39,9 @@ const isDue = (file: DraftFile, now: Date): boolean =>
 /**
  * Moves every scheduled draft due at `now` onto its page in one commit (one rebuild). Each is
  * checked against the current config first; one that is invalid, or whose live page changed
- * since it was scheduled, stays a draft and becomes Needs review. Plain drafts are left alone.
+ * since it was scheduled, stays a draft and becomes Needs review: its `blocked` field says why,
+ * and it is left alone by later runs until an editor saves, schedules or publishes it. Plain
+ * drafts are left alone.
  * A save between the reads and the commit makes the commit fail with `stale` and writes nothing;
  * the next run tries again.
  */
@@ -67,28 +65,35 @@ export const publishDue = async (deps: PageDeps, now: Date): Promise<PublishDueR
       return { slug, state: 'not-due' }
     }
     const live = await readLive(deps, slug)
-    return { slug, state: 'due', candidate: { file: stored.file, live, page, slug, sha: stored.sha } }
+    return {
+      slug,
+      state: 'due',
+      candidate: { file: stored.file, live, page, slug, sha: stored.sha },
+    }
   })
 
   const toPublish: Candidate[] = []
-  const toMark: Candidate[] = []
+  const toMark: Marked[] = []
   for (const entry of loaded) {
     if (entry.state === 'skipped') {
       result.skipped.push(entry.slug)
     } else if (entry.state === 'due') {
       const { candidate } = entry
-      if (candidate.file.base !== candidate.live.sha) {
+      if (candidate.file.blocked) {
         result.blocked.push(entry.slug)
-      } else if (
-        await deps.engine.validate({
+      } else if (candidate.file.base !== candidate.live.sha) {
+        toMark.push({ blocked: { reason: 'changed' }, candidate })
+      } else {
+        const invalid = await deps.engine.validate({
           content: candidate.file.content,
           locale: null,
           page: candidate.page,
         })
-      ) {
-        toMark.push(candidate)
-      } else {
-        toPublish.push(candidate)
+        if (invalid) {
+          toMark.push({ blocked: { reason: 'invalid', summary: invalid.summary }, candidate })
+        } else {
+          toPublish.push(candidate)
+        }
       }
     }
   }
@@ -98,7 +103,7 @@ export const publishDue = async (deps: PageDeps, now: Date): Promise<PublishDueR
 
   const files: FileChange[] = []
   const expect: Record<string, null | string> = {}
-  for (const { live, sha, slug } of [...toPublish, ...toMark]) {
+  for (const { live, sha, slug } of [...toPublish, ...toMark.map(({ candidate }) => candidate)]) {
     expect[layout.pageFile(slug)] = live.sha
     expect[layout.draftFile(slug)] = sha
   }
@@ -109,33 +114,37 @@ export const publishDue = async (deps: PageDeps, now: Date): Promise<PublishDueR
   for (const { slug } of toPublish) {
     files.push({ bytes: null, path: layout.draftFile(slug) })
   }
-  for (const { file, slug } of toMark) {
-    const marked: DraftFile = { ...file, base: NEEDS_REVIEW_BASE }
-    files.push({ bytes: encodeText(serializeDraft(marked)), path: layout.draftFile(slug) })
+  for (const { blocked, candidate } of toMark) {
+    const marked: DraftFile = { ...candidate.file, blocked }
+    files.push({
+      bytes: encodeText(serializeDraft(marked)),
+      path: layout.draftFile(candidate.slug),
+    })
   }
 
   await storage.commit({
-    author: toPublish.length === 1 ? toPublish[0]?.file.author ?? undefined : undefined,
+    author: toPublish.length === 1 ? (toPublish[0]?.file.author ?? undefined) : undefined,
     expect,
     files,
     message: commitMessage(toPublish, toMark),
     quiet: toPublish.length === 0,
   })
   result.published.push(...toPublish.map(({ slug }) => slug))
-  result.invalid.push(...toMark.map(({ slug }) => slug))
+  for (const { blocked, candidate } of toMark) {
+    const list = blocked.reason === 'invalid' ? result.invalid : result.blocked
+    list.push(candidate.slug)
+  }
   return result
 }
 
-const commitMessage = (published: Candidate[], marked: Candidate[]): string => {
+const commitMessage = (published: Candidate[], marked: Marked[]): string => {
   const [only] = published
   if (only && published.length === 1 && marked.length === 0) {
     return publishMessage(only.file.note, only.page.label)
   }
   const lines = [
-    ...published.map(({ file, page }) =>
-      file.note ? `${page.label}: ${file.note}` : page.label,
-    ),
-    ...marked.map(({ page }) => `${page.label}: needs review`),
+    ...published.map(({ file, page }) => (file.note ? `${page.label}: ${file.note}` : page.label)),
+    ...marked.map(({ candidate }) => `${candidate.page.label}: needs review`),
   ]
   const title =
     published.length === 0
@@ -143,4 +152,3 @@ const commitMessage = (published: Candidate[], marked: Candidate[]): string => {
       : `Publish ${published.length} scheduled ${published.length === 1 ? 'page' : 'pages'}`
   return `${title}\n\n${lines.join('\n')}`
 }
-

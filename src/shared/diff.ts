@@ -1,10 +1,4 @@
-import type {
-  ImageValue,
-  Localization,
-  PageDefinition,
-  SectionDefinition,
-  StoredContent,
-} from '../types.js'
+import type { ImageValue, Localization, PageDefinition, StoredContent } from '../types.js'
 import {
   type DataField,
   dataFields,
@@ -12,6 +6,7 @@ import {
   isImageField,
   labelOf,
   rowFields,
+  type SectionShape,
 } from './fields.js'
 import { toImageValue } from './images.js'
 import { flattenData, isLocaleObject, localeCodes } from './locales.js'
@@ -190,7 +185,7 @@ const diffFields = (
  */
 export const diffPage = (
   page: PageDefinition,
-  sections: readonly SectionDefinition[],
+  sections: readonly SectionShape[],
   before: StoredContent,
   after: StoredContent,
   options: { locale?: string; localization: Localization },

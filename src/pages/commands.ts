@@ -145,6 +145,7 @@ export const saveDraft = async (
   const file: DraftFile = {
     author: actor.author ?? null,
     base: kept ? kept.base : live.sha,
+    blocked: null,
     by: actor.name,
     content,
     note: kept?.note ?? '',
@@ -215,6 +216,7 @@ export const schedulePage = async (
   const file: DraftFile = {
     author: actor.author ?? null,
     base: live.sha,
+    blocked: null,
     by: actor.name,
     content,
     note,
@@ -266,7 +268,7 @@ export const unschedulePage = async (
   if (stored.file.publishAt === null) {
     return { draft: draftStateOf(stored.file, stored.sha, live.sha) }
   }
-  const file: DraftFile = { ...stored.file, publishAt: null }
+  const file: DraftFile = { ...stored.file, blocked: null, publishAt: null }
   const bytes = encodeText(serializeDraft(file))
   const draftPath = deps.layout.draftFile(page.slug)
   await deps.storage.commit({
