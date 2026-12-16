@@ -189,6 +189,7 @@ export const ImageField = ({
           </button>
         )}
         <div className="pb-image__actions">
+          {!value && <span className="pb-image__or">{t('or')}</span>}
           {value && (
             <Button
               buttonStyle="secondary"

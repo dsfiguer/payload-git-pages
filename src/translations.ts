@@ -41,6 +41,7 @@ export const gitPagesEn = {
   changes: 'Changes',
   chooseFile: 'Choose {{file}}',
   chooseFromMedia: 'Choose from media',
+  or: 'or',
   close: 'Close',
   compare: 'Compare:',
   conflict: 'This page was changed since you opened it. Reload to see the latest.',
