@@ -10,6 +10,8 @@ import { createPageDeps, type PageDeps } from '../pages/deps.js'
 import { getRuntime, type Runtime } from '../runtime.js'
 import { gitPagesT } from '../translations.js'
 
+import './shell.css'
+
 /**
  * What both views have: the plugin's runtime and the language-aware `t` for its namespace. Views
  * render inside `AdminShell`, so the login redirect runs before anything reads a store.
@@ -47,7 +49,7 @@ export const AdminShell = ({
       user={user}
       visibleEntities={initPageResult.visibleEntities}
     >
-      <Gutter>
+      <Gutter className="git-pages-view">
         {runtime.options.disabled ? (
           <p>{t('disabled')}</p>
         ) : (

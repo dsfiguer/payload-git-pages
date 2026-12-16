@@ -154,7 +154,7 @@ Yes: one hidden collection, `git-pages-fields` (SQL table with id and timestamps
 ## 7. Admin UI
 Yes: list view, editor view (form + live preview + breakpoints, Content/SEO tabs, Edit/Versions tabs), publish dialog (note, schedule time), draft banners, versions view with diff, image field, nav link. Look identical to the old plugin, with these changes from the walkthrough:
 - Sidebar: one "Site pages" link to the list; pages are opened from the list.
-- Editor header: a language switcher next to Edit/Versions (only with localization), kept in sync with Payload's locale menu; with `theme` on, a light/dark switch beside it. The theme is stored once per page (not per language) as top-level `theme` in the page JSON and shown live in the preview.
+- Editor header: a language switcher next to Edit/Versions (only with localization). It drives the admin locale like Payload's own locale menu, which is hidden on the plugin's list and editor views (owner, round 2: one language menu only); with `theme` on, a light/dark switch beside it. The theme is stored once per page (not per language) as top-level `theme` in the page JSON and shown live in the preview.
 - Image field: "Choose from media" opens a Payload drawer with a grid of the images in `media.dir`, a close button, Escape and click-outside to close.
 - Link URL: combobox as in section 2.
 - Preview: blocked navigation shows a toast.

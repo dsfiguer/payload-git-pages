@@ -1,0 +1,7 @@
+/* The plugin's views have their own language switcher in the editor header, so Payload's top-bar
+   "Locale:" menu is hidden while one of them is open. The marker class sits on the view's
+   content, which the header does not contain, hence :has(). Nothing else is affected. */
+body:has(.git-pages-view) .app-header__localizer,
+body:has(.git-pages-view) .app-header__localizer-spacing {
+  display: none;
+}
