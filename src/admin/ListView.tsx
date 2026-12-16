@@ -1,4 +1,4 @@
-import { Link } from '@payloadcms/ui'
+import { Link, Pill, SetStepNav } from '@payloadcms/ui'
 import { notFound } from 'next/navigation.js'
 import type { AdminViewServerProps } from 'payload'
 import React from 'react'
@@ -7,15 +7,30 @@ import { accessArgs, canAccess } from '../access.js'
 import { documentsOf } from '../pages/deps.js'
 import { listDocuments, type PageListItem } from '../pages/queries.js'
 import { type AdminUrls, createAdminUrls } from '../shared/routes.js'
+import type { PageStatus } from '../shared/status.js'
 import { type GitPagesT, STATUS_KEYS } from '../translations.js'
 import type { DocumentKind } from '../types.js'
 import { groupLabelFor } from './groupLabel.js'
 import { AdminShell, noticeOrThrow, type ShellContext } from './shell.js'
 
+import './list.css'
+
 // Server time zone; a client component would show the viewer's, as the editor does.
 const formatWhen = (iso: string): string =>
   new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
+type PillStyle = NonNullable<React.ComponentProps<typeof Pill>['pillStyle']>
+
+const STATUS_PILL_STYLES: Record<PageStatus, PillStyle> = {
+  draft: 'light-gray',
+  'needs-review': 'error',
+  'not-committed': 'warning',
+  published: 'success',
+  scheduled: 'warning',
+  unreadable: 'error',
+}
+
+/** Payload's own list table markup (`.table`), so its row, cell and heading styles apply. */
 const ItemsTable = ({
   heading,
   items,
@@ -28,29 +43,35 @@ const ItemsTable = ({
   t: GitPagesT
   urls: AdminUrls
 }) => (
-  <table>
-    <thead>
-      <tr>
-        <th>{heading}</th>
-        <th>{t('slug')}</th>
-        <th>{t('status')}</th>
-      </tr>
-    </thead>
-    <tbody>
-      {items.map(({ label, publishAt, slug, status }) => (
-        <tr key={slug}>
-          <td>
-            <Link href={urls.editor(slug)}>{label}</Link>
-          </td>
-          <td>{slug}</td>
-          <td>
-            {t(STATUS_KEYS[status])}
-            {status === 'scheduled' && publishAt && ` · ${formatWhen(publishAt)}`}
-          </td>
-        </tr>
-      ))}
-    </tbody>
-  </table>
+  <div className="table-wrap">
+    <div className="table">
+      <table cellPadding="0" cellSpacing="0">
+        <thead>
+          <tr>
+            <th id="heading-label">{heading}</th>
+            <th id="heading-slug">{t('slug')}</th>
+            <th id="heading-status">{t('status')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map(({ label, publishAt, slug, status }, index) => (
+            <tr className={`row-${index + 1}`} key={slug}>
+              <td className="cell-label">
+                <Link href={urls.editor(slug)}>{label}</Link>
+              </td>
+              <td className="cell-slug">{slug}</td>
+              <td className="cell-status">
+                <Pill pillStyle={STATUS_PILL_STYLES[status]} size="small">
+                  {t(STATUS_KEYS[status])}
+                  {status === 'scheduled' && publishAt && ` · ${formatWhen(publishAt)}`}
+                </Pill>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </div>
 )
 
 const Content = async ({
@@ -91,22 +112,36 @@ const Content = async ({
   }
   const unpublished = [...pages, ...globals].filter(({ status }) => status !== 'published').length
   const urls = createAdminUrls(req.payload.config.routes.admin)
+  const title = groupLabelFor(options.admin.groupLabel, req.i18n.language)
   return (
-    <>
-      <h1>{groupLabelFor(options.admin.groupLabel, req.i18n.language)}</h1>
-      <p>
-        {unpublished === 0
-          ? t('everythingPublished')
-          : t('pagesUnpublished', { count: unpublished })}
-      </p>
-      <ItemsTable heading={t('page')} items={pages} t={t} urls={urls} />
-      {globals.length > 0 && (
-        <>
-          <h2>{t('siteWide')}</h2>
-          <ItemsTable heading={t('name')} items={globals} t={t} urls={urls} />
-        </>
-      )}
-    </>
+    <div className="collection-list git-pages-list">
+      <SetStepNav nav={[{ label: title }]} />
+      <div className="collection-list__wrap">
+        <header className="list-header">
+          <div className="list-header__content">
+            <div className="list-header__title-and-actions">
+              <h1 className="list-header__title">{title}</h1>
+            </div>
+          </div>
+          <div className="list-header__after-header-content">
+            <p className="collection-list__sub-header">
+              {unpublished === 0
+                ? t('everythingPublished')
+                : t('pagesUnpublished', { count: unpublished })}
+            </p>
+          </div>
+        </header>
+        <div className="collection-list__tables">
+          <ItemsTable heading={t('page')} items={pages} t={t} urls={urls} />
+          {globals.length > 0 && (
+            <section className="git-pages-list__section">
+              <h2 className="git-pages-list__section-title">{t('siteWide')}</h2>
+              <ItemsTable heading={t('name')} items={globals} t={t} urls={urls} />
+            </section>
+          )}
+        </div>
+      </div>
+    </div>
   )
 }
 

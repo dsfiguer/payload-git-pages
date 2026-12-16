@@ -1,3 +1,4 @@
+import { SetStepNav } from '@payloadcms/ui'
 import { notFound } from 'next/navigation.js'
 import type { AdminViewServerProps, PayloadRequest } from 'payload'
 import React from 'react'
@@ -8,7 +9,9 @@ import { findDocument } from '../pages/deps.js'
 import { getVersion, listVersions, loadPage } from '../pages/queries.js'
 import { buildPageFormState } from '../payload/formState.js'
 import { flattenDocument } from '../shared/content.js'
+import { createAdminUrls } from '../shared/routes.js'
 import type { SiteDocument } from '../types.js'
+import { groupLabelFor } from './groupLabel.js'
 import { PageEditor, type PageEditorProps } from './PageEditor.js'
 import { sectionMetas } from './sectionMetas.js'
 import { AdminShell, noticeOrThrow, type ShellContext } from './shell.js'
@@ -107,13 +110,22 @@ const Editor = async ({
   } catch (error) {
     return noticeOrThrow(error, t)
   }
+  const listLabel = groupLabelFor(options.admin.groupLabel, req.i18n.language)
   return (
-    <PageEditor
-      {...editorProps}
-      canEdit={canEdit}
-      canPublish={canPublish}
-      key={`${page.slug}:${locale ?? ''}`}
-    />
+    <>
+      <SetStepNav
+        nav={[
+          { label: listLabel, url: createAdminUrls(req.payload.config.routes.admin).list() },
+          { label: page.label },
+        ]}
+      />
+      <PageEditor
+        {...editorProps}
+        canEdit={canEdit}
+        canPublish={canPublish}
+        key={`${page.slug}:${locale ?? ''}`}
+      />
+    </>
   )
 }
 

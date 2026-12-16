@@ -1,6 +1,7 @@
 import type { Config } from 'payload'
 import { deepMergeSimple } from 'payload/shared'
 
+import { groupLabelFor } from './admin/groupLabel.js'
 import { createEndpoints } from './endpoints/index.js'
 import { type GitPagesOptions, resolveOptions } from './options.js'
 import { createSchemaCollection } from './payload/schemaCollection.js'
@@ -80,9 +81,28 @@ export const gitPages =
           ],
           views: {
             ...components?.views,
+            // Payload sets a custom view's tab title from its static `meta`, so each page and
+            // global has a view of its own (listed before the generic editor view, which wins
+            // only for unknown slugs) to carry its label.
+            ...Object.fromEntries(
+              [...options.pages, ...options.globals].map(({ label, slug }) => [
+                `gitPagesEdit-${slug}`,
+                {
+                  Component: viewPaths.editor,
+                  exact: true,
+                  meta: { title: label },
+                  path: adminViewPaths.editor.replace(':slug', slug),
+                },
+              ]),
+            ),
             // exact: older Payload matches a non-exact view on any route it starts with.
             gitPagesEdit: { Component: viewPaths.editor, exact: true, path: adminViewPaths.editor },
-            gitPagesList: { Component: viewPaths.list, exact: true, path: adminViewPaths.list },
+            gitPagesList: {
+              Component: viewPaths.list,
+              exact: true,
+              meta: { title: groupLabelFor(options.admin.groupLabel, 'en') },
+              path: adminViewPaths.list,
+            },
           },
         },
         // Kept when disabled too, so the import map stays the same.
