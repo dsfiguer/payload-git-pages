@@ -9,15 +9,15 @@ import { isTheme, type ResolvedTheme } from './theme.js'
 /**
  * Stored content in its stored shape: every stored section that is an object is kept, every
  * defined section is an object, and values of fields whose `localized` changed are converted.
- * The page's `theme` is kept when `theme` (the page's setting, see `pageTheme`) is on and the
- * stored value is a theme. No defaults are filled in; `flattenPage` does that for one locale.
+ * A stored `theme` that is a theme is always kept, even where the page has no theme setting, so
+ * turning the setting off and on again loses nothing. No defaults are filled in; `flattenPage`
+ * does that for one locale.
  */
 export const normalizePage = (
   page: PageDefinition,
   sections: readonly SectionShape[],
   raw: unknown,
   localization: Localization = false,
-  theme: ResolvedTheme = null,
 ): StoredContent => {
   const root = asObject(raw)
   const stored = asObject(root.sections)
@@ -31,7 +31,7 @@ export const normalizePage = (
   return {
     sections: out,
     seo: convertLocalized(seoFields, asObject(root.seo), localization),
-    ...(theme && isTheme(root.theme) ? { theme: root.theme } : {}),
+    ...(isTheme(root.theme) ? { theme: root.theme } : {}),
   }
 }
 
@@ -50,7 +50,7 @@ export const flattenPage = (
   options?: LocaleOptions,
   theme: ResolvedTheme = null,
 ): PageContent => {
-  const stored = normalizePage(page, sections, raw, options?.localization ?? false, theme)
+  const stored = normalizePage(page, sections, raw, options?.localization ?? false)
   const out: PageContent['sections'] = { ...stored.sections }
   for (const { id, type } of page.sections) {
     const definition = sections.find((section) => section.slug === type)

@@ -4,7 +4,7 @@ import { type Blocked, type DraftFile, serializeDraft } from '../shared/draftFil
 import { slugOfFile } from '../shared/layout.js'
 import type { FileChange } from '../storage/port.js'
 import type { PageDefinition, StoredContent } from '../types.js'
-import { type PageDeps, themeOf } from './deps.js'
+import type { PageDeps } from './deps.js'
 import { encodeText, type LiveFile, readDraft, readLive } from './files.js'
 import { mapLimit, READ_PARALLELISM } from './mapLimit.js'
 
@@ -71,13 +71,7 @@ export const publishDue = async (deps: PageDeps, now: Date): Promise<PublishDueR
       slug,
       state: 'due',
       candidate: {
-        content: normalizePage(
-          page,
-          options.sections,
-          stored.file.content,
-          deps.localization,
-          themeOf(deps, page),
-        ),
+        content: normalizePage(page, options.sections, stored.file.content, deps.localization),
         file: stored.file,
         live,
         page,

@@ -88,7 +88,6 @@ export const loadPage = async (deps: PageDeps, page: PageDefinition): Promise<Pa
     options.sections,
     stored.file ? stored.file.content : live.raw,
     deps.localization,
-    theme,
   )
   const draft = stored.file && stored.sha ? draftStateOf(stored.file, stored.sha, live.sha) : null
   const draftUnreadable = stored.sha !== null && stored.file === null
@@ -165,9 +164,7 @@ export const listVersions = async (
   ])
   return {
     current:
-      live.sha === null
-        ? null
-        : normalizePage(page, options.sections, live.raw, deps.localization, themeOf(deps, page)),
+      live.sha === null ? null : normalizePage(page, options.sections, live.raw, deps.localization),
     versions: log.map((commit) => ({
       author: commit.authorName,
       date: commit.date,
@@ -194,7 +191,6 @@ export const getVersion = async (
       deps.options.sections,
       parseJsonBytes(stored.bytes),
       deps.localization,
-      themeOf(deps, page),
     ),
   }
 }

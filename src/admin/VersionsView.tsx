@@ -101,8 +101,9 @@ export function VersionsView({
   const after = selected ? contents[selected] : undefined
   const before = compare === CURRENT ? (listing?.current ?? NO_CONTENT) : contents[compare]
   const diffs = useMemo(
-    () => (after && before ? diffPage(page, sectionShapes, before, after, { localization }) : null),
-    [after, before, page, sectionShapes, localization],
+    () =>
+      after && before ? diffPage(page, sectionShapes, before, after, { localization, t }) : null,
+    [after, before, page, sectionShapes, localization, t],
   )
 
   const restore = (): void => {

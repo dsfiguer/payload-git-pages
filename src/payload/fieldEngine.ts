@@ -274,7 +274,7 @@ export const createFieldEngine = (payload: Payload, options: ResolvedOptions): F
     const theme =
       setting && data.theme !== undefined && data.theme !== (stored.theme ?? setting.defaultValue)
         ? data.theme
-        : setting && stored.theme
+        : stored.theme
     if (theme) {
       result.theme = theme
     }

@@ -89,7 +89,11 @@ export function ThemeSwitch({
           aria-pressed={theme === option}
           disabled={disabled}
           key={option}
-          onClick={() => onChange(option)}
+          onClick={() => {
+            if (option !== theme) {
+              onChange(option)
+            }
+          }}
           type="button"
         >
           {t(option === 'light' ? 'themeLight' : 'themeDark')}

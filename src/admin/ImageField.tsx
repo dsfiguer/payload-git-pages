@@ -201,8 +201,13 @@ export const ImageField = ({
           )}
           <Button
             buttonStyle="secondary"
-            disabled={disabled}
-            onClick={() => openModal(drawerSlug)}
+            // Stays focusable while an image is being sized, so the drawer can return focus to it.
+            disabled={locked}
+            onClick={() => {
+              if (!busy) {
+                openModal(drawerSlug)
+              }
+            }}
             size="small"
           >
             {t('chooseFromMedia')}

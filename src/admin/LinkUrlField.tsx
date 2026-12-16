@@ -36,10 +36,12 @@ export const LinkUrlField = ({
   const {
     disabled: formDisabled,
     errorMessage,
+    path: fieldPath,
     setValue,
     showError,
     value,
   } = useField<string>({ potentiallyStalePath: path })
+  const fieldId = `field-${fieldPath.replace(/\./g, '__')}`
   const url = typeof value === 'string' ? value : ''
   const baseId = useId()
   const listId = `${baseId}-list`
@@ -58,25 +60,33 @@ export const LinkUrlField = ({
     { key: 'pages', label: t('linkTargetsPages'), entries: options.filter(isPage) },
     { key: 'other', label: t('linkTargetsOther'), entries: options.filter(isOther) },
   ]
-  const expanded = open && options.length > 0
+  const expanded = open && !locked && options.length > 0
 
   useEffect(() => {
     document.getElementById(`${baseId}-option-${activeIndex}`)?.scrollIntoView({ block: 'nearest' })
   }, [activeIndex, baseId])
 
   const show = (): void => {
-    setOpen(true)
+    if (!locked) {
+      setOpen(true)
+    }
   }
   const hide = (): void => {
     setOpen(false)
+    setFilter('')
     setActiveIndex(-1)
   }
   const pick = (target: LinkTargetEntry): void => {
+    if (locked) {
+      return
+    }
     setValue(target.url)
-    setFilter('')
     hide()
   }
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>): void => {
+    if (locked) {
+      return
+    }
     const active = options[activeIndex]
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
@@ -92,7 +102,7 @@ export const LinkUrlField = ({
     } else if (event.key === 'Enter' && expanded && active) {
       event.preventDefault()
       pick(active)
-    } else if (event.key === 'Escape' && open) {
+    } else if (event.key === 'Escape' && expanded) {
       // Closes the dropdown only, not a drawer or dialog around the field.
       event.preventDefault()
       event.stopPropagation()
@@ -110,19 +120,24 @@ export const LinkUrlField = ({
       className={['field-type', 'text', 'pb-link-url', showError && 'error']
         .filter(Boolean)
         .join(' ')}
-      id={`field-${path.replace(/\./g, '__')}`}
+      id={fieldId}
     >
-      <FieldLabel label={field.label} path={path} required={field.required} />
+      <FieldLabel
+        htmlFor={`${fieldId}-input`}
+        label={field.label}
+        path={fieldPath}
+        required={field.required}
+      />
       <div className="field-type__wrap">
-        <FieldError message={errorMessage} path={path} showError={showError} />
+        <FieldError message={errorMessage} path={fieldPath} showError={showError} />
         <input
           aria-activedescendant={expanded && activeIndex >= 0 ? optionId(activeIndex) : undefined}
           aria-autocomplete="list"
-          aria-controls={listId}
+          aria-controls={expanded ? listId : undefined}
           aria-expanded={expanded}
           autoComplete="off"
           disabled={formDisabled}
-          id={`field-${path.replace(/\./g, '__')}-input`}
+          id={`${fieldId}-input`}
           onBlur={hide}
           onChange={(event) => {
             setValue(event.target.value)
@@ -139,7 +154,7 @@ export const LinkUrlField = ({
           type="text"
           value={url}
         />
-        {expanded && !locked && (
+        {expanded && (
           // Mouse down on the list must not blur the input, or the list closes before the click.
           <div
             aria-label={t('linkSuggestions')}

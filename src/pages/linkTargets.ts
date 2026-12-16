@@ -5,9 +5,17 @@ import type { ResolvedOptions } from '../options.js'
 import { isLinkUrl, type LinkTargetEntry } from '../shared/links.js'
 import { isObject } from '../shared/objects.js'
 
-const rejected = (req: PayloadRequest, what: string, url: unknown): void => {
+const PREFIX = '[@dsfiguer/payload-git-pages]'
+
+const rejectedPageUrl = (req: PayloadRequest, slug: string, url: unknown): void => {
   req.payload.logger.warn(
-    `[@dsfiguer/payload-git-pages] ${what} returned an entry without a label or with a URL that is not allowed (${String(url)}).`,
+    `${PREFIX} links.pageUrl returned a URL that is not allowed for page "${slug}" (${String(url)}).`,
+  )
+}
+
+const rejectedExtra = (req: PayloadRequest, url: unknown): void => {
+  req.payload.logger.warn(
+    `${PREFIX} links.extra returned an entry without a label or with a URL that is not allowed (${String(url)}).`,
   )
 }
 
@@ -21,11 +29,20 @@ const pageTargets = async (
     if (!(await isAllowed(options, { action: 'read', page, req }))) {
       continue
     }
-    const url: unknown = options.links.pageUrl({ locale, slug: page.slug })
+    let url: unknown
+    try {
+      url = options.links.pageUrl({ locale, slug: page.slug })
+    } catch (error) {
+      req.payload.logger.error({
+        err: error,
+        msg: `${PREFIX} links.pageUrl threw for page "${page.slug}".`,
+      })
+      continue
+    }
     if (isLinkUrl(url)) {
       targets.push({ group: 'pages', label: page.label, url })
     } else {
-      rejected(req, 'links.pageUrl', url)
+      rejectedPageUrl(req, page.slug, url)
     }
   }
   return targets
@@ -45,11 +62,14 @@ const extraTargets = async (
   } catch (error) {
     req.payload.logger.error({
       err: error,
-      msg: '[@dsfiguer/payload-git-pages] links.extra threw.',
+      msg: `${PREFIX} links.extra threw.`,
     })
     return []
   }
   if (!Array.isArray(entries)) {
+    req.payload.logger.warn(
+      `${PREFIX} links.extra returned ${entries === null ? 'null' : typeof entries} instead of an array.`,
+    )
     return []
   }
   const targets: LinkTargetEntry[] = []
@@ -59,7 +79,7 @@ const extraTargets = async (
     if (typeof label === 'string' && label.trim() !== '' && isLinkUrl(url)) {
       targets.push({ group: 'other', label, url })
     } else {
-      rejected(req, 'links.extra', url)
+      rejectedExtra(req, url)
     }
   }
   return targets

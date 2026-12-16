@@ -113,11 +113,12 @@ function EditorBody({
   // A restored version is a change until it is saved.
   const unchanged = !modified && !restoredFrom
 
-  const { refresh, refreshing, urlWith } = useRefresh(initialState)
-
   // The theme is not a form field. The editor's change is held until the next page state lands
-  // (a save, restore or discard) and then dropped if the form is clean again.
+  // (a save) and then dropped if the form is clean again; a reload (restore, discard, cancel
+  // restore) drops it whatever the form says.
   const [themeChange, setThemeChange] = useState<Theme | null>(null)
+  const dropThemeChange = useCallback((): void => setThemeChange(null), [])
+  const { refresh, refreshing, urlWith } = useRefresh(initialState, dropThemeChange)
   const [themeState, setThemeState] = useState(state)
   if (themeState !== state) {
     setThemeState(state)

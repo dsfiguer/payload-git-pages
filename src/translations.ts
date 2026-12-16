@@ -165,6 +165,7 @@ export const gitPagesEn = {
   versionNotFound: 'Version not found',
   versionNotInHistory: 'This version is not in the page history.',
   themeDark: 'Dark',
+  themeDefault: 'Default',
   themeLabel: 'Theme',
   themeLight: 'Light',
   versions: 'Versions',

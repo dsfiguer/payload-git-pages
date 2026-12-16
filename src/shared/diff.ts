@@ -1,3 +1,4 @@
+import type { GitPagesT } from '../translations.js'
 import type { ImageValue, Localization, PageDefinition, StoredContent } from '../types.js'
 import {
   type DataField,
@@ -182,16 +183,16 @@ const diffFields = (
  * Changes from `before` to `after` (stored, all locales). With `options.locale`, both are read in
  * that locale (no fallback) and labels carry no locale; without, localized fields compare per
  * locale, labelled `Heading (es)`. A change of the page's `theme` is a last entry labelled `Theme`;
- * a page that stored none shows as `Default`.
+ * a page that stored none shows as `Default`. `t` words the theme entry.
  */
 export const diffPage = (
   page: PageDefinition,
   sections: readonly SectionShape[],
   before: StoredContent,
   after: StoredContent,
-  options: { locale?: string; localization: Localization },
+  options: { locale?: string; localization: Localization; t: GitPagesT },
 ): SectionDiff[] => {
-  const { localization, locale } = options
+  const { localization, locale, t } = options
   const read = (fields: readonly FieldShape[], value: unknown): JsonObject =>
     locale && localization
       ? flattenData(fields, asObject(value), {
@@ -231,16 +232,18 @@ export const diffPage = (
   if (seoChanges.length) {
     diffs.push({ id: 'seo', changes: seoChanges, label: 'SEO' })
   }
-  diffs.push(...diffTheme(before, after))
+  diffs.push(...diffTheme(before, after, t))
   return diffs
 }
 
-const themeLabels = { dark: 'Dark', light: 'Light' } as const
+const themeText = (theme: StoredContent['theme'], t: GitPagesT): string => {
+  if (!theme) {
+    return t('themeDefault')
+  }
+  return t(theme === 'light' ? 'themeLight' : 'themeDark')
+}
 
-const themeText = (theme: StoredContent['theme']): string =>
-  theme ? themeLabels[theme] : 'Default'
-
-const diffTheme = (before: StoredContent, after: StoredContent): SectionDiff[] =>
+const diffTheme = (before: StoredContent, after: StoredContent, t: GitPagesT): SectionDiff[] =>
   before.theme === after.theme
     ? []
     : [
@@ -248,14 +251,14 @@ const diffTheme = (before: StoredContent, after: StoredContent): SectionDiff[] =
           id: 'theme',
           changes: [
             {
-              after: themeText(after.theme),
-              before: themeText(before.theme),
+              after: themeText(after.theme, t),
+              before: themeText(before.theme, t),
               kind: 'value',
-              label: 'Theme',
+              label: t('themeLabel'),
               path: 'theme',
             },
           ],
-          label: 'Theme',
+          label: t('themeLabel'),
         },
       ]
 

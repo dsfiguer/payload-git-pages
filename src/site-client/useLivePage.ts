@@ -25,14 +25,27 @@ const resolveUrl = (target: null | string): null | URL => {
   }
 }
 
-/** Whether going to `url` leaves this page: another origin, path or query; a `#hash` alone does not. */
+/**
+ * Whether going to `url` moves this frame: another origin, path or query, or this very address
+ * without a `#hash` (which reloads it). Only a link with a `#hash` on this address stays.
+ */
 const leavesPage = (url: null | URL): boolean => {
   if (!url) {
     return true
   }
   const here = window.location
-  return url.origin !== here.origin || url.pathname !== here.pathname || url.search !== here.search
+  const sameDocument =
+    url.origin === here.origin && url.pathname === here.pathname && url.search === here.search
+  return !(sameDocument && url.href.includes('#'))
 }
+
+/** Clicks and targets that open elsewhere or download, so the frame stays where it is. */
+const staysInFrame = (event: MouseEvent, link: Element): boolean =>
+  event.ctrlKey ||
+  event.metaKey ||
+  event.shiftKey ||
+  link.getAttribute('target')?.toLowerCase() === '_blank' ||
+  link.hasAttribute('download')
 
 /**
  * Wires this window to the editor that framed it: shows the editor's unsaved content and turns
@@ -76,7 +89,11 @@ export const connectPreview = (
   }
   const onClick = (event: MouseEvent): void => {
     const target = event.target instanceof Element ? event.target : null
-    const href = target?.closest('a[href]')?.getAttribute('href') ?? null
+    const link = target?.closest('a[href]') ?? null
+    if (link && staysInFrame(event, link)) {
+      return
+    }
+    const href = link?.getAttribute('href') ?? null
     if (href !== null) {
       blockNavigation(event, resolveUrl(href), href)
     }
@@ -86,23 +103,41 @@ export const connectPreview = (
       post({ sectionId, type: PREVIEW_FOCUS })
     }
   }
+  // Runs after the form's own handlers: one that called preventDefault handled the submit itself.
   const onSubmit = (event: SubmitEvent): void => {
     const form = event.target instanceof HTMLFormElement ? event.target : null
-    const action = event.submitter?.getAttribute('formaction') ?? form?.getAttribute('action') ?? ''
-    if (editorAnswered) {
-      event.preventDefault()
-      post({ href: resolveUrl(action)?.href ?? action, type: PREVIEW_NAVIGATION_BLOCKED })
+    const submitter = event.submitter
+    const method = (
+      submitter?.getAttribute('formmethod') ??
+      form?.getAttribute('method') ??
+      ''
+    ).toLowerCase()
+    const formTarget = (
+      submitter?.getAttribute('formtarget') ??
+      form?.getAttribute('target') ??
+      ''
+    ).toLowerCase()
+    if (
+      !editorAnswered ||
+      event.defaultPrevented ||
+      method === 'dialog' ||
+      formTarget === '_blank'
+    ) {
+      return
     }
+    const action = submitter?.getAttribute('formaction') ?? form?.getAttribute('action') ?? ''
+    event.preventDefault()
+    post({ href: resolveUrl(action)?.href ?? action, type: PREVIEW_NAVIGATION_BLOCKED })
   }
   window.addEventListener('message', onMessage)
   // Capture phase, so links inside a section do not navigate first.
   document.addEventListener('click', onClick, true)
-  document.addEventListener('submit', onSubmit, true)
+  window.addEventListener('submit', onSubmit)
   post({ type: PREVIEW_READY })
   return () => {
     window.removeEventListener('message', onMessage)
     document.removeEventListener('click', onClick, true)
-    document.removeEventListener('submit', onSubmit, true)
+    window.removeEventListener('submit', onSubmit)
   }
 }
 

@@ -12,10 +12,12 @@ export type Refresh = (options?: { reload?: boolean; url?: string }) => void
 /**
  * Re-reads the page from the server after an action. Until a refresh lands the page state (its
  * shas) is stale, so actions wait for it (`refreshing`). `reload`: load the server's page into
- * the form once it lands. `url`: go there instead.
+ * the form once it lands, then call `onReloaded` so state kept beside the form can reset. `url`:
+ * go there instead.
  */
 export const useRefresh = (
   initialState: FormState,
+  onReloaded: () => void,
 ): { refresh: Refresh; refreshing: boolean; urlWith: (version: null | string) => string } => {
   const router = useRouter()
   const pathname = usePathname()
@@ -59,8 +61,9 @@ export const useRefresh = (
       replaceFormState(dispatchFields, initialState)
       setModified(false)
       setProcessing(false)
+      onReloaded()
     }
-  }, [dispatchFields, initialState, setModified, setProcessing])
+  }, [dispatchFields, initialState, onReloaded, setModified, setProcessing])
 
   return { refresh, refreshing, urlWith }
 }

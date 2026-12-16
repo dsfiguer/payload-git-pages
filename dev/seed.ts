@@ -6,8 +6,7 @@ import type { Payload } from 'payload'
 import sharp from 'sharp'
 
 import { normalizePage, serializeContent } from '../src/shared/content.js'
-import { pageTheme, resolveThemeOption } from '../src/shared/theme.js'
-import { contentDir, mediaDir, pages, sections, theme } from './gitPages.js'
+import { contentDir, mediaDir, pages, sections } from './gitPages.js'
 import { devUser } from './helpers/credentials.js'
 
 const heroImageFile = 'dev-hero.png'
@@ -141,13 +140,7 @@ const seedSiteFiles = async (payload: Payload, siteRoot: string): Promise<void> 
     const file = path.join(pagesDir, `${slug}.json`)
     const page = pages.find((candidate) => candidate.slug === slug)
     if (page && !(await exists(file))) {
-      const stored = normalizePage(
-        page,
-        sections,
-        content,
-        payload.config.localization,
-        pageTheme(page, resolveThemeOption(theme)),
-      )
+      const stored = normalizePage(page, sections, content, payload.config.localization)
       await fs.writeFile(file, serializeContent(stored))
     }
   }
