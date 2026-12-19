@@ -1,8 +1,8 @@
 # `@dsfiguer/payload-git-pages`
 
-<!-- One sentence: what the plugin does and for whom. -->
+Define page sections in code, let editors fill them in the Payload admin with a live preview, and publish the content to git as JSON files your site renders from.
 
-<!-- Screenshot of the admin UI, only if the plugin has one. Delete this comment otherwise. -->
+![Page editor with the live preview](docs/screenshot.jpg)
 
 ## Install
 
@@ -10,44 +10,197 @@
 pnpm add @dsfiguer/payload-git-pages
 ```
 
+Run `payload generate:importmap` after adding the plugin to your config. The plugin adds one hidden collection, `git-pages-fields`, which never holds content; on a SQL database it needs a migration like any other collection.
+
 ## Configuration
 
-<!-- The smallest config that works. Copy it from a tested file, do not write it by hand. -->
-
 ```ts
-import { payloadGitPages } from '@dsfiguer/payload-git-pages'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { gitPages, imageField, linkField } from '@dsfiguer/payload-git-pages'
+import { sqliteAdapter } from '@payloadcms/db-sqlite'
+import { buildConfig } from 'payload'
+
+const dirname = path.dirname(fileURLToPath(import.meta.url))
 
 export default buildConfig({
+  admin: {
+    importMap: {
+      baseDir: path.resolve(dirname),
+    },
+  },
+  collections: [{ slug: 'posts', fields: [] }],
+  db: sqliteAdapter({
+    client: { url: process.env.DATABASE_URI || process.env.DATABASE_URL || 'file:./fresh.db' },
+  }),
+  localization: {
+    defaultLocale: 'en',
+    fallback: true,
+    locales: ['en', 'es'],
+  },
   plugins: [
-    payloadGitPages({
-      collections: {
-        posts: true,
-      },
+    gitPages({
+      pages: [{ slug: 'home', label: 'Home', sections: [{ id: 'hero', type: 'hero' }] }],
+      sections: [
+        {
+          slug: 'hero',
+          fields: [
+            { name: 'heading', type: 'text', localized: true, required: true },
+            imageField({ name: 'image' }),
+            linkField({ name: 'link' }),
+          ],
+          label: 'Hero',
+          summaryField: 'heading',
+        },
+      ],
     }),
   ],
+  secret: process.env.PAYLOAD_SECRET || 'fresh-install-secret',
+  typescript: {
+    outputFile: path.resolve(dirname, 'payload-types.ts'),
+  },
 })
 ```
 
+Editors open "Site pages" in the admin sidebar. Publishing the `home` page writes `content/pages/home.json`.
+
+Image uploads also need `sharp` in `buildConfig`.
+
 ## Options
 
-<!-- One row per option, in the order of the exported type. -->
-
-| Option        | Type                       | Default | Description                                                                                     |
-| ------------- | -------------------------- | ------- | ----------------------------------------------------------------------------------------------- |
-| `collections` | `{ [slug: string]: true }` | `{}`    | Collections that get the example `addedByPlugin` field.                                         |
-| `disabled`    | `boolean`                  | `false` | Turns the plugin's behaviour off. Its collections, fields and admin components stay registered. |
+| Option                | Type                                                           | Default                                             | Description                                                                                                                                          |
+| --------------------- | -------------------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `access`              | `({ action, kind, page, req }) => boolean \| Promise<boolean>` | every user who passes the admin collection's access | Narrows who may `read`, `edit` or `publish` each page and global. `page` is `null` for checks not tied to one page.                                  |
+| `admin.groupLabel`    | `string \| Record<string, string>`                             | `'Site pages'`                                      | Sidebar label, or one label per admin language.                                                                                                      |
+| `contentDir`          | `string`                                                       | `'content/pages'`                                   | Page files, relative to the root.                                                                                                                    |
+| `links.extra`         | `({ locale, req }) => LinkTarget[] \| Promise<LinkTarget[]>`   | none                                                | More `{ label, url }` entries for the link field's URL picker.                                                                                       |
+| `links.pageUrl`       | `({ locale, slug }) => string`                                 | `/` for `home`, `/<slug>` otherwise                 | Path of each page, offered in the URL picker.                                                                                                        |
+| `disabled`            | `boolean`                                                      | `false`                                             | Turns the plugin's behaviour off. Its collection, views and import map entries stay registered.                                                      |
+| `github.branch`       | `string`                                                       | `'main'`                                            | Live branch. Commits go here.                                                                                                                        |
+| `github.dir`          | `string`                                                       | repo root                                           | Site folder inside the repo, for monorepos.                                                                                                          |
+| `github.repo`         | `string`                                                       | required with `github`                              | The repo as `owner/name`. Setting `github` saves pages and images as commits instead of local files.                                                 |
+| `github.skipCi`       | `boolean`                                                      | `true`                                              | Starts the message of commits that change nothing on the site, such as drafts, with `[skip ci]`.                                                     |
+| `github.token`        | `string`                                                       | required with `github`                              | A token with Contents read and write on the repo.                                                                                                    |
+| `globals`             | `GlobalDefinition[]`                                           | none                                                | Site-wide content such as menus and footers: `{ slug, label, sections, previewPage? }`. Slugs are unique across pages and globals.                   |
+| `globalsDir`          | `string`                                                       | `'content/globals'`                                 | Global files, relative to the root.                                                                                                                  |
+| `media.dir`           | `string`                                                       | `'public/content-media'`                            | Uploaded images, relative to the root.                                                                                                               |
+| `media.maxBytes`      | `number`                                                       | `10485760`                                          | Largest accepted upload in bytes.                                                                                                                    |
+| `media.maxWidth`      | `number`                                                       | `2400`                                              | Wider images are scaled down to this many pixels.                                                                                                    |
+| `media.publicPath`    | `string`                                                       | `'/content-media'`                                  | URL prefix the site serves the images from.                                                                                                          |
+| `pages`               | `PageDefinition[]`                                             | required                                            | Editable pages: `{ slug, label, sections, theme? }`. Each entry in `sections` is `{ id, type }`, where `type` is a section slug.                     |
+| `preview.breakpoints` | `{ label, width, height }[]`                                   | Desktop 1440x900, Tablet 768x1024, Mobile 375x667   | Screen sizes offered above the live preview, besides Fit.                                                                                            |
+| `preview.draftUrl`    | `({ locale, slug }) => string`                                 | `preview.url` with `draft=1` in its query           | Where the saved draft of a page is shown.                                                                                                            |
+| `preview.url`         | `({ locale, slug }) => string`                                 | no preview                                          | Where the live preview loads the page. May be relative.                                                                                              |
+| `rootDir`             | `string`                                                       | `process.cwd()` at request time                     | Absolute base for `contentDir`, `globalsDir` and `media.dir` on local storage.                                                                       |
+| `schedule.secret`     | `string`                                                       | scheduling off                                      | Lets editors schedule changes. Bearer token for `/api/git-pages/publish-due`, 16 or more characters.                                                 |
+| `sections`            | `SectionDefinition[]`                                          | required                                            | Section types: `{ slug, label, fields, interfaceName?, summaryField? }`. `upload`, `relationship` and `join` fields are refused; use `imageField()`. |
+| `theme`               | `boolean \| { defaultValue?: 'light' \| 'dark' }`              | `false`                                             | Gives every page a light/dark setting. `true` means light by default. Set `theme: false` on a page to leave it out.                                  |
 
 ## Compatibility
 
-<!-- Only Payload versions and databases that were actually run: local compat runs or CI. -->
-
-| Payload | Database |
-| ------- | -------- |
+| Payload | Database                    |
+| ------- | --------------------------- |
+| 3.96.0  | SQLite, MongoDB, PostgreSQL |
+| 3.49.0  | SQLite                      |
 
 ## Recipes
 
-<!-- One heading per task, each with a short tested snippet. Remove this section if there are none. -->
+### Render a page
+
+Read the page's JSON file and pass it to `getPage` with the same `pages` and `sections` you give the plugin. It returns one locale, with defaults filled in. `getGlobal` does the same for a global.
+
+```ts
+import { getGlobal, getPage, seoMetadata } from '@dsfiguer/payload-git-pages/site'
+```
+
+```ts
+const liveRaw = await readJson(path.join(siteRoot, contentDir, `${page.slug}.json`))
+```
+
+```ts
+const localeOptions = localization && locale ? { locale, localization } : {}
+```
+
+```ts
+content: getPage(page, sections, raw, { ...localeOptions, theme }),
+```
+
+Pass `content.seo` to `seoMetadata` for Next.js metadata:
+
+```ts
+return seoMetadata(content.seo)
+```
+
+### Show edits live in the preview
+
+Set `preview.url`:
+
+```ts
+preview: {
+  url: ({ locale, slug }) =>
+    `/${slug === 'home' ? '' : slug}${locale ? `?locale=${locale}` : ''}`,
+},
+```
+
+In a client component, pass the page through `useLivePage`. Outside the editor it returns what you gave it.
+
+```ts
+const { sections: values, theme = 'light' } = useLivePage(initial)
+```
+
+Spread `sectionAttrs(id)` on each section's root element so a click in the preview opens its fields:
+
+```tsx
+<section {...sectionAttrs(id)} style={{ padding: 24 }}>
+```
+
+If the admin and the site are on different origins, pass the admin's origin as `useLivePage(initial, { allowedOrigins })`.
+
+### Show saved drafts
+
+The preview's new-window button opens the page with `?draft=1`. Load the draft there and fall back to the live file. `loadDraft` returns `null` for visitors who may not read drafts. Render this route dynamically and do not cache it.
+
+```ts
+const payload = await getPayload({ config })
+const requestHeaders = await headers()
+const [pageDraft, headerDraft] = await Promise.all([
+  loadDraft({ headers: requestHeaders, payload, slug: page.slug }),
+  loadDraft({ headers: requestHeaders, payload, slug: header.slug }),
+])
+raw = pageDraft ?? liveRaw
+rawHeader = headerDraft ?? liveHeader
+```
+
+### Save to GitHub and schedule changes
+
+Read `token` and `secret` from environment variables.
+
+```ts
+github: { branch: 'main', dir: 'apps/site', repo: 'acme/site', token },
+schedule: { secret },
+```
+
+Have a scheduler call `/api/git-pages/publish-due` with GET or POST and the header `Authorization: Bearer <secret>`. Each call publishes every draft that is due.
+
+### Remove a locale
+
+Remove it from `localization.locales`. Its values are ignored and stay in the page files, so adding the locale back restores them. A localized `json` field stored only for removed locales is the exception: its value cannot be told apart from plain JSON, so it is read as the default locale's value.
 
 ## Troubleshooting
 
-<!-- One heading per problem a user has actually hit: the symptom, then the fix. Remove this section if there are none. -->
+### `GitHub refused the token. Check that it can read and write <repo>.`
+
+Give the token Contents read and write access to the repo in `github.repo`.
+
+### `This page was changed since you opened it. Reload to see the latest.`
+
+Someone else saved or published the page after you opened it. Reload the editor, then make the change again.
+
+### `This server can't write files. Edit locally, or set the github option.`
+
+The host's disk is read-only. Set `github` so pages are saved as commits.
+
+### ``Image uploads need `sharp` in your Payload config. Pass sharp to buildConfig.``
+
+Install `sharp` and pass it to `buildConfig({ sharp })`.
