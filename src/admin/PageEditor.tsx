@@ -7,8 +7,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type { PageState } from '../pages/queries.js'
 import type { FocusTarget } from '../shared/previewProtocol.js'
 import type { DocumentContent, PreviewBreakpoint, SiteDocument, Theme } from '../types.js'
-import { DISCARD_MODAL, EditorConfirmations, STALE_MODAL } from './ConfirmModals.js'
-import { EditorBanners } from './EditorBanners.js'
+import {
+  CANCEL_RESTORE_MODAL,
+  DISCARD_MODAL,
+  EditorConfirmations,
+  STALE_MODAL,
+} from './ConfirmModals.js'
+import { EditorBanners, type RestoredVersion } from './EditorBanners.js'
 import { EditorControls } from './EditorControls.js'
 import { LocaleSwitch, ThemeSwitch } from './EditorSwitches.js'
 import { useT } from './editorText.js'
@@ -50,7 +55,7 @@ export type PageEditorProps = {
   page: SiteDocument
   previewUrl: null | string
   /** A version loaded into the form (`?version=`), not saved yet: its content is `state.content`. */
-  restoredFrom: { date: string; id: string } | null
+  restoredFrom: RestoredVersion | null
   /** The `schedule` option is set: Publish… offers a time. */
   scheduleEnabled: boolean
   sections: SectionMeta[]
@@ -58,7 +63,7 @@ export type PageEditorProps = {
   state: PageState
 }
 
-/** A publish or schedule click, held while the stale-draft confirmation is open. */
+/** A publish or schedule click, kept until it succeeds so the dialog can open with it again. */
 type PublishRequest =
   | { kind: 'publish'; note: string }
   | { kind: 'schedule'; note: string; when: string }
@@ -111,6 +116,7 @@ function EditorBody({
     page.sections[0] ? { [page.sections[0].id]: true } : {},
   )
   const [pendingRequest, setPendingRequest] = useState<PublishRequest | null>(null)
+  const publishButton = useRef<HTMLAnchorElement | HTMLButtonElement>(null)
   const { setModified } = useForm()
   const { openModal } = useModal()
   const modified = useFormModified()
@@ -209,15 +215,29 @@ function EditorBody({
   })
   const busy = actions.saving || refreshing
 
-  const runPublishRequest = (request: PublishRequest): Promise<void> =>
-    request.kind === 'publish'
+  // The kept note and time are about the content these replace.
+  const cancelRestore = (): void => {
+    setPendingRequest(null)
+    refresh({ reload: true, url: urlWith(null) })
+  }
+  const discard = (): Promise<void> => {
+    setPendingRequest(null)
+    return actions.discard()
+  }
+
+  const runPublishRequest = async (request: PublishRequest): Promise<void> => {
+    const succeeded = await (request.kind === 'publish'
       ? actions.publishNow(request.note)
-      : actions.schedule(request.note, request.when)
+      : actions.schedule(request.note, request.when))
+    if (succeeded) {
+      setPendingRequest(null)
+    }
+  }
   // A stale draft replaces the outside changes: ask first, once the dialog is out of the way.
   const requestPublish = (request: PublishRequest): void => {
+    setPendingRequest(request)
     if (state.draft?.stale) {
-      actions.setPublishing(false)
-      setPendingRequest(request)
+      actions.closeDialog()
       openModal(STALE_MODAL)
     } else {
       void runPublishRequest(request)
@@ -252,7 +272,7 @@ function EditorBody({
         busy={busy}
         canEdit={canEdit}
         canPublish={canPublish}
-        onCancelRestore={() => refresh({ reload: true, url: urlWith(null) })}
+        onCancelRestore={() => (modified ? openModal(CANCEL_RESTORE_MODAL) : cancelRestore())}
         onDiscard={() => openModal(DISCARD_MODAL)}
         onUnschedule={() => void actions.unschedule()}
         restoredFrom={restoredFrom}
@@ -265,13 +285,11 @@ function EditorBody({
           !(busy || unchanged || !canEdit || (Boolean(state.draft?.publishAt) && !canPublish))
         }
         canStartPublish={!(busy || (unchanged && !state.draftSha) || !canEdit || !canPublish)}
-        onPublish={() => {
-          setPendingRequest(null)
-          actions.setPublishing(true)
-        }}
+        onPublish={actions.openDialog}
         onSaveDraft={() => void actions.saveDraft()}
         onTogglePreview={() => setShowPreview((shown) => !shown)}
         previewUrl={previewUrl}
+        publishButton={publishButton}
         showPreview={showPreview}
         showPreviewToggle={view === 'edit'}
         state={state}
@@ -281,11 +299,14 @@ function EditorBody({
         <PublishDialog
           busy={busy}
           canSchedule={scheduleEnabled}
+          error={actions.publishError}
           initialNote={pendingRequest?.note ?? state.draft?.note ?? ''}
           initialWhen={pendingRequest?.kind === 'schedule' ? pendingRequest.when : ''}
           onClose={() => {
             setPendingRequest(null)
-            actions.setPublishing(false)
+            actions.closeDialog()
+            // The browser gives focus back only to a button that had it, not after a reopening.
+            publishButton.current?.focus()
           }}
           onPublish={(note) => requestPublish({ kind: 'publish', note })}
           onSchedule={(note, when) => requestPublish({ kind: 'schedule', note, when })}
@@ -294,13 +315,12 @@ function EditorBody({
 
       <EditorConfirmations
         hasUnsavedChanges={!unchanged}
-        onCancelStale={() => actions.setPublishing(true)}
-        onConfirmDiscard={actions.discard}
+        onCancelStale={actions.openDialog}
+        onConfirmCancelRestore={cancelRestore}
+        onConfirmDiscard={discard}
         onConfirmStale={async () => {
-          const request = pendingRequest
-          setPendingRequest(null)
-          if (request) {
-            await runPublishRequest(request)
+          if (pendingRequest) {
+            await runPublishRequest(pendingRequest)
           }
         }}
         staleAction={pendingRequest?.kind ?? 'publish'}
@@ -310,10 +330,12 @@ function EditorBody({
       {view === 'versions' && (
         <VersionsView
           breakpoints={breakpoints}
+          busy={busy}
           dirty={!unchanged}
           mediaPublicPath={mediaPublicPath}
           onRestore={(id) => {
             // The navigation loads the version into the form; nothing is saved yet.
+            setPendingRequest(null)
             setModified(false)
             serverErrors.clear()
             setView('edit')

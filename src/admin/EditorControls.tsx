@@ -14,6 +14,7 @@ export function EditorControls({
   onSaveDraft,
   onTogglePreview,
   previewUrl,
+  publishButton,
   showPreview,
   showPreviewToggle,
   state,
@@ -24,6 +25,7 @@ export function EditorControls({
   onSaveDraft: () => void
   onTogglePreview: () => void
   previewUrl: null | string
+  publishButton: React.RefObject<HTMLAnchorElement | HTMLButtonElement | null>
   showPreview: boolean
   showPreviewToggle: boolean
   state: PageState
@@ -94,7 +96,7 @@ export function EditorControls({
         >
           {t('saveDraft')}
         </Button>
-        <Button disabled={!canStartPublish} onClick={onPublish} size="medium">
+        <Button disabled={!canStartPublish} onClick={onPublish} ref={publishButton} size="medium">
           {t('publish')}
         </Button>
       </div>

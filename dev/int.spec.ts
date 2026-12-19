@@ -4,6 +4,8 @@ import path from 'node:path'
 import { gitPages, linkField } from '@dsfiguer/payload-git-pages'
 import { BlocksFeature, lexicalEditor } from '@payloadcms/richtext-lexical'
 import { buildConfig, getPayload, handleEndpoints, type Payload } from 'payload'
+import { en } from 'payload/i18n/en'
+import { es } from 'payload/i18n/es'
 import sharp from 'sharp'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
 
@@ -22,6 +24,7 @@ let refusedKinds: string[] = []
 
 const config = buildConfig({
   db: databaseAdapter(),
+  i18n: { supportedLanguages: { en, es } },
   localization: { defaultLocale: 'en', fallback: true, locales: ['en', 'es'] },
   plugins: [
     gitPages({
@@ -33,7 +36,13 @@ const config = buildConfig({
         {
           slug: 'hero',
           fields: [
-            { name: 'heading', type: 'text', localized: true, required: true },
+            {
+              name: 'heading',
+              type: 'text',
+              label: { en: 'Main heading', es: 'Titular' },
+              localized: true,
+              required: true,
+            },
             {
               name: 'items',
               type: 'array',
@@ -47,6 +56,12 @@ const config = buildConfig({
               blocks: [{ slug: 'quote', fields: [{ name: 'quote', type: 'text' }] }],
             },
             { name: 'year', type: 'text' },
+            {
+              name: 'motto',
+              type: 'text',
+              label: ({ i18n }) => (i18n.language === 'es' ? 'Lema' : 'Our motto'),
+              maxLength: 5,
+            },
             {
               name: 'body',
               type: 'richText',
@@ -224,6 +239,23 @@ test('required fields block publishing but not a draft', async () => {
 
   const draft = await request('POST', '/pages/home/draft', await saveBody({ heading: '' }))
   expect(draft.status).toBe(200)
+})
+
+test.each([
+  ['a label per language', { heading: '' }, 'Hero → Titular'],
+  ['a label function', { heading: 'Hi', motto: 'Too long' }, 'Hero → Lema'],
+])('a refused publish names a field with %s in Spanish', async (_, hero, name) => {
+  const { body } = await send('/pages/home/publish', {
+    body: JSON.stringify(await saveBody(hero, { note: '' })),
+    headers: {
+      'Accept-Language': 'es',
+      Authorization: `JWT ${token}`,
+      'Content-Type': 'application/json',
+    },
+    method: 'POST',
+  })
+
+  expect(body.message).toContain(name)
 })
 
 test('a note over 200 characters is refused', async () => {

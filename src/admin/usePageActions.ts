@@ -10,6 +10,7 @@ import type { DraftState } from '../shared/status.js'
 import type { GitPagesKey } from '../translations.js'
 import type { SiteDocument, Theme } from '../types.js'
 import { type ApiFailure, postJson, toastFailure, toastOffline, useApiUrls } from './api.js'
+import type { RestoredVersion } from './EditorBanners.js'
 import { formatWhen, useT } from './editorText.js'
 import { pageFormValues } from './formValues.js'
 import { addFieldErrors, type ServerErrors } from './payloadAdapter.js'
@@ -22,7 +23,7 @@ type PageActionsInput = {
   locale: null | string
   page: SiteDocument
   refresh: Refresh
-  restoredFrom: { date: string; id: string } | null
+  restoredFrom: RestoredVersion | null
   /** Switches to the tab holding a content path. */
   reveal: (path: string | undefined) => void
   sectionShapes: readonly SectionShape[]
@@ -35,15 +36,24 @@ type PageActionsInput = {
 }
 
 export type PageActions = {
+  closeDialog: () => void
   discard: () => Promise<void>
+  openDialog: () => void
+  /** Why the server refused the publish dialog's note or time; shown in the reopened dialog. */
+  publishError: null | string
   publishing: boolean
-  publishNow: (note: string) => Promise<void>
+  /** Resolves with whether the page was published. */
+  publishNow: (note: string) => Promise<boolean>
   saveDraft: () => Promise<void>
   saving: boolean
-  schedule: (note: string, when: string) => Promise<void>
-  setPublishing: (publishing: boolean) => void
+  /** Resolves with whether the page was scheduled. */
+  schedule: (note: string, when: string) => Promise<boolean>
   unschedule: () => Promise<void>
 }
+
+/** Whether the server refused the publish dialog's note or time. */
+const isAboutDialog = ({ code, errors }: ApiFailure): boolean =>
+  code === 'past-time' || 'note' in errors
 
 const isFieldPath = (path: string): boolean => /^(?:sections|seo)\./.test(path)
 
@@ -64,6 +74,7 @@ export const usePageActions = ({
   const t = useT()
   const urls = useApiUrls()
   const [publishing, setPublishing] = useState(false)
+  const [publishError, setPublishError] = useState<null | string>(null)
   const [saving, setSaving] = useState(false)
   const { dispatchFields, getData, getFields, setModified, setProcessing, setSubmitted } = useForm()
 
@@ -80,13 +91,22 @@ export const usePageActions = ({
       // Payload shows field errors once a form is submitted.
       setSubmitted(true)
     }
-    // Errors not tied to a field (a bad note or time) only show in the toast.
-    toast.error(message || errors.note || errors.publishAt || errors.data || t('fixFields'))
+    toast.error(message || errors.data || t('fixFields'))
     reveal(onFields[0]?.[0])
   }
 
+  const reopenDialog = ({ errors, message }: ApiFailure): void => {
+    setPublishError(errors.note || message)
+    setPublishing(true)
+  }
+  const closeDialog = (): void => {
+    setPublishError(null)
+    setPublishing(false)
+  }
+
   /**
-   * Posts this locale's form values (and `extra`) to `url`; field errors show on the fields.
+   * Posts this locale's form values (and `extra`) to `url`; field errors show on the fields, and
+   * a refused note or time in the publish dialog.
    * Resolves with the answer, or null when the action failed.
    */
   const send = async <Data>(
@@ -116,7 +136,7 @@ export const usePageActions = ({
         return result.data
       }
       if (result.status === 400) {
-        showFailure(result.failure)
+        ;(isAboutDialog(result.failure) ? reopenDialog : showFailure)(result.failure)
       } else {
         toastFailure(t, t(action), result)
       }
@@ -144,8 +164,8 @@ export const usePageActions = ({
   }
 
   /** Payload validates every locale, then the page file is written and the draft removed. */
-  const publishNow = async (note: string): Promise<void> => {
-    setPublishing(false)
+  const publishNow = async (note: string): Promise<boolean> => {
+    closeDialog()
     const data = await send<{ saved: boolean; sha: null | string }>(
       urls.publish(page),
       'actionPublish',
@@ -155,11 +175,12 @@ export const usePageActions = ({
       afterSave()
       toast.success(t(!data.saved ? 'noChanges' : gitHosted ? 'publishedGit' : 'publishedLocal'))
     }
+    return data !== null
   }
 
   /** Stores the form, validated, as the draft to go live at `when` (a datetime-local value). */
-  const schedule = async (note: string, when: string): Promise<void> => {
-    setPublishing(false)
+  const schedule = async (note: string, when: string): Promise<boolean> => {
+    closeDialog()
     const data = await send<{ draft: { publishAt: string; sha: string } }>(
       urls.schedule(page),
       'actionSchedule',
@@ -169,6 +190,7 @@ export const usePageActions = ({
       afterSave()
       toast.success(t('scheduledFor', { when: formatWhen(data.draft.publishAt) }))
     }
+    return data !== null
   }
 
   /** A draft action without form data: unschedule or discard. */
@@ -209,5 +231,16 @@ export const usePageActions = ({
   const discard = (): Promise<void> =>
     draftAction(urls.draftDiscard(page), 'actionDiscard', 'draftDiscarded', true)
 
-  return { discard, publishing, publishNow, saveDraft, saving, schedule, setPublishing, unschedule }
+  return {
+    closeDialog,
+    discard,
+    openDialog: () => setPublishing(true),
+    publishError,
+    publishing,
+    publishNow,
+    saveDraft,
+    saving,
+    schedule,
+    unschedule,
+  }
 }

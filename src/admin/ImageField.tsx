@@ -22,8 +22,20 @@ import { MediaDrawer } from './MediaDrawer.js'
 
 const ACCEPT = 'image/jpeg,image/png,image/webp,image/avif,image/gif'
 
-const percentOf = (fraction: number): number =>
-  Math.min(100, Math.max(0, Math.round(fraction * 100)))
+/** How far an arrow key moves the focal point, in percent; with Shift, `FOCAL_LEAP`. */
+const FOCAL_STEP = 1
+const FOCAL_LEAP = 10
+
+const ARROW_DIRECTIONS: Partial<Record<string, readonly [x: number, y: number]>> = {
+  ArrowDown: [0, 1],
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+}
+
+const clampPercent = (percent: number): number => Math.min(100, Math.max(0, percent))
+
+const percentOf = (fraction: number): number => clampPercent(Math.round(fraction * 100))
 
 const megabytes = (bytes: number): number => Math.round((bytes / 1024 / 1024) * 10) / 10
 
@@ -121,7 +133,8 @@ export const ImageField = ({
   }
 
   const setFocalPoint = (event: React.MouseEvent<HTMLButtonElement>): void => {
-    if (!value || locked) {
+    // Enter and Space click without a position.
+    if (!value || locked || event.detail === 0) {
       return
     }
     const box = event.currentTarget.getBoundingClientRect()
@@ -129,6 +142,20 @@ export const ImageField = ({
       ...value,
       focalX: percentOf((event.clientX - box.left) / box.width),
       focalY: percentOf((event.clientY - box.top) / box.height),
+    })
+  }
+
+  const moveFocalPoint = (event: React.KeyboardEvent<HTMLButtonElement>): void => {
+    const direction = ARROW_DIRECTIONS[event.key]
+    if (!value || locked || !direction || event.altKey || event.ctrlKey || event.metaKey) {
+      return
+    }
+    event.preventDefault()
+    const step = event.shiftKey ? FOCAL_LEAP : FOCAL_STEP
+    setValue({
+      ...value,
+      focalX: clampPercent((value.focalX ?? 50) + direction[0] * step),
+      focalY: clampPercent((value.focalY ?? 50) + direction[1] * step),
     })
   }
 
@@ -165,6 +192,7 @@ export const ImageField = ({
               className="pb-image__focal"
               disabled={locked}
               onClick={setFocalPoint}
+              onKeyDown={moveFocalPoint}
               title={t('focalPointTitle')}
               type="button"
             >

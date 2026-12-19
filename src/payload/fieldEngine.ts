@@ -5,13 +5,20 @@ import { isGitPagesError } from '../errors.js'
 import type { ResolvedOptions } from '../options.js'
 import { FIELDS_COLLECTION_SLUG } from '../shared/constants.js'
 import { flattenDocument } from '../shared/content.js'
-import { dataFields, type FieldError, type FieldShape, labelOf } from '../shared/fields.js'
+import {
+  dataFields,
+  type FieldError,
+  type FieldShape,
+  type LabelLanguage,
+  labelOf,
+} from '../shared/fields.js'
 import { checkImages } from '../shared/images.js'
 import { flattenData, keepRemovedLocales, localeCodes } from '../shared/locales.js'
 import { asObject, isObject, type JsonObject } from '../shared/objects.js'
 import { seoFields } from '../shared/seo.js'
 import { documentTheme } from '../shared/theme.js'
 import { checkValueShape, emptyRowCounts } from '../shared/valueShape.js'
+import { gitPagesEn, gitPagesT } from '../translations.js'
 import type { SiteDocument, StoredContent, Theme } from '../types.js'
 
 /** The request's language and user, so Payload's messages and hooks see the editor. */
@@ -183,7 +190,11 @@ const traverse = async (
 }
 
 /** The label of the field at a content path (`items.0.title`), for messages. */
-const fieldLabel = (fields: readonly FieldShape[], segments: string[]): string => {
+const fieldLabel = (
+  fields: readonly FieldShape[],
+  segments: string[],
+  language: LabelLanguage | undefined,
+): string => {
   let current = fields
   let label = ''
   for (const segment of segments) {
@@ -194,7 +205,7 @@ const fieldLabel = (fields: readonly FieldShape[], segments: string[]): string =
     if (!field) {
       break
     }
-    label = labelOf(field)
+    label = labelOf(field, language)
     current = field.blocks ? field.blocks.flatMap((block) => block.fields) : (field.fields ?? [])
   }
   return label
@@ -388,11 +399,16 @@ export const createFieldEngine = (payload: Payload, options: ResolvedOptions): F
             ({ slug }) => slug === page.sections.find((section) => section.id === id)?.type,
           )
         : undefined
-    const where = root === 'seo' ? 'SEO' : (definition?.label ?? id)
+    const where =
+      root === 'seo'
+        ? request
+          ? gitPagesT(request.i18n.t)('seo')
+          : gitPagesEn.seo
+        : (definition?.label ?? id)
     const field =
       root === 'seo'
-        ? fieldLabel(seoFields, [id ?? '', ...rest])
-        : fieldLabel(definition?.fields ?? [], rest)
+        ? fieldLabel(seoFields, [id ?? '', ...rest], request?.i18n)
+        : fieldLabel(definition?.fields ?? [], rest, request?.i18n)
     const localeLabel = localeLabelOf(localization, first.locale)
     return {
       errors: found.filter((entry) => entry.locale === locale).map((entry) => entry.error),

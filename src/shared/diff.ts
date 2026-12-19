@@ -5,7 +5,9 @@ import {
   dataFields,
   type FieldShape,
   isImageField,
+  type LabelLanguage,
   labelOf,
+  labelText,
   rowFields,
   type SectionShape,
 } from './fields.js'
@@ -37,36 +39,51 @@ export type SectionDiff = { changes: FieldChange[]; id: string; label: string }
 
 export type WordPart = { op: 'add' | 'del' | 'same'; text: string }
 
-const asString = (value: unknown): string => (typeof value === 'string' ? value : '')
+/** A text value as shown; the entries of a list (`hasMany`) are joined. */
+const asText = (value: unknown): string => {
+  if (Array.isArray(value)) {
+    return value.map(asText).filter(Boolean).join(', ')
+  }
+  return typeof value === 'string' ? value : ''
+}
 
 // Sizes follow the file and older keys (mediaId) mean nothing, so neither counts as a change.
 const imageKey = (value: ImageValue | null): null | string =>
   value && JSON.stringify([value.src, value.alt, value.focalX, value.focalY])
 
+type DiffContext = { codes: readonly string[]; language: LabelLanguage; t: GitPagesT }
+
 const TEXT_TYPES = new Set(['code', 'email', 'text', 'textarea'])
 
-const optionLabel = (field: DataField, value: unknown): string | undefined => {
+const optionLabel = (
+  field: DataField,
+  value: unknown,
+  language: LabelLanguage,
+): string | undefined => {
   if (field.type !== 'select' && field.type !== 'radio') {
     return undefined
   }
   const match = field.options?.find(
     (option) => (typeof option === 'string' ? option : asObject(option).value) === value,
   )
-  const label = asObject(match).label
-  return typeof label === 'string' ? label : undefined
+  return labelText(asObject(match).label, language)
 }
 
-const asDisplayValue = (field: DataField, value: unknown): string => {
+const asDisplayValue = (field: DataField, value: unknown, context: DiffContext): string => {
   if (field.type === 'checkbox') {
-    return value ? 'Yes' : 'No'
+    return context.t(value ? 'yes' : 'no')
   }
   if (value === null || value === undefined) {
     return ''
   }
-  return optionLabel(field, value) ?? (typeof value === 'string' ? value : JSON.stringify(value))
+  if (field.hasMany && Array.isArray(value)) {
+    return value.map((entry: unknown) => asDisplayValue(field, entry, context)).join(', ')
+  }
+  return (
+    optionLabel(field, value, context.language) ??
+    (typeof value === 'string' ? value : JSON.stringify(value))
+  )
 }
-
-type DiffContext = { codes: readonly string[] }
 
 const diffValue = (
   field: DataField,
@@ -123,10 +140,10 @@ const diffValue = (
     const [from, to] =
       field.type === 'richText'
         ? [richTextPlain(before), richTextPlain(after)]
-        : [asString(before), asString(after)]
+        : [asText(before), asText(after)]
     return from === to ? [] : [{ after: to, before: from, kind: 'text', label, path }]
   }
-  const [from, to] = [asDisplayValue(field, before), asDisplayValue(field, after)]
+  const [from, to] = [asDisplayValue(field, before, context), asDisplayValue(field, after, context)]
   return from === to ? [] : [{ after: to, before: from, kind: 'value', label, path }]
 }
 
@@ -142,7 +159,7 @@ const diffFields = (
 ): FieldChange[] => {
   const changes: FieldChange[] = []
   for (const field of dataFields(fields)) {
-    const label = labelPrefix + labelOf(field)
+    const label = labelPrefix + labelOf(field, context.language)
     const fieldPath = `${path}.${field.name}`
     if (context.codes.length > 0 && field.localized && !insideLocalized) {
       const beforeValue = before[field.name]
@@ -183,16 +200,17 @@ const diffFields = (
  * Changes from `before` to `after` (stored, all locales). With `options.locale`, both are read in
  * that locale (no fallback) and labels carry no locale; without, localized fields compare per
  * locale, labelled `Heading (es)`. A change of the page's `theme` is a last entry labelled `Theme`;
- * a page that stored none shows as `Default`. `t` words the theme entry.
+ * a page that stored none shows as `Default`. `t` and `language` word
+ * the labels and values.
  */
 export const diffPage = (
   page: SiteDocument,
   sections: readonly SectionShape[],
   before: StoredContent,
   after: StoredContent,
-  options: { locale?: string; localization: Localization; t: GitPagesT },
+  options: { language: LabelLanguage; locale?: string; localization: Localization; t: GitPagesT },
 ): SectionDiff[] => {
-  const { localization, locale, t } = options
+  const { language, localization, locale, t } = options
   const read = (fields: readonly FieldShape[], value: unknown): JsonObject =>
     locale && localization
       ? flattenData(fields, asObject(value), {
@@ -200,7 +218,11 @@ export const diffPage = (
           localization: { ...localization, fallback: false },
         })
       : asObject(value)
-  const context: DiffContext = { codes: locale ? [] : localeCodes(localization) }
+  const context: DiffContext = {
+    codes: locale ? [] : localeCodes(localization),
+    language,
+    t,
+  }
   const diffs: SectionDiff[] = []
   for (const { id, type } of page.sections) {
     const definition = sections.find((section) => section.slug === type)
@@ -234,7 +256,7 @@ export const diffPage = (
           false,
         )
   if (seoChanges.length) {
-    diffs.push({ id: 'seo', changes: seoChanges, label: 'SEO' })
+    diffs.push({ id: 'seo', changes: seoChanges, label: t('seo') })
   }
   diffs.push(...diffTheme(before, after, t))
   return diffs

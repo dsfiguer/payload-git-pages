@@ -3,11 +3,15 @@
 /* oxlint-disable next/no-img-element -- the images come from the plugin's media route, not a path next/image can optimize */
 
 import { ChevronIcon, FieldDiffContainer, FieldDiffLabel, useTranslation } from '@payloadcms/ui'
-import React, { useState } from 'react'
+import React, { createContext, use, useState } from 'react'
 
 import { type FieldChange, type SectionDiff, type WordPart, wordDiff } from '../shared/diff.js'
 import type { ImageValue } from '../types.js'
 import { useT } from './editorText.js'
+import { useMediaUrl } from './media.js'
+
+/** Turns an image's stored `src` into the admin's URL for it. */
+const MediaUrlContext = createContext<(src: string) => string>((src) => src)
 
 const DIFF_STATUS = { added: 'diffAdded', changed: 'diffChanged', removed: 'diffRemoved' } as const
 
@@ -25,21 +29,30 @@ const countChanges = (changes: FieldChange[]): number =>
  * Payload's version diff markup (`.render-field-diffs`, `.diff-collapser`, `.field-diff-container`,
  * `.html-diff`): the old value on the left, the new one on the right, each section collapsible.
  */
-export function DiffView({ diffs }: { diffs: SectionDiff[] }): React.JSX.Element {
+export function DiffView({
+  diffs,
+  mediaPublicPath,
+}: {
+  diffs: SectionDiff[]
+  mediaPublicPath: string
+}): React.JSX.Element {
   const t = useT()
+  const mediaUrl = useMediaUrl(mediaPublicPath)
   if (diffs.length === 0) {
     return <p className="pb-diff__empty">{t('noDifferences')}</p>
   }
   return (
-    <div className="render-field-diffs pb-diff">
-      {diffs.map((diff) => (
-        <div className="render-field-diffs__field" key={diff.id}>
-          <Collapser changeCount={countChanges(diff.changes)} label={diff.label}>
-            <Changes changes={diff.changes} nestingLevel={1} />
-          </Collapser>
-        </div>
-      ))}
-    </div>
+    <MediaUrlContext value={mediaUrl}>
+      <div className="render-field-diffs pb-diff">
+        {diffs.map((diff) => (
+          <div className="render-field-diffs__field" key={diff.id}>
+            <Collapser changeCount={countChanges(diff.changes)} label={diff.label}>
+              <Changes changes={diff.changes} nestingLevel={1} />
+            </Collapser>
+          </div>
+        ))}
+      </div>
+    </MediaUrlContext>
   )
 }
 
@@ -117,8 +130,9 @@ function TextSide({ parts, side }: { parts: WordPart[]; side: 'new' | 'old' }) {
 
 function DiffImage({ value }: { value: ImageValue | null }) {
   const t = useT()
+  const mediaUrl = use(MediaUrlContext)
   return value ? (
-    <img alt={value.alt} className="pb-diff__image" src={value.src} />
+    <img alt={value.alt} className="pb-diff__image" src={mediaUrl(value.src)} />
   ) : (
     <span className="html-diff-no-value">{t('noImage')}</span>
   )
@@ -149,7 +163,9 @@ function FieldDiff({ change, nestingLevel }: { change: FieldChange; nestingLevel
   const sides =
     change.kind === 'image'
       ? { From: <DiffImage value={change.before} />, To: <DiffImage value={change.after} /> }
-      : textSides(change.kind === 'text' ? wordDiff(change.before, change.after) : valueParts(change))
+      : textSides(
+          change.kind === 'text' ? wordDiff(change.before, change.after) : valueParts(change),
+        )
   return (
     <FieldDiffContainer
       className={change.kind === 'image' ? undefined : 'text-diff'}

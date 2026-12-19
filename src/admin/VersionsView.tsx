@@ -38,6 +38,7 @@ type Listing = { current: null | StoredContent; versions: VersionItem[] }
  */
 export function VersionsView({
   breakpoints,
+  busy,
   dirty,
   mediaPublicPath,
   onRestore,
@@ -47,6 +48,8 @@ export function VersionsView({
   themeDefault,
 }: {
   breakpoints: PreviewBreakpoint[]
+  /** A save is running: its result would replace a version restored meanwhile. */
+  busy: boolean
   /** The form has unsaved edits, which a restore would replace. */
   dirty: boolean
   mediaPublicPath: string
@@ -122,8 +125,10 @@ export function VersionsView({
   const before = compare === CURRENT ? (listing?.current ?? NO_CONTENT) : contents[compare]
   const diffs = useMemo(
     () =>
-      after && before ? diffPage(page, sectionShapes, before, after, { localization, t }) : null,
-    [after, before, page, sectionShapes, localization, t],
+      after && before
+        ? diffPage(page, sectionShapes, before, after, { language: i18n, localization, t })
+        : null,
+    [after, before, i18n, page, sectionShapes, localization, t],
   )
 
   const dateOf = (date: string): string =>
@@ -143,7 +148,7 @@ export function VersionsView({
   }
 
   const restore = (): void => {
-    if (selected) {
+    if (selected && !busy) {
       onRestore(selected)
     }
   }
@@ -291,6 +296,7 @@ export function VersionsView({
               </div>
               <Button
                 buttonStyle="pill"
+                disabled={busy}
                 margin={false}
                 onClick={() => (dirty ? openModal(RESTORE_MODAL) : restore())}
                 size="small"
@@ -319,7 +325,7 @@ export function VersionsView({
           <p className="pb-versions__empty">{t('couldNotLoadVersion')}</p>
         ) : subview === 'changes' ? (
           diffs ? (
-            <DiffView diffs={diffs} />
+            <DiffView diffs={diffs} mediaPublicPath={mediaPublicPath} />
           ) : (
             <p className="pb-versions__empty">{t('loading')}</p>
           )

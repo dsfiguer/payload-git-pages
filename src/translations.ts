@@ -40,6 +40,10 @@ export const gitPagesEn = {
   blockedInvalid:
     'It was due to go live, but it is no longer valid: {{summary}}. Fix it, then publish or schedule again.',
   cancel: 'Cancel',
+  cancelRestore: 'Drop my changes',
+  cancelRestoreBody:
+    'The editor goes back to the saved page. What you changed since you restored this version is lost.',
+  cancelRestoreHeading: 'Stop restoring this version?',
   changes: 'Changes',
   chooseFile: 'Choose {{file}}',
   chooseFromMedia: 'Choose from media',
@@ -72,13 +76,15 @@ export const gitPagesEn = {
   failedOffline: '{{action}} failed. Check your connection and try again.',
   fit: 'Fit',
   fixFields: 'Please fix the highlighted fields.',
-  focalPoint: 'Set the focal point: click the part of the image to keep in view',
-  focalPointTitle: 'Click to set the focal point',
+  focalPoint:
+    'Set the focal point: click the part of the image to keep in view, or use the arrow keys',
+  focalPointTitle: 'Click or use the arrow keys to set the focal point',
   height: 'Height',
   hidePreview: 'Hide live preview',
   imageNotFound: 'Image not found',
   imageTooLarge: 'The image is larger than {{mb}} MB.',
   invalidBody: 'Invalid request body.',
+  keepEditing: 'Keep editing',
   language: 'Language',
   lastModified: 'Last Modified: ',
   leave: 'You have unsaved changes. Leave this page and lose them?',
@@ -91,6 +97,7 @@ export const gitPagesEn = {
   loading: 'Loading…',
   mediaLoadFailed: 'Could not load the media.',
   name: 'Name',
+  no: 'No',
   noChanges: 'No changes to save.',
   noDifferences: 'No differences.',
   noImage: 'No image',
@@ -146,6 +153,7 @@ export const gitPagesEn = {
   scheduledStatus: 'Scheduled · {{when}}',
   seo: 'SEO',
   showingVersion: 'Showing the version from {{date}}. Save draft or publish to restore it.',
+  showingVersionUndated: 'Showing an older version. Save draft or publish to restore it.',
   showPreview: 'Show live preview',
   someone: 'someone',
   stale: 'The live page was changed outside the editor after this draft was started.',
@@ -178,6 +186,7 @@ export const gitPagesEn = {
   versions: 'Versions',
   versionSaved: 'Saved',
   width: 'Width',
+  yes: 'Yes',
 }
 
 /** A language's strings: every key, so a missing one is a compile error. */

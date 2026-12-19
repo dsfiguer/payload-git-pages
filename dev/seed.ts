@@ -197,13 +197,8 @@ const git = (siteRoot: string, ...args: string[]): Promise<void> =>
     execFile('git', ['-C', siteRoot, ...args], (error) => (error ? reject(error) : resolve()))
   })
 
-// The site root is a git repo so the editor's Versions tab and "Not committed" status have history.
-const commitSiteFiles = async (siteRoot: string): Promise<void> => {
-  if (await exists(path.join(siteRoot, '.git'))) {
-    return
-  }
-  await git(siteRoot, 'init', '-q', '-b', 'main')
-  await git(siteRoot, 'add', '-A')
+const commitFiles = async (siteRoot: string, files: string[], message: string): Promise<void> => {
+  await git(siteRoot, 'add', ...files)
   await git(
     siteRoot,
     '-c',
@@ -213,8 +208,19 @@ const commitSiteFiles = async (siteRoot: string): Promise<void> => {
     'commit',
     '-q',
     '-m',
-    'Seed site content',
+    message,
   )
+}
+
+// The site root is a git repo so the editor's Versions tab and "Not committed" status have history.
+const commitSiteFiles = async (siteRoot: string): Promise<void> => {
+  if (await exists(path.join(siteRoot, '.git'))) {
+    return
+  }
+  await git(siteRoot, 'init', '-q', '-b', 'main')
+  // Two commits, so the repo has one that is not in the pages' history.
+  await commitFiles(siteRoot, [contentDir, mediaDir], 'Seed site content')
+  await commitFiles(siteRoot, ['.'], 'Add the header menu')
 }
 
 export const seed = async (payload: Payload, { siteRoot }: { siteRoot: string }) => {

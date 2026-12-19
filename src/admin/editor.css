@@ -597,6 +597,10 @@
 .pb-schedule h4 {
   margin: 0;
 }
+.pb-schedule__error {
+  color: var(--theme-error-500);
+  margin: 0;
+}
 .pb-schedule__actions {
   display: flex;
   gap: calc(var(--base) / 2);

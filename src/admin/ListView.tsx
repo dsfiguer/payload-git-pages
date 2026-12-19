@@ -10,14 +10,11 @@ import { type AdminUrls, createAdminUrls } from '../shared/routes.js'
 import type { PageStatus } from '../shared/status.js'
 import { type GitPagesT, STATUS_KEYS } from '../translations.js'
 import type { DocumentKind } from '../types.js'
+import { WhenText } from './editorText.js'
 import { groupLabelFor } from './groupLabel.js'
 import { AdminShell, noticeOrThrow, type ShellContext } from './shell.js'
 
 import './list.css'
-
-// Server time zone; a client component would show the viewer's, as the editor does.
-const formatWhen = (iso: string): string =>
-  new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 type PillStyle = NonNullable<React.ComponentProps<typeof Pill>['pillStyle']>
 
@@ -66,7 +63,12 @@ const ItemsTable = ({
               <td className="cell-status">
                 <Pill pillStyle={STATUS_PILL_STYLES[status]} size="small">
                   {t(STATUS_KEYS[status])}
-                  {status === 'scheduled' && publishAt && ` · ${formatWhen(publishAt)}`}
+                  {status === 'scheduled' && publishAt && (
+                    <>
+                      {' · '}
+                      <WhenText date={publishAt} />
+                    </>
+                  )}
                 </Pill>
               </td>
             </tr>

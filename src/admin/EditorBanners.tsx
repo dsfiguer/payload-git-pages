@@ -6,6 +6,9 @@ import React from 'react'
 import type { PageState } from '../pages/queries.js'
 import { DateText, useT, WhenText, withNodes } from './editorText.js'
 
+/** The version loaded into the form; `date` is null when it is not among the newest commits. */
+export type RestoredVersion = { date: null | string; id: string }
+
 /** The notices above the controls: a restored version, the draft, unreadable files, orphans. */
 export function EditorBanners({
   busy,
@@ -24,7 +27,7 @@ export function EditorBanners({
   onCancelRestore: () => void
   onDiscard: () => void
   onUnschedule: () => void
-  restoredFrom: { date: string; id: string } | null
+  restoredFrom: RestoredVersion | null
   scheduleEnabled: boolean
   state: PageState
 }): React.JSX.Element {
@@ -36,7 +39,9 @@ export function EditorBanners({
       {restoredFrom && (
         <Banner className="pb-banner">
           <span>
-            {withNodes(t('showingVersion'), { date: <DateText date={restoredFrom.date} /> })}
+            {restoredFrom.date === null
+              ? t('showingVersionUndated')
+              : withNodes(t('showingVersion'), { date: <DateText date={restoredFrom.date} /> })}
           </span>
           <span className="pb-banner__actions">
             <Button

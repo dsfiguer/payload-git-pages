@@ -15,6 +15,16 @@ const openEditor = async (page: Page, slug: string): Promise<void> => {
   await page.goto(`/admin/site-pages/${slug}`)
 }
 
+/** Removes the page's draft, so the next test starts from the live page. */
+const removeDraft = async (page: Page, slug: string): Promise<void> => {
+  const url = `/api/git-pages/pages/${slug}`
+  const { draftSha } = await (await page.request.get(url)).json()
+  const response = await page.request.post(`${url}/draft/discard`, {
+    data: { expectedDraftSha: draftSha },
+  })
+  expect(response.ok()).toBe(true)
+}
+
 const headingField = (page: Page) => page.locator('input[name$="heading"]').first()
 
 test('an editor publishes a heading and the site shows it', async ({ page }) => {
@@ -79,4 +89,127 @@ test('the browser Back button asks before dropping unsaved changes', async ({ pa
   await page.evaluate(() => window.history.back())
   await page.getByRole('button', { name: 'Leave anyway' }).click()
   await expect(page).toHaveURL(/\/admin\/site-pages\/?$/)
+})
+
+test('cancelling a restored version asks before dropping edits made since', async ({ page }) => {
+  await openEditor(page, 'home')
+  const answer = await page.request.get('/api/git-pages/globals/header/versions')
+  const { versions } = await answer.json()
+  // A commit that is not in the history of the page's own file, so its date is not known.
+  await page.goto(`/admin/site-pages/home?version=${versions[0].id}`)
+  await expect(page.getByText('Showing an older version.')).toBeVisible()
+  const heading = headingField(page)
+  await expect(heading).toHaveValue('Welcome')
+  await heading.fill('Edited after the restore')
+  const cancelRestore = page.locator('.pb-banner').getByRole('button', { name: 'Cancel' })
+  const question = page.getByText('Stop restoring this version?')
+
+  await cancelRestore.click()
+  await expect(question).toBeVisible()
+  await page.getByRole('button', { name: 'Keep editing' }).click()
+  await expect(question).toBeHidden()
+  await expect(heading).toHaveValue('Edited after the restore')
+
+  await cancelRestore.click()
+  await page.getByRole('button', { name: 'Drop my changes' }).click()
+  await expect(page).toHaveURL(/\/admin\/site-pages\/home$/)
+  await expect(page.getByText('Showing an older version.')).toBeHidden()
+})
+
+test('a version cannot be restored while a save runs', async ({ page }) => {
+  await openEditor(page, 'about-us')
+  await headingField(page).fill(`Draft ${Date.now()}`)
+  const heldSaves: Route[] = []
+  await page.route('**/api/git-pages/pages/about-us/draft', (route) => {
+    heldSaves.push(route)
+  })
+  await page.getByRole('button', { name: 'Save draft' }).click()
+  await expect.poll(() => heldSaves.length).toBe(1)
+  await page.getByRole('button', { name: /^Versions/ }).click()
+  await page.locator('.pb-versions__open').first().click()
+  const restore = page.getByRole('button', { name: 'Restore this version' })
+
+  await expect(restore).toBeDisabled()
+  await heldSaves[0]?.abort()
+  await expect(restore).toBeEnabled()
+})
+
+test('a refused schedule keeps the note and the time', async ({ page }) => {
+  await openEditor(page, 'about-us')
+  await headingField(page).fill(`Scheduled ${Date.now()}`)
+  const openDialog = page.getByRole('button', { name: 'Publish…' })
+  await openDialog.click()
+  await page.getByLabel('What did you change?').fill('Summer hours')
+  await page.getByLabel('Publish at').fill('2020-01-01T09:00')
+  await page.getByRole('button', { name: 'Schedule', exact: true }).click()
+
+  const dialog = page.getByRole('dialog', { name: 'Publish this change' })
+  await expect(dialog.getByRole('alert')).toHaveText('Pick a time in the future.')
+  await expect(dialog.getByLabel('What did you change?')).toHaveValue('Summer hours')
+  await expect(dialog.getByLabel('Publish at')).toHaveValue('2020-01-01T09:00')
+
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(openDialog).toBeFocused()
+})
+
+test('closing the publish dialog returns focus to its button', async ({ page }) => {
+  await openEditor(page, 'about-us')
+  await headingField(page).fill(`Draft ${Date.now()}`)
+  const openDialog = page.getByRole('button', { name: 'Publish…' })
+  const dialog = page.getByRole('dialog', { name: 'Publish this change' })
+
+  await openDialog.click()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+  await expect(dialog).toBeHidden()
+  await expect(openDialog).toBeFocused()
+})
+
+test('the focal point moves with the arrow keys, not with Enter', async ({ page }) => {
+  await openEditor(page, 'home')
+  const focalPoint = page.getByRole('button', { name: /^Set the focal point/ }).first()
+  const dot = focalPoint.locator('.pb-image__dot')
+  // Dates show once the page is interactive, so keys are not pressed too early.
+  await expect(page.locator('.pb-doc-controls__meta time').first()).not.toBeEmpty()
+  await focalPoint.focus()
+
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Shift+ArrowUp')
+  await expect(dot).toHaveAttribute('style', /left: ?51%; ?top: ?40%/)
+})
+
+test('a version comparison loads images through the admin', async ({ page }) => {
+  await openEditor(page, 'home')
+  await page.getByLabel('Alt text').first().fill(`A gradient ${Date.now()}`)
+  await page.getByRole('button', { name: 'Publish…' }).click()
+  await page.getByRole('button', { name: 'Publish now' }).click()
+  await expect(page.getByText(/^Published\b.*\.$/).first()).toBeVisible({ timeout: 60_000 })
+  await page.getByRole('button', { name: /^Versions/ }).click()
+  await page.locator('.pb-versions__open').first().click()
+
+  const images = page.locator('.pb-diff__image')
+  await expect(images).toHaveCount(2)
+  for (const image of await images.all()) {
+    await expect(image).toHaveAttribute('src', '/api/git-pages/media/dev-hero.png')
+  }
+})
+
+test.describe('in another time zone than the server', () => {
+  test.use({ timezoneId: 'Pacific/Kiritimati' })
+
+  test('the list shows a scheduled time in the zone of the viewer', async ({ page }) => {
+    await openEditor(page, 'about-us')
+    await headingField(page).fill(`Scheduled ${Date.now()}`)
+    await page.getByRole('button', { name: 'Publish…' }).click()
+    await page.getByLabel('Publish at').fill('2990-01-01T09:00')
+    await page.getByRole('button', { name: 'Schedule', exact: true }).click()
+    await expect(page.getByText(/^Scheduled for /).first()).toBeVisible({ timeout: 60_000 })
+
+    await page.goto('/admin/site-pages')
+    const status = page.getByRole('row', { name: /About us/ }).locator('.cell-status')
+    await expect(status).toContainText(/Jan 1, 2990.*9:00 AM GMT\+14/)
+
+    await removeDraft(page, 'about-us')
+  })
 })

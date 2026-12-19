@@ -20,6 +20,7 @@ const localInputValue = (date: Date): string => {
 export function PublishDialog({
   busy,
   canSchedule,
+  error,
   initialNote,
   initialWhen,
   onClose,
@@ -28,9 +29,12 @@ export function PublishDialog({
 }: {
   busy: boolean
   canSchedule: boolean
+  /** Why the server refused the note or the time; null on a first try. */
+  error: null | string
   initialNote: string
   /** A datetime-local value, or empty for none. */
   initialWhen: string
+  /** Closed without publishing, by Cancel or Escape. */
   onClose: () => void
   onPublish: (note: string) => void
   /** `when`: a datetime-local value. */
@@ -69,8 +73,18 @@ export function PublishDialog({
           />
         </label>
       )}
+      {error && (
+        <p className="pb-schedule__error" role="alert">
+          {error}
+        </p>
+      )}
       <div className="pb-schedule__actions">
-        <Button buttonStyle="secondary" margin={false} onClick={onClose} size="small">
+        <Button
+          buttonStyle="secondary"
+          margin={false}
+          onClick={() => ref.current?.close()}
+          size="small"
+        >
           {t('cancel')}
         </Button>
         {canSchedule && (

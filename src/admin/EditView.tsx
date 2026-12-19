@@ -41,7 +41,7 @@ const loadEditorProps = async ({
     : [null, null]
   const restoredFrom =
     restored && isCommitSha(versionId)
-      ? { date: listing?.versions.find(({ id }) => id === versionId)?.date ?? '', id: versionId }
+      ? { date: listing?.versions.find(({ id }) => id === versionId)?.date ?? null, id: versionId }
       : null
   const state = restored ? { ...loaded, content: restored.content } : loaded
   // This locale's values without fallback, as Payload's own edit view shows them.
