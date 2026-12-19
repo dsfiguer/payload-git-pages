@@ -1,1 +1,1 @@
-{ "accessIncludes": ["git-pages-fields"] }
+{ "accessIncludes": [], "endpoints": ["/api/git-pages/pages"] }

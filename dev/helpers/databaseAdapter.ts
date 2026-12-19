@@ -10,7 +10,8 @@ import { temporaryDirectory } from './temporaryDirectory.js'
 export const databaseAdapter = (): DatabaseAdapterObj => {
   const uri = process.env.DATABASE_URI
   if (uri?.startsWith('mongodb')) {
-    return mongooseAdapter({ url: uri })
+    // Writing while indexes are still being built fails with "catalog changes".
+    return mongooseAdapter({ ensureIndexes: true, url: uri })
   }
   if (uri?.startsWith('postgres')) {
     return postgresAdapter({ pool: { connectionString: uri } })

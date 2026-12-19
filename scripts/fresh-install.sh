@@ -65,4 +65,9 @@ token="$(node -p 'require(process.argv[1]).token ?? ""' "$work/user.json" 2>/dev
 [ -n "$token" ] || { head -c 400 "$work/user.json" >&2; echo >&2; die "$label: POST /api/users/first-register returned no token"; }
 curl -s --max-time 30 -o "$work/access.json" -H "Authorization: JWT $token" "$url/api/access" || true
 check_access_includes "$work/access.json" "$expect" || { head -c 400 "$work/access.json" >&2; echo >&2; die "$label: plugin not loaded"; }
+endpoints="$(node -p '(require(process.argv[1]).endpoints ?? []).join("\n")' "$expect")"
+for endpoint in $endpoints; do
+  status="$(curl -s --max-time 30 -o "$work/endpoint.json" -w '%{http_code}' -H "Authorization: JWT $token" "$url$endpoint" || true)"
+  [ "$status" = 200 ] || { head -c 400 "$work/endpoint.json" >&2; echo >&2; die "$label: GET $endpoint returned '$status', expected 200"; }
+done
 echo "fresh-install $version: ok"

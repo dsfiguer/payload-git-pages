@@ -1,0 +1,95 @@
+import { gitPages, type GitPagesOptions, imageField } from '@dsfiguer/payload-git-pages'
+import { buildConfig } from 'payload'
+import { expect, test } from 'vitest'
+
+import { getRuntime } from '../src/runtime.js'
+import { databaseAdapter } from './helpers/databaseAdapter.js'
+
+const validOptions: GitPagesOptions = {
+  pages: [{ slug: 'home', label: 'Home', sections: [{ id: 'hero', type: 'hero' }] }],
+  sections: [{ slug: 'hero', fields: [{ name: 'heading', type: 'text' }], label: 'Hero' }],
+}
+
+const validOptionList =
+  'Valid options: access, admin, contentDir, disabled, github, globals, globalsDir, links, media, pages, preview, rootDir, schedule, sections, theme.'
+
+const build = (overrides: Record<string, unknown> = {}) =>
+  buildConfig({
+    db: databaseAdapter(),
+    plugins: [gitPages({ ...validOptions, ...overrides })],
+    secret: 'test-secret',
+  })
+
+const hero = (field: unknown) => ({
+  sections: [{ slug: 'hero', fields: [field], label: 'Hero' }],
+})
+
+test.each([
+  [
+    'an unknown option, suggesting the close one',
+    { page: [] },
+    `[@dsfiguer/payload-git-pages] page: unknown option. Did you mean "pages"? ${validOptionList}`,
+  ],
+  [
+    'an option of the previous API, naming the new one',
+    { git: {} },
+    `[@dsfiguer/payload-git-pages] git: unknown option. Did you mean "github"? ${validOptionList}`,
+  ],
+  [
+    'a section type that does not exist',
+    { pages: [{ slug: 'home', label: 'Home', sections: [{ id: 'hero', type: 'heroo' }] }] },
+    '[@dsfiguer/payload-git-pages] pages.home.sections.hero.type: no section type "heroo". Use one of: hero.',
+  ],
+  [
+    'fields that store database ids',
+    hero({ name: 'photo', type: 'upload', relationTo: 'media' }),
+    '[@dsfiguer/payload-git-pages] sections.hero.fields.photo: upload fields store database ids. Use imageField() for images, or a text field.',
+  ],
+  [
+    'a content folder outside the site',
+    { contentDir: '../elsewhere' },
+    '[@dsfiguer/payload-git-pages] contentDir: "../elsewhere" must be a relative path inside the repo. Remove leading / and any "..".',
+  ],
+  [
+    'a short schedule secret',
+    { schedule: { secret: 'short' } },
+    '[@dsfiguer/payload-git-pages] schedule.secret: must be at least 16 characters. Generate one with openssl rand -hex 32.',
+  ],
+  [
+    'a malformed GitHub repo',
+    { github: { repo: 'site', token: 'token' } },
+    '[@dsfiguer/payload-git-pages] github.repo: "site" is not owner/name. Example: \'acme/site\'.',
+  ],
+])('rejects %s', async (_, overrides, message) => {
+  await expect((async () => build(overrides))()).rejects.toMatchObject({ message })
+})
+
+test('a disabled plugin registers the same collection and import map entries', async () => {
+  const [enabled, disabled] = await Promise.all([build(), build({ disabled: true })])
+  const registered = (config: typeof enabled) => ({
+    collection: config.collections.some(({ slug }) => slug === 'git-pages-fields'),
+    dependencies: Object.keys(config.admin.dependencies ?? {}),
+  })
+
+  expect(registered(disabled)).toEqual(registered(enabled))
+  expect(registered(disabled).collection).toBe(true)
+  expect(registered(disabled).dependencies.length).toBeGreaterThan(0)
+})
+
+test('saves to GitHub and schedules when both options are set', async () => {
+  const token = 'github-token'
+  const secret = 'a-secret-of-16-or-more'
+  const config = await build({
+    github: { branch: 'main', dir: 'apps/site', repo: 'acme/site', token },
+    schedule: { secret },
+  })
+
+  expect(getRuntime(config)).toMatchObject({
+    options: { schedule: { secret } },
+    storage: { kind: 'github' },
+  })
+})
+
+test('accepts an image field in a section', async () => {
+  await expect(build(hero(imageField({ name: 'image' })))).resolves.toBeDefined()
+})
