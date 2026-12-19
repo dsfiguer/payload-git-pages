@@ -18,6 +18,7 @@ export type ErrorCode =
   | 'scheduling-off'
   | 'stale'
   | 'too-large'
+  | 'too-many-pixels'
   | 'unauthorized'
   | 'upstream'
   | 'write-denied'
@@ -53,6 +54,7 @@ const errorTable: Record<ErrorCode, { i18nKey: ErrorKey; status: number }> = {
   'scheduling-off': { i18nKey: 'errorSchedulingOff', status: 404 },
   stale: { i18nKey: 'errorStale', status: 409 },
   'too-large': { i18nKey: 'errorTooLarge', status: 413 },
+  'too-many-pixels': { i18nKey: 'errorTooManyPixels', status: 413 },
   unauthorized: { i18nKey: 'errorUnauthorized', status: 401 },
   upstream: { i18nKey: 'errorUpstream', status: 502 },
   'write-denied': { i18nKey: 'errorWriteDenied', status: 503 },

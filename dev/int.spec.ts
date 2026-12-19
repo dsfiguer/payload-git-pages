@@ -2,7 +2,9 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import { gitPages, linkField } from '@dsfiguer/payload-git-pages'
+import { BlocksFeature, lexicalEditor } from '@payloadcms/richtext-lexical'
 import { buildConfig, getPayload, handleEndpoints, type Payload } from 'payload'
+import sharp from 'sharp'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
 
 import { getRuntime } from '../src/runtime.js'
@@ -16,13 +18,14 @@ const draftFile = path.join(rootDir, 'content/pages/_drafts/home.json')
 const scheduleSecret = 'integration-schedule-secret'
 
 let refused: string[] = []
+let refusedKinds: string[] = []
 
 const config = buildConfig({
   db: databaseAdapter(),
   localization: { defaultLocale: 'en', fallback: true, locales: ['en', 'es'] },
   plugins: [
     gitPages({
-      access: ({ action }) => !refused.includes(action),
+      access: ({ action, kind }) => !refused.includes(action) && !refusedKinds.includes(kind),
       pages: [{ slug: 'home', label: 'Home', sections: [{ id: 'hero', type: 'hero' }] }],
       rootDir,
       schedule: { secret: scheduleSecret },
@@ -37,6 +40,30 @@ const config = buildConfig({
               fields: [{ name: 'title', type: 'text', localized: true }],
             },
             linkField({ name: 'link' }),
+            { name: 'tags', type: 'text', hasMany: true },
+            {
+              name: 'panels',
+              type: 'blocks',
+              blocks: [{ slug: 'quote', fields: [{ name: 'quote', type: 'text' }] }],
+            },
+            { name: 'year', type: 'text' },
+            {
+              name: 'body',
+              type: 'richText',
+              editor: lexicalEditor({
+                features: [
+                  BlocksFeature({
+                    blocks: [{ slug: 'cta', fields: [linkField({ name: 'link' })] }],
+                  }),
+                ],
+              }),
+            },
+            {
+              name: 'hidden',
+              type: 'group',
+              admin: { condition: () => false },
+              fields: [linkField({ name: 'link' })],
+            },
           ],
           label: 'Hero',
         },
@@ -44,28 +71,56 @@ const config = buildConfig({
     }),
   ],
   secret: 'test-secret',
+  sharp,
 })
 
 let payload: Payload
 let token: string
 
-const request = async (
-  method: 'GET' | 'POST',
-  route: string,
-  body?: unknown,
-  authorization = `JWT ${token}`,
-): Promise<{ body: Record<string, unknown>; status: number }> => {
+type Answer = { body: Record<string, unknown>; status: number }
+
+const send = async (route: string, init: RequestInit): Promise<Answer> => {
   const response = await handleEndpoints({
     config,
-    request: new Request(`http://localhost/api/git-pages${route}`, {
-      headers: { Authorization: authorization, 'Content-Type': 'application/json' },
-      method,
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    }),
+    request: new Request(`http://localhost/api/git-pages${route}`, init),
   })
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- every plugin endpoint answers a JSON object
   return { body: (await response.json()) as Record<string, unknown>, status: response.status }
 }
+
+const request = (
+  method: 'GET' | 'POST',
+  route: string,
+  body?: unknown,
+  authorization = `JWT ${token}`,
+): Promise<Answer> =>
+  send(route, {
+    headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+    method,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+
+/** A POST whose `Content-Type` is `contentType`, or that has none. */
+const postAs = (
+  contentType: null | string,
+  route: string,
+  body: Uint8Array<ArrayBuffer>,
+): Promise<Answer> =>
+  send(route, {
+    body,
+    headers: {
+      Authorization: `JWT ${token}`,
+      ...(contentType ? { 'Content-Type': contentType } : {}),
+    },
+    method: 'POST',
+  })
+
+const solidImage = async (width: number, height: number): Promise<Uint8Array<ArrayBuffer>> =>
+  new Uint8Array(
+    await sharp({ create: { background: '#336699', channels: 3, height, width } })
+      .png()
+      .toBuffer(),
+  )
 
 const readJson = async (file: string): Promise<unknown> =>
   JSON.parse(await fs.readFile(file, 'utf8'))
@@ -102,6 +157,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   refused = []
+  refusedKinds = []
   await fs.rm(rootDir, { force: true, recursive: true })
   await writeLive({ heading: { en: 'Welcome', es: 'Bienvenidos' } })
 })
@@ -245,6 +301,196 @@ test('the access option refuses publishing while drafts stay allowed', async () 
 
   expect(published).toMatchObject({ body: { code: 'forbidden' }, status: 403 })
   expect(draft.status).toBe(200)
+})
+
+test.each([
+  ['publish', { note: '' }],
+  ['schedule', { note: '', publishAt: '2999-01-01T00:00:00.000Z' }],
+])('%s needs edit access as well as publish access', async (action, extra) => {
+  refused = ['edit']
+  const before = await fs.readFile(liveFile, 'utf8')
+
+  const result = await request(
+    'POST',
+    `/pages/home/${action}`,
+    await saveBody({ heading: 'Hi' }, extra),
+  )
+
+  expect(result).toMatchObject({ body: { code: 'forbidden' }, status: 403 })
+  expect(await fs.readFile(liveFile, 'utf8')).toBe(before)
+  expect(await exists(draftFile)).toBe(false)
+})
+
+test('unscheduling needs publish access only', async () => {
+  await request(
+    'POST',
+    '/pages/home/schedule',
+    await saveBody({ heading: 'Hi' }, { note: '', publishAt: '2999-01-01T00:00:00.000Z' }),
+  )
+  const { body } = await request('GET', '/pages/home')
+  refused = ['edit']
+
+  const result = await request('POST', '/pages/home/unschedule', {
+    expectedDraftSha: body.draftSha,
+  })
+
+  expect(result).toMatchObject({ body: { draft: { publishAt: null } }, status: 200 })
+})
+
+test('the link picker answers a user who may read globals only', async () => {
+  refusedKinds = ['page']
+
+  expect(await request('GET', '/link-targets')).toEqual({ body: { targets: [] }, status: 200 })
+})
+
+test('a draft refuses a link URL that could run a script', async () => {
+  const result = await request(
+    'POST',
+    '/pages/home/draft',
+    await saveBody({ heading: 'Hi', link: { label: 'Go', url: 'javascript:alert(1)' } }),
+  )
+
+  expect(result).toMatchObject({
+    body: {
+      code: 'invalid',
+      errors: { 'sections.hero.link.url': 'Enter a full URL or a path starting with /.' },
+    },
+    status: 400,
+  })
+  expect(await exists(draftFile)).toBe(false)
+})
+
+test('a draft refuses such a link URL inside a rich text block', async () => {
+  const block = {
+    fields: { id: 'cta', blockName: '', blockType: 'cta', link: { url: 'javascript:alert(1)' } },
+    format: '',
+    type: 'block',
+    version: 2,
+  }
+  const root = {
+    children: [block],
+    direction: null,
+    format: '',
+    indent: 0,
+    type: 'root',
+    version: 1,
+  }
+
+  const result = await request(
+    'POST',
+    '/pages/home/draft',
+    await saveBody({ body: { root }, heading: 'Hi' }),
+  )
+
+  expect(result).toMatchObject({ body: { code: 'invalid' }, status: 400 })
+  expect(await exists(draftFile)).toBe(false)
+})
+
+test('a half-typed link URL saves as a draft but does not publish', async () => {
+  const hero = { heading: 'Hi', link: { label: 'Go', url: 'example.com' } }
+
+  const published = await request('POST', '/pages/home/publish', await saveBody(hero, { note: '' }))
+  expect(published.status).toBe(400)
+  expect(Object.keys(published.body.errors ?? {})).toEqual(['sections.hero.link.url'])
+  expect((await request('POST', '/pages/home/draft', await saveBody(hero))).status).toBe(200)
+})
+
+test('a link in a hidden field does not block publishing', async () => {
+  const hero = { heading: 'Hi', hidden: { link: { label: 'Go', url: 'example.com' } } }
+
+  const result = await request('POST', '/pages/home/publish', await saveBody(hero, { note: '' }))
+
+  expect(result.status).toBe(200)
+})
+
+test('a number written by hand in a text field does not block publishing', async () => {
+  const result = await request(
+    'POST',
+    '/pages/home/publish',
+    await saveBody({ heading: 'Hi', year: 2024 }, { note: '' }),
+  )
+
+  expect(result.status).toBe(200)
+})
+
+test('a draft keeps a link without a URL', async () => {
+  const result = await request(
+    'POST',
+    '/pages/home/draft',
+    await saveBody({ heading: 'Hi', link: { label: 'Go', url: '' } }),
+  )
+
+  expect(result.status).toBe(200)
+})
+
+test('a draft refuses values of the wrong shape', async () => {
+  const result = await request(
+    'POST',
+    '/pages/home/draft',
+    await saveBody({
+      heading: { nested: true },
+      panels: [{ blockType: 'unknown', quote: { nested: true } }],
+      tags: ['ok', { nested: true }],
+    }),
+  )
+
+  expect(result).toMatchObject({ body: { code: 'invalid' }, status: 400 })
+  expect(Object.keys(result.body.errors ?? {})).toEqual([
+    'sections.hero.heading',
+    'sections.hero.tags',
+    'sections.hero.panels.0',
+  ])
+})
+
+test('a draft keeps lists of text and known blocks', async () => {
+  const hero = {
+    heading: 'Hi',
+    panels: [{ id: 'first', blockType: 'quote', quote: 'Yes' }],
+    tags: ['one', 'two'],
+  }
+
+  expect((await request('POST', '/pages/home/draft', await saveBody(hero))).status).toBe(200)
+  expect(await readJson(draftFile)).toMatchObject({
+    content: { sections: { hero: { panels: hero.panels, tags: hero.tags } } },
+  })
+})
+
+test.each([null, 'text/plain', 'application/x-www-form-urlencoded'])(
+  'a JSON body sent as %s is refused',
+  async (contentType) => {
+    const body = new TextEncoder().encode(JSON.stringify(await saveBody({ heading: 'Hi' })))
+
+    const result = await postAs(contentType, '/pages/home/draft', body)
+
+    expect(result).toMatchObject({ body: { code: 'bad-request' }, status: 400 })
+    expect(await exists(draftFile)).toBe(false)
+  },
+)
+
+test('an upload must be sent as an image', async () => {
+  const image = await solidImage(20, 10)
+
+  expect(await postAs('text/plain', '/media', image)).toMatchObject({
+    body: { code: 'bad-image' },
+    status: 400,
+  })
+  expect(await postAs(null, '/media', image)).toMatchObject({
+    body: { code: 'bad-image' },
+    status: 400,
+  })
+  expect(await postAs('image/png', '/media', image)).toMatchObject({
+    body: { height: 10, width: 20 },
+    status: 200,
+  })
+})
+
+test('an image with too many pixels is refused', async () => {
+  const result = await postAs('image/png', '/media', await solidImage(8001, 8000))
+
+  expect(result).toMatchObject({
+    body: { code: 'too-many-pixels', message: 'Images can be at most 64 megapixels.' },
+    status: 413,
+  })
 })
 
 test('requests without a Payload user are refused', async () => {

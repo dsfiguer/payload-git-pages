@@ -27,7 +27,7 @@ Plugin function `gitPages(options)`. Unknown keys are rejected with a "Did you m
 | `media.maxBytes` | `number` | `10485760` | Largest accepted upload. | Positive integer. |
 | `media.maxWidth` | `number` | `2400` | Wider uploads are scaled down. | Positive integer. |
 | `schedule.secret` | `string` | scheduling off | Enables scheduling; bearer token for the publish-due endpoint. | String, at least 16 characters. |
-| `access` | `({ action, kind, page, req }) => boolean \| Promise<boolean>` | admin users | Narrows who may `read`, `edit` or `publish` each page and global. `kind` is `'page'` or `'global'`; `page` is the page's or global's definition, or `null` for list and media checks (media is allowed when either kind is). | Function. |
+| `access` | `({ action, kind, page, req }) => boolean \| Promise<boolean>` | admin users | Narrows who may `read`, `edit` or `publish` each page and global. `kind` is `'page'` or `'global'`; `page` is the page's or global's definition, or `null` for list and media checks (media and link targets are allowed when either kind is). Publishing and scheduling need `edit` as well as `publish`; unscheduling needs `publish`. | Function. |
 | `admin.groupLabel` | `string \| Record<string, string>` | `Site pages` | Label of the sidebar link to the page list (per-language object allowed). | Non-empty. |
 | `theme` | `boolean \| { defaultValue?: 'light' \| 'dark' }` | off | Gives every page a light/dark setting, switched at the top of the editor. `true` means `{ defaultValue: 'light' }`. | Boolean or object; `defaultValue` is `light` or `dark`. |
 | `pages[].theme` | `boolean` | follows `theme` | Turns the page's light/dark setting off (or on, when `theme` is set) for one page. | Boolean; `true` needs the top-level `theme` option. |
@@ -57,7 +57,8 @@ Config changes:
   - `GET /pages/:slug/versions`; `GET /pages/:slug/versions/:sha`.
   - `GET /media` list; `POST /media` upload; `GET /media/:file` serve.
   - `GET|POST /publish-due` (bearer secret).
-  - `GET /link-targets?locale=` returns `{ targets: [{ label, url, group: 'pages' | 'other' }] }` for the URL picker (read access).
+  - `GET /link-targets?locale=` returns `{ targets: [{ label, url, group: 'pages' | 'other' }] }` for the URL picker (read access to pages or to globals).
+- JSON bodies must be sent as `application/json` (else `bad-request`) and uploads as `image/*` or `application/octet-stream` (else `bad-image`), so another site cannot post with an editor's cookie unless CORS allows it.
 - i18n namespace `git-pages`, English shipped, host translations win.
 - `config.custom.gitPages` holds no secrets the client can see (server-only `custom`).
 - `disabled: true`: collection, views, nav component and import-map entries stay registered; endpoints answer 404 and the nav group is hidden; views show "Site pages are turned off".
@@ -66,13 +67,14 @@ Runtime (same as old unless noted):
 - Storage port with two adapters: local (fs writes via temp+rename, git CLI for history and "Not committed", in-process write lock) and GitHub (Git Data API, ETag cache, conditional ref update, retry on non-fast-forward). Built once at init.
 - Files: `<contentDir>/<slug>.json` live page; `<contentDir>/_drafts/<slug>.json` draft (with optional `publishAt` and `base` (the live file sha it was made from)). JSON stable: sorted keys, two-space indent, trailing newline. Localized values stored `{ "<locale>": value }`; array/block rows keep `id`. Values of a locale that was removed from the config are ignored when read and kept in the file on save (a `json` field stored only for removed locales cannot be told apart from plain JSON and is read as is).
 - Concurrency: every write sends the blob shas it loaded; a mismatch answers 409 "This page was changed since you opened it."
-- Save draft: no required-field check unless scheduled. Publish: validate every locale with Payload's field engine and fallback rules; write page; remove draft; one commit whose message is the editor's note (max 200 chars, `[skip ci]`/`[ci skip]` stripped) or "Publish <label>". No-op publish writes nothing.
-- Value-shape check (new): array/blocks values must be arrays, number values not objects unless `hasMany`; enforced in the plugin so the floor is 3.49.
+- Save draft: no required-field check unless scheduled, but a `linkField` URL with a scheme other than http(s), mailto: or tel: (`javascript:`) is refused, also inside a rich text block, as the draft view renders it. Half-typed URLs save; publishing applies the full link rule. Publish: validate every locale with Payload's field engine and fallback rules; write page; remove draft; one commit whose message is the editor's note (max 200 chars, `[skip ci]`/`[ci skip]` stripped) or "Publish <label>". No-op publish writes nothing.
+- Value-shape check (new): array/blocks values must be arrays, block rows of a known type, number, text, textarea, email, code, date, select and radio values not objects (lists of plain values pass with `hasMany`); enforced in the plugin so the floor is 3.49.
 - Scheduling: a scheduled draft is validated when scheduled and on each save. publish-due publishes every due draft in one commit, re-validating each against the current config (new); invalid or live-file-changed drafts become Needs review.
 - Statuses: Published, Draft, Scheduled, Needs review, Unreadable (invalid JSON opens empty with a warning), Not committed (local only).
 - Unknown sections and fields in the JSON are kept on save and listed in a notice.
 - Versions: newest 50 commits of the page file in Payload's versions table (saved, description, author, version ID, a "Current" pill on the newest). Opening one shows Payload's compare layout: "Comparing against" (default: the version before it; the oldest compares against the published page) and "Currently viewing" with Restore; old values left, new right, sections collapsible; a Preview sub-tab renders the version, without the saved-draft new-window link. Restore loads it into the editor without saving.
-- Images: JPEG, PNG, WebP, AVIF, GIF up to `media.maxBytes`; scaled to `media.maxWidth`, metadata stripped via the config's `sharp` (animated stored as uploaded); content-hash file name; served by the admin route with nosniff and private cache; never deleted automatically.
+- Images: JPEG, PNG, WebP, AVIF, GIF up to `media.maxBytes`; at most 64 megapixels, so a small file cannot claim more memory than the server has; scaled to `media.maxWidth`, metadata stripped via the config's `sharp` (animated stored as uploaded); content-hash file name; served by the admin route with nosniff and private cache; never deleted automatically.
+- Leaving the editor with unsaved changes asks first: links, the language menu, reloads, and the browser's Back and Forward. Back and Forward use the Navigation API, as Next's router hears `popstate` first; browsers without it do not ask, and a second Back press without a click or key press in between leaves.
 - Access: user of `admin.user` that passes its `access.admin`, then `access`. 401 without such a user; 403 when refused. Unreadable pages left out of the list.
 - `[skip ci]` prefix on draft, schedule, unschedule, discard and image commits when `github.skipCi`.
 - Dropped: legacy `_scheduled/` migration.
@@ -152,7 +154,7 @@ Runtime errors: one `errors.ts`, each with code, HTTP status and i18n key; Engli
 - `github-not-found` 502 "GitHub can't find <repo> or branch <branch>." (also when a 404 on a file or folder is followed by a missing branch)
 - `rate-limited` 429 (also GitHub's secondary limit: a 403 whose message says "rate limit") with Retry-After "GitHub's rate limit is reached. Try again after <time>."
 - `upstream` 502 "GitHub didn't answer. Try again." (also after a 30 second timeout)
-- `bad-image` 400 "Upload a JPEG, PNG, WebP, AVIF or GIF." / `too-large` 413 "Images can be at most <size>."
+- `bad-image` 400 "Upload a JPEG, PNG, WebP, AVIF or GIF." / `too-large` 413 "Images can be at most <size>." / `too-many-pixels` 413 "Images can be at most 64 megapixels."
 - `past-time` 400 "Pick a time in the future."
 - `bad-secret` 401 on publish-due.
 

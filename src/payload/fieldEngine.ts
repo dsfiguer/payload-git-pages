@@ -1,6 +1,7 @@
 import type { Field, Payload, PayloadRequest } from 'payload'
 import { beforeChangeTraverseFields, beforeValidateTraverseFields, createLocalReq } from 'payload'
 
+import { isGitPagesError } from '../errors.js'
 import type { ResolvedOptions } from '../options.js'
 import { FIELDS_COLLECTION_SLUG } from '../shared/constants.js'
 import { flattenDocument } from '../shared/content.js'
@@ -152,19 +153,27 @@ const traverse = async (
   const errors: FieldError[] = []
   const mergeLocaleActions: (() => Promise<void> | void)[] = []
   const withLocales = clone(stored)
-  await beforeChangeTraverseFields({
-    ...common,
-    data,
-    doc,
-    docWithLocales: withLocales,
-    errors,
-    fieldLabelPath: '',
-    mergeLocaleActions,
-    siblingData: data,
-    siblingDoc: doc,
-    siblingDocWithLocales: withLocales,
-    skipValidation,
-  })
+  try {
+    await beforeChangeTraverseFields({
+      ...common,
+      data,
+      doc,
+      docWithLocales: withLocales,
+      errors,
+      fieldLabelPath: '',
+      mergeLocaleActions,
+      siblingData: data,
+      siblingDoc: doc,
+      siblingDocWithLocales: withLocales,
+      skipValidation,
+    })
+  } catch (error) {
+    // The link field's hook refuses a URL by throwing.
+    if (!isGitPagesError(error) || error.code !== 'invalid') {
+      throw error
+    }
+    errors.push(...error.fieldErrors)
+  }
   if (errors.length === 0) {
     for (const action of mergeLocaleActions) {
       await action()

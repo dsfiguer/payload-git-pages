@@ -32,6 +32,9 @@ export const formatSize = (bytes: number): string =>
     ? `${Math.round((bytes / 1024 / 1024) * 10) / 10} MB`
     : `${Math.round(bytes / 1024)} KB`
 
+/** The largest image decoded; a small file can claim far more pixels than memory holds. */
+const MAX_MEGAPIXELS = 64
+
 export type UploadedImage = { height: number; src: string; width: number }
 
 /**
@@ -54,9 +57,10 @@ export const uploadImage = async (
       '[@dsfiguer/payload-git-pages] Image uploads need `sharp` in your Payload config. Pass sharp to buildConfig.',
     )
   }
+  // Reads the header only, so any size is safe; the limit is checked below, with its own error.
   // sharp throws, rather than rejects, on some input (an empty body).
   const metadata = await Promise.resolve()
-    .then(() => sharp(bytes).metadata())
+    .then(() => sharp(bytes, { limitInputPixels: false }).metadata())
     .catch(() => null)
   const detected =
     metadata?.format === 'heif' && metadata.compression === 'av1' ? 'avif' : metadata?.format
@@ -64,10 +68,14 @@ export const uploadImage = async (
   if (!metadata || !target || !metadata.width || !metadata.height) {
     throw new GitPagesError('bad-image')
   }
+  const limitInputPixels = MAX_MEGAPIXELS * 1_000_000
+  if (metadata.width * metadata.height > limitInputPixels) {
+    throw new GitPagesError('too-many-pixels', { megapixels: MAX_MEGAPIXELS })
+  }
   let output = bytes
   let { height, width } = metadata
   if ((metadata.pages ?? 1) === 1) {
-    const processed = await sharp(bytes)
+    const processed = await sharp(bytes, { limitInputPixels })
       .rotate()
       .resize({ width: maxWidth, withoutEnlargement: true })
       .toFormat(target.format)

@@ -1,9 +1,10 @@
-import type { Condition, GroupField, JSONField, PayloadRequest, Validate } from 'payload'
+import type { Condition, FieldHook, GroupField, JSONField, PayloadRequest, Validate } from 'payload'
 
+import { GitPagesError } from '../errors.js'
 import { componentPath } from '../shared/componentPaths.js'
 import { IMAGE_FIELD_MARK } from '../shared/constants.js'
 import { imageError } from '../shared/images.js'
-import { isLinkUrl } from '../shared/links.js'
+import { hasUnsafeScheme, isLinkUrl } from '../shared/links.js'
 import { isEmptyValue } from '../shared/objects.js'
 
 const BAD_LINK_MESSAGE = 'Enter a full URL or a path starting with /.'
@@ -34,6 +35,21 @@ export const imageField = (options: {
   admin: { ...options.admin, custom: { gitPages: IMAGE_FIELD_MARK } },
 })
 
+/**
+ * Drafts are saved without validation, so this refuses a URL that would run a script in the draft
+ * view. A hook also runs for a link inside a rich text block, and leaves half-typed URLs alone.
+ */
+const refuseUnsafeScheme: FieldHook = ({ path, value }) => {
+  if (hasUnsafeScheme(value)) {
+    throw new GitPagesError(
+      'invalid',
+      { summary: BAD_LINK_MESSAGE },
+      { fieldErrors: [{ message: BAD_LINK_MESSAGE, path: path.join('.') }] },
+    )
+  }
+  return value
+}
+
 /** A link: `{ label, url }`, where `url` is a path, `#anchor`, http(s), mailto: or tel: URL. */
 export const linkField = (options: {
   label?: string
@@ -49,6 +65,7 @@ export const linkField = (options: {
       name: 'url',
       type: 'text',
       admin: { components: { Field: componentPath('client', 'LinkUrlField') } },
+      hooks: { beforeChange: [refuseUnsafeScheme] },
       label: 'URL',
       required: options.required,
       // A custom validate replaces Payload's, so `required` is checked here too.

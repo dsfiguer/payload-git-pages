@@ -33,7 +33,7 @@ import './editor.css'
 
 export type PageEditorProps = {
   breakpoints: PreviewBreakpoint[]
-  /** The `access` option: Save draft and Discard draft are off without it. */
+  /** The `access` option: Save draft, Discard draft and Publish… are off without it. */
   canEdit: boolean
   /** The `access` option: Publish… and Unschedule are off without it. */
   canPublish: boolean
@@ -264,7 +264,7 @@ function EditorBody({
         canSaveDraft={
           !(busy || unchanged || !canEdit || (Boolean(state.draft?.publishAt) && !canPublish))
         }
-        canStartPublish={!(busy || (unchanged && !state.draftSha) || !canPublish)}
+        canStartPublish={!(busy || (unchanged && !state.draftSha) || !canEdit || !canPublish)}
         onPublish={() => {
           setPendingRequest(null)
           actions.setPublishing(true)

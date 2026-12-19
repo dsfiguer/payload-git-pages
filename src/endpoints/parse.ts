@@ -16,6 +16,19 @@ const COMMIT_SHA: RegExp = /^[0-9a-f]{40}$/
 export const isCommitSha = (value: unknown): value is string =>
   typeof value === 'string' && COMMIT_SHA.test(value)
 
+const contentTypeOf = (req: PayloadRequest): string =>
+  (req.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
+
+/**
+ * Whether the body is declared as a file the admin uploads: `image/*`, or
+ * `application/octet-stream` for a file whose type the browser does not know. Another site can
+ * post neither with the editor's cookie unless CORS allows it.
+ */
+export const hasUploadContentType = (req: PayloadRequest): boolean => {
+  const contentType = contentTypeOf(req)
+  return contentType.startsWith('image/') || contentType === 'application/octet-stream'
+}
+
 const badRequest = (): GitPagesError => new GitPagesError('bad-request')
 
 /** The request body, or null once it is longer than `maxBytes` (the rest is not read). */
@@ -53,8 +66,14 @@ export const readBody = async (
   return body
 }
 
-/** The JSON object in the request body; `bad-request` for anything else or a body over the cap. */
+/**
+ * The JSON object in the request body; `bad-request` for anything else or a body over the cap.
+ * The body must be declared as JSON, which another site cannot send unless CORS allows it.
+ */
 export const readJsonBody = async (req: PayloadRequest): Promise<JsonObject> => {
+  if (contentTypeOf(req) !== 'application/json') {
+    throw badRequest()
+  }
   const bytes = await readBody(req, JSON_BODY_LIMIT)
   if (!bytes) {
     throw badRequest()

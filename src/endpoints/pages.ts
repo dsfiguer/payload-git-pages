@@ -30,9 +30,9 @@ import {
 const documentEndpoints = (kind: DocumentKind): Endpoint[] => {
   const endpointPaths = documentPaths(kind)
   const route = (
-    action: Parameters<typeof pageRoute>[1],
+    actions: Parameters<typeof pageRoute>[1],
     handle: Parameters<typeof pageRoute>[2],
-  ) => pageRoute(kind, action, handle)
+  ) => pageRoute(kind, actions, handle)
   return [
     {
       // { pages: [{ slug, label, status, publishAt }] } (`globals` for globals): the ones this user may read.
@@ -58,13 +58,13 @@ const documentEndpoints = (kind: DocumentKind): Endpoint[] => {
     },
     {
       // PageState: content, draft, draftSha, sha, status, orphaned, updatedAt, createdAt, ...
-      handler: route('read', async ({ deps, page }) => Response.json(await loadPage(deps, page))),
+      handler: route(['read'], async ({ deps, page }) => Response.json(await loadPage(deps, page))),
       method: 'get',
       path: endpointPaths.document,
     },
     {
       // { expectedSha, expectedDraftSha?, data: { sections, seo, theme? }, locale, from? } -> { draft, saved }
-      handler: route('edit', async ({ actor, deps, page, req }) =>
+      handler: route(['edit'], async ({ actor, deps, page, req }) =>
         Response.json(
           await saveDraft(deps, page, actor, {
             ...parseSaveInput(req, await readJsonBody(req), kind),
@@ -77,7 +77,7 @@ const documentEndpoints = (kind: DocumentKind): Endpoint[] => {
     },
     {
       // { expectedDraftSha } -> {}
-      handler: route('edit', async ({ actor, deps, page, req }) => {
+      handler: route(['edit'], async ({ actor, deps, page, req }) => {
         await discardDraft(deps, page, actor, {
           canPublish: await isAllowed(deps.options, accessArgs('publish', page, req)),
           expectedDraftSha: parseExpectedDraftSha(await readJsonBody(req)),
@@ -89,7 +89,7 @@ const documentEndpoints = (kind: DocumentKind): Endpoint[] => {
     },
     {
       // The save body plus note? -> { saved, sha }
-      handler: route('publish', async ({ actor, deps, page, req }) => {
+      handler: route(['edit', 'publish'], async ({ actor, deps, page, req }) => {
         const body = await readJsonBody(req)
         return Response.json(
           await publishPage(deps, page, actor, {
@@ -103,7 +103,7 @@ const documentEndpoints = (kind: DocumentKind): Endpoint[] => {
     },
     {
       // The save body plus note? and publishAt (ISO) -> { draft }
-      handler: route('publish', async ({ actor, deps, page, req }) => {
+      handler: route(['edit', 'publish'], async ({ actor, deps, page, req }) => {
         const body = await readJsonBody(req)
         return Response.json(
           await schedulePage(deps, page, actor, {
@@ -118,7 +118,7 @@ const documentEndpoints = (kind: DocumentKind): Endpoint[] => {
     },
     {
       // { expectedDraftSha } -> { draft }
-      handler: route('publish', async ({ actor, deps, page, req }) =>
+      handler: route(['publish'], async ({ actor, deps, page, req }) =>
         Response.json(
           await unschedulePage(deps, page, actor, {
             expectedDraftSha: parseExpectedDraftSha(await readJsonBody(req)),
@@ -130,7 +130,7 @@ const documentEndpoints = (kind: DocumentKind): Endpoint[] => {
     },
     {
       // { current: StoredContent | null, versions: [{ id, author, date, message }] }, newest first
-      handler: route('read', async ({ deps, page }) =>
+      handler: route(['read'], async ({ deps, page }) =>
         Response.json(await listVersions(deps, page)),
       ),
       method: 'get',
@@ -138,7 +138,7 @@ const documentEndpoints = (kind: DocumentKind): Endpoint[] => {
     },
     {
       // { content: StoredContent }
-      handler: route('read', async ({ deps, page, req, t }) => {
+      handler: route(['read'], async ({ deps, page, req, t }) => {
         const sha = req.routeParams?.sha
         const version = isCommitSha(sha) ? await getVersion(deps, page, sha) : null
         return version

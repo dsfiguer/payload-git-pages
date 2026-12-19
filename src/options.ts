@@ -118,7 +118,8 @@ export type AdminOptions = {
 export type GitPagesOptions = {
   /**
    * Narrows who may read, edit (save or discard drafts, upload images) or publish (publish,
-   * schedule, unschedule) each page and global. Checked after the default: a user of the admin
+   * schedule, unschedule) each page and global. Publishing and scheduling save the posted content,
+   * so they need edit as well. Checked after the default: a user of the admin
    * user collection that passes its `access.admin`. Defaults to every such user.
    */
   access?: AccessFunction

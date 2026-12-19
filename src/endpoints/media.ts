@@ -3,10 +3,8 @@ import type { Endpoint } from 'payload'
 import { GitPagesError } from '../errors.js'
 import { formatSize, listMedia, readMedia, uploadImage } from '../pages/media.js'
 import { endpointPaths } from '../shared/routes.js'
-import { siteRoute } from './guard.js'
-import { readBody } from './parse.js'
-
-const BOTH_KINDS = ['page', 'global'] as const
+import { BOTH_KINDS, siteRoute } from './guard.js'
+import { hasUploadContentType, readBody } from './parse.js'
 
 export const mediaEndpoints = (): Endpoint[] => [
   {
@@ -20,10 +18,13 @@ export const mediaEndpoints = (): Endpoint[] => [
     path: endpointPaths.media,
   },
   {
-    // The image file is the raw request body -> { src, width, height }
+    // The image file is the raw request body, sent as image/* or application/octet-stream -> { src, width, height }
     handler: siteRoute(
       'edit',
       async ({ actor, deps, req }) => {
+        if (!hasUploadContentType(req)) {
+          throw new GitPagesError('bad-image')
+        }
         const { maxBytes } = deps.options.media
         const bytes = await readBody(req, maxBytes)
         if (!bytes) {

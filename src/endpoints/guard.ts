@@ -45,7 +45,7 @@ export const respond = async (
 
 const guarded =
   <Page extends SiteDocument | null>(
-    action: AccessAction,
+    actions: readonly AccessAction[],
     resolvePage: (runtime: Runtime, req: PayloadRequest) => Page,
     handle: (context: RouteContext<Page>) => Promise<Response>,
     kinds: readonly DocumentKind[] = ['page'],
@@ -54,9 +54,11 @@ const guarded =
     respond(req, async (runtime) => {
       await requireAdminUser(req)
       const page = resolvePage(runtime, req)
-      if (page) {
-        await requireAllowed(runtime.options, accessArgs(action, page, req))
-      } else {
+      for (const action of actions) {
+        if (page) {
+          await requireAllowed(runtime.options, accessArgs(action, page, req))
+          continue
+        }
         // Not tied to a page or global: one kind that `access` allows is enough.
         const base = accessArgs(action, null, req)
         const allowed = await Promise.all(
@@ -78,15 +80,15 @@ const guarded =
 
 /**
  * A route under `:slug` of pages or of globals: 401 without an admin user, 404 for an unknown
- * slug, 403 when refused.
+ * slug, 403 unless `access` allows every one of `actions`.
  */
 export const pageRoute = (
   kind: DocumentKind,
-  action: AccessAction,
+  actions: readonly AccessAction[],
   handle: (context: RouteContext<SiteDocument>) => Promise<Response>,
 ): PayloadHandler =>
   guarded(
-    action,
+    actions,
     ({ options }, req) => {
       const slug = req.routeParams?.slug
       const page = documentsOf(options).find(
@@ -100,12 +102,15 @@ export const pageRoute = (
     handle,
   )
 
+/** For a `siteRoute` that serves the editors of pages and of globals. */
+export const BOTH_KINDS: readonly DocumentKind[] = ['page', 'global']
+
 /**
  * A route not tied to a page or global. `access` is asked with `page` null for each of `kinds`
- * (pages only by default; images pass both) and one yes is enough.
+ * (pages only by default; images and link targets pass both) and one yes is enough.
  */
 export const siteRoute = (
   action: AccessAction,
   handle: (context: RouteContext<null>) => Promise<Response>,
   kinds: readonly DocumentKind[] = ['page'],
-): PayloadHandler => guarded(action, () => null, handle, kinds)
+): PayloadHandler => guarded([action], () => null, handle, kinds)

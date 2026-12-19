@@ -23,6 +23,7 @@ export const gitPagesEn = {
   errorSchedulingOff: 'Scheduling is not enabled.',
   errorStale: 'This page was changed since you opened it. Reload to see the latest.',
   errorTooLarge: 'Images can be at most {{size}}.',
+  errorTooManyPixels: 'Images can be at most {{megapixels}} megapixels.',
   errorUnauthorized: 'Unauthorized',
   errorUpstream: "GitHub didn't answer. Try again.",
   errorWriteDenied: "This server isn't allowed to write {{path}}. Check the folder's permissions.",
