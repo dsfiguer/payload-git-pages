@@ -34,14 +34,61 @@ export const fallbackChain = (localization: Localization, locale: string): strin
   return [...new Set([locale, ...rest])]
 }
 
+const LOOKS_LIKE_LOCALE = /^[a-z]{2,3}(?:[-_][a-z0-9]+)*$/i
+
 /**
- * A stored locale-keyed value: a non-empty object whose keys are all locale codes.
- * A group whose field names are all locale codes is misread as one.
+ * Whether an object with keys that are not locales of the config is still keyed by locale, some
+ * of them removed from the config since. Told apart from the field's own value by its type.
  */
-export const isLocaleObject = (value: unknown, codes: readonly string[]): value is JsonObject =>
-  isObject(value) &&
-  Object.keys(value).length > 0 &&
-  Object.keys(value).every((key) => codes.includes(key))
+const hasRemovedLocales = (
+  value: JsonObject,
+  codes: readonly string[],
+  field: DataField,
+): boolean => {
+  const keys = Object.keys(value)
+  const entries = Object.values(value).filter((entry) => entry !== null)
+  const hasConfigured = keys.some((key) => codes.includes(key))
+  const allLookLikeLocales = keys.every((key) => codes.includes(key) || LOOKS_LIKE_LOCALE.test(key))
+  if (field.type === 'json' && !isImageField(field)) {
+    // Any keys are possible in json, so its own value can still be mistaken: `{ en: 1, max: 2 }`.
+    return hasConfigured && allLookLikeLocales
+  }
+  if (field.type === 'richText') {
+    return !('root' in value) && (hasConfigured || allLookLikeLocales)
+  }
+  if (field.type === 'group' || field.type === 'json') {
+    const childNames = dataFields(field.fields ?? []).map(({ name }) => name)
+    return (
+      entries.every(isObject) &&
+      !keys.some((key) => childNames.includes(key)) &&
+      (hasConfigured || allLookLikeLocales)
+    )
+  }
+  if (field.type === 'array' || field.type === 'blocks') {
+    return entries.every(Array.isArray)
+  }
+  return !entries.some(isObject)
+}
+
+/**
+ * A stored locale-keyed value of `field`. Locales removed from the config are accepted, so what
+ * is stored for the others stays readable. A group whose field names are all locale codes is
+ * misread as one.
+ */
+export const isLocaleObject = (
+  value: unknown,
+  codes: readonly string[],
+  field: DataField,
+): value is JsonObject => {
+  if (!isObject(value)) {
+    return false
+  }
+  const keys = Object.keys(value)
+  if (keys.length === 0) {
+    return false
+  }
+  return keys.every((key) => codes.includes(key)) || hasRemovedLocales(value, codes, field)
+}
 
 /**
  * One locale of a localized field's stored value, by Payload's afterRead rule (promise.js:57-88):
@@ -116,7 +163,7 @@ export const flattenData = (
     for (const field of dataFields(fieldList)) {
       let value = data[field.name]
       const localized = options !== null && !!field.localized && !insideLocalized
-      if (localized && isLocaleObject(value, codes)) {
+      if (localized && isLocaleObject(value, codes, field)) {
         value = readLocale(field, value, chain)
       }
       out[field.name] =
@@ -158,7 +205,7 @@ export const convertLocalized = (
       }
       const value = data[field.name]
       if (field.localized && !insideLocalized) {
-        const byLocale = isLocaleObject(value, codes) ? value : { [defaultLocale]: value }
+        const byLocale = isLocaleObject(value, codes, field) ? value : { [defaultLocale]: value }
         out[field.name] = Object.fromEntries(
           Object.entries(byLocale).map(([code, entry]) => [
             code,
@@ -173,7 +220,7 @@ export const convertLocalized = (
       } else {
         // A json value holds any keys, so locale codes among them do not make it a locale object.
         const hasLocaleKeys =
-          isLocaleObject(value, codes) && (field.type !== 'json' || isImageField(field))
+          isLocaleObject(value, codes, field) && (field.type !== 'json' || isImageField(field))
         const plain = hasLocaleKeys ? value[defaultLocale] : value
         out[field.name] = mapNested(
           field,
@@ -216,7 +263,7 @@ export const setLocaleData = (
       const incomingValue = incoming[field.name]
       if (localization && field.localized) {
         let base: JsonObject = {}
-        if (isLocaleObject(storedValue, codes)) {
+        if (isLocaleObject(storedValue, codes, field)) {
           base = storedValue
         } else if (storedValue !== undefined) {
           base = { [defaultLocale]: storedValue }
@@ -240,4 +287,53 @@ export const setLocaleData = (
     return out
   }
   return walk(fields, stored, data)
+}
+
+/**
+ * `merged` with the values `stored` holds for locales the config no longer has. Payload's merge
+ * writes configured locales only; without this a save would delete the others. Rows are matched
+ * by id. Fields inside a localized field belong to that field's locale entry.
+ */
+export const keepRemovedLocales = (
+  fields: readonly FieldShape[],
+  stored: JsonObject,
+  merged: JsonObject,
+  localization: Localization,
+): JsonObject => {
+  if (!localization) {
+    return merged
+  }
+  const codes = localeCodes(localization)
+  const walk = (
+    fieldList: readonly FieldShape[],
+    storedData: JsonObject,
+    mergedData: JsonObject,
+  ): JsonObject => {
+    const out: JsonObject = { ...mergedData }
+    for (const field of dataFields(fieldList)) {
+      const storedValue = storedData[field.name]
+      const mergedValue = mergedData[field.name]
+      if (field.localized) {
+        if (isLocaleObject(storedValue, codes, field)) {
+          const removed = Object.entries(storedValue).filter(([code]) => !codes.includes(code))
+          if (removed.length > 0) {
+            out[field.name] = { ...Object.fromEntries(removed), ...asObject(mergedValue) }
+          }
+        }
+      } else if (field.type === 'group' && isObject(mergedValue)) {
+        out[field.name] = walk(field.fields ?? [], asObject(storedValue), mergedValue)
+      } else if (Array.isArray(mergedValue) && Array.isArray(storedValue)) {
+        const storedRows = storedValue.map(asObject)
+        out[field.name] = mergedValue.map((row: unknown) => {
+          const data = asObject(row)
+          const childFields =
+            field.type === 'array' || field.type === 'blocks' ? rowFields(field, data) : undefined
+          const storedRow = storedRows.find(({ id }) => id !== undefined && id === data.id)
+          return childFields && storedRow ? walk(childFields, storedRow, data) : row
+        })
+      }
+    }
+    return out
+  }
+  return walk(fields, stored, merged)
 }

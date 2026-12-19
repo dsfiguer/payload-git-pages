@@ -147,8 +147,8 @@ const diffFields = (
     if (context.codes.length > 0 && field.localized && !insideLocalized) {
       const beforeValue = before[field.name]
       const afterValue = after[field.name]
-      const beforeByLocale = isLocaleObject(beforeValue, context.codes) ? beforeValue : {}
-      const afterByLocale = isLocaleObject(afterValue, context.codes) ? afterValue : {}
+      const beforeByLocale = isLocaleObject(beforeValue, context.codes, field) ? beforeValue : {}
+      const afterByLocale = isLocaleObject(afterValue, context.codes, field) ? afterValue : {}
       for (const code of context.codes) {
         changes.push(
           ...diffValue(

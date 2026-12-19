@@ -6,7 +6,7 @@ import { FIELDS_COLLECTION_SLUG } from '../shared/constants.js'
 import { flattenDocument } from '../shared/content.js'
 import { dataFields, type FieldError, type FieldShape, labelOf } from '../shared/fields.js'
 import { checkImages } from '../shared/images.js'
-import { flattenData, localeCodes } from '../shared/locales.js'
+import { flattenData, keepRemovedLocales, localeCodes } from '../shared/locales.js'
 import { asObject, isObject, type JsonObject } from '../shared/objects.js'
 import { seoFields } from '../shared/seo.js'
 import { documentTheme } from '../shared/theme.js'
@@ -278,11 +278,32 @@ export const createFieldEngine = (payload: Payload, options: ResolvedOptions): F
     }
     const result: StoredContent = { sections: { ...stored.sections } }
     const mergedSections = asObject(merged.data.sections)
-    for (const id of Object.keys(sections)) {
-      result.sections[id] = { ...stored.sections[id], ...asObject(mergedSections[id]) }
+    const { localization } = payload.config
+    for (const { id, type } of page.sections) {
+      const definition = options.sections.find(({ slug }) => slug === type)
+      if (definition && id in sections) {
+        const before = asObject(stored.sections[id])
+        result.sections[id] = {
+          ...before,
+          ...keepRemovedLocales(
+            definition.fields,
+            before,
+            asObject(mergedSections[id]),
+            localization,
+          ),
+        }
+      }
     }
     if (hasSeo) {
-      result.seo = { ...stored.seo, ...pickFields(asObject(merged.data.seo), seoFields) }
+      result.seo = {
+        ...stored.seo,
+        ...keepRemovedLocales(
+          seoFields,
+          asObject(stored.seo),
+          pickFields(asObject(merged.data.seo), seoFields),
+          localization,
+        ),
+      }
     }
     const setting = documentTheme(page, options.theme)
     // Posting the value the page already shows stores nothing, so an untouched switch makes no draft.
