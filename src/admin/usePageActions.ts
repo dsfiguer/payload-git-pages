@@ -178,6 +178,7 @@ export const usePageActions = ({
     done: GitPagesKey,
     reload: boolean,
   ): Promise<void> => {
+    let reloading = false
     setSaving(true)
     setProcessing(true)
     serverErrors.clear()
@@ -186,6 +187,7 @@ export const usePageActions = ({
       if (result.ok) {
         if (reload) {
           setModified(false)
+          reloading = true
         }
         refresh({ reload })
         toast.success(t(done))
@@ -195,7 +197,10 @@ export const usePageActions = ({
     } catch {
       toastOffline(t, t(action))
     } finally {
-      setProcessing(false)
+      // A reload replaces the form, so `useRefresh` unlocks the fields once it has landed.
+      if (!reloading) {
+        setProcessing(false)
+      }
       setSaving(false)
     }
   }
