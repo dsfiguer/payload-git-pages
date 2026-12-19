@@ -110,11 +110,11 @@ export const loadPage = async (deps: PageDeps, page: SiteDocument): Promise<Page
       draft,
       draftUnreadable,
       liveUnreadable: live.unreadable,
-      uncommitted: uncommitted !== null,
+      uncommitted: uncommitted?.certain ?? false,
     }),
     themeDefault: theme?.defaultValue ?? 'light',
     themeEnabled: theme !== null,
-    uncommitted: uncommitted !== null,
+    uncommitted: uncommitted?.certain ?? false,
     unreadable: live.unreadable,
     updatedAt: uncommitted?.date ?? log[0]?.date ?? null,
     versionCount: log.length,
@@ -153,7 +153,7 @@ export const listDocuments = async (
         draft,
         draftUnreadable: stored !== null && stored.file === null,
         liveUnreadable: live?.unreadable ?? false,
-        uncommitted: uncommitted !== null,
+        uncommitted: uncommitted?.certain ?? false,
       }),
     }
   })

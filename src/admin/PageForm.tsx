@@ -1,7 +1,7 @@
 'use client'
 
 import { Collapsible } from '@payloadcms/ui'
-import React, { useId } from 'react'
+import React, { useId, useRef } from 'react'
 
 import type { SectionShape } from '../shared/fields.js'
 import { sectionSummary } from '../shared/summary.js'
@@ -41,10 +41,35 @@ export function PageForm({
   const idPrefix = useId()
   const clientFields = usePageFields(page.slug)
   const isPage = page.kind === 'page'
+  const tabList = useRef<HTMLDivElement>(null)
+
+  const moveTab = (event: React.KeyboardEvent): void => {
+    // With a modifier the key is the browser's, such as Alt+Left for Back.
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return
+    }
+    const last = TABS.length - 1
+    const current = TABS.indexOf(tab)
+    const targets: Record<string, number> = {
+      ArrowLeft: current === 0 ? last : current - 1,
+      ArrowRight: current === last ? 0 : current + 1,
+      End: last,
+      Home: 0,
+    }
+    const target = targets[event.key]
+    const name = target === undefined ? undefined : TABS[target]
+    if (target === undefined || name === undefined) {
+      return
+    }
+    event.preventDefault()
+    setTab(name)
+    tabList.current?.querySelectorAll('button')[target]?.focus()
+  }
+
   return (
     <div className="git-pages-editor">
       {isPage && (
-        <div className="pb-tabs" role="tablist">
+        <div className="pb-tabs" ref={tabList} role="tablist">
           {TABS.map((name) => (
             <button
               aria-controls={`${idPrefix}-panel-${name}`}
@@ -52,7 +77,9 @@ export function PageForm({
               id={`${idPrefix}-tab-${name}`}
               key={name}
               onClick={() => setTab(name)}
+              onKeyDown={moveTab}
               role="tab"
+              tabIndex={tab === name ? 0 : -1}
               type="button"
             >
               {t(name)}
@@ -66,7 +93,7 @@ export function PageForm({
         aria-labelledby={isPage ? `${idPrefix}-tab-content` : undefined}
         hidden={tab !== 'content'}
         id={`${idPrefix}-panel-content`}
-        role="tabpanel"
+        role={isPage ? 'tabpanel' : undefined}
       >
         {page.sections.map(({ id, type }, index) => {
           const shape = sectionShapes.find(({ slug }) => slug === type)

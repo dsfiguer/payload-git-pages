@@ -22,6 +22,9 @@ export type ApiFailure = {
   message: string
 }
 
+/** The `code` of a successful answer that is not JSON: a proxy or a sign-in page answered. */
+const NOT_JSON = 'not-json'
+
 export type ApiResult<Data> =
   | { data: Data; ok: true; status: number }
   | { failure: ApiFailure; ok: false; status: number }
@@ -50,8 +53,14 @@ export const request = async <Data>(url: string, init: RequestInit): Promise<Api
   if (!response.ok) {
     return { failure: await readFailure(response), ok: false, status: response.status }
   }
-  const data: Data = await response.json()
-  return { data, ok: true, status: response.status }
+  const body = await response.text()
+  try {
+    const data: Data = JSON.parse(body)
+    return { data, ok: true, status: response.status }
+  } catch {
+    const failure = { code: NOT_JSON, errors: {}, message: '' }
+    return { failure, ok: false, status: response.status }
+  }
 }
 
 export const getJson = <Data>(url: string): Promise<ApiResult<Data>> => request<Data>(url, {})
@@ -63,13 +72,14 @@ export const postJson = <Data>(url: string, body: unknown): Promise<ApiResult<Da
     method: 'POST',
   })
 
-/** The server's message, or "<action> failed (<status>)." */
+/** The server's message, or why the action failed. */
 export const toastFailure = (
   t: GitPagesT,
   action: string,
   { failure, status }: { failure: ApiFailure; status: number },
 ): void => {
-  toast.error(failure.message || t('failed', { action, status }))
+  const reason = failure.code === NOT_JSON ? 'failedAnswer' : 'failed'
+  toast.error(failure.message || t(reason, { action, status }))
 }
 
 export const toastOffline = (t: GitPagesT, action: string): void => {

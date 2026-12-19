@@ -63,7 +63,22 @@ test.each([
   [
     'a short schedule secret',
     { schedule: { secret: 'short' } },
-    '[@dsfiguer/payload-git-pages] schedule.secret: must be at least 16 characters. Generate one with openssl rand -hex 32.',
+    '[@dsfiguer/payload-git-pages] schedule.secret: expected at least 16 characters, received 5. Generate one with openssl rand -hex 32.',
+  ],
+  [
+    'a schedule secret that is not set',
+    { schedule: { secret: undefined } },
+    '[@dsfiguer/payload-git-pages] schedule.secret: expected a string, received undefined. Generate one with openssl rand -hex 32.',
+  ],
+  [
+    'a GitHub token that is not set',
+    { github: { repo: 'acme/site', token: undefined } },
+    '[@dsfiguer/payload-git-pages] github.token: expected a non-empty string, received undefined. Pass a token with Contents read and write on the repo.',
+  ],
+  [
+    'an access option that is not a function',
+    { access: true },
+    '[@dsfiguer/payload-git-pages] access: expected a function, received boolean. Pass ({ action, kind, page, req }) => boolean.',
   ],
   [
     'a malformed GitHub repo',
@@ -102,4 +117,16 @@ test('saves to GitHub and schedules when both options are set', async () => {
 
 test('accepts an image field in a section', async () => {
   await expect(build(hero(imageField({ name: 'image' })))).resolves.toBeDefined()
+})
+
+test.each([
+  ['about-us', 'about-us?draft=1'],
+  ['/about-us?locale=es#team', '/about-us?locale=es&draft=1#team'],
+  ['https://example.com/about-us', 'https://example.com/about-us?draft=1'],
+])('the saved draft of a page shown at %s is at %s', async (url, draftUrl) => {
+  const config = await build({ preview: { url: () => url } })
+
+  expect(getRuntime(config).options.preview.draftUrl?.({ locale: null, slug: 'about-us' })).toBe(
+    draftUrl,
+  )
 })

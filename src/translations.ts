@@ -73,6 +73,8 @@ export const gitPagesEn = {
   edit: 'Edit',
   everythingPublished: 'Everything is published',
   failed: '{{action}} failed ({{status}}).',
+  failedAnswer:
+    '{{action}} failed: the server sent an unexpected answer. Check that you are still signed in.',
   failedOffline: '{{action}} failed. Check your connection and try again.',
   fit: 'Fit',
   fixFields: 'Please fix the highlighted fields.',

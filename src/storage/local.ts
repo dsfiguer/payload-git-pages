@@ -11,22 +11,34 @@ import type { CommitInfo, CommitInput, StoragePort, StoredFile } from './port.js
 
 const execFileAsync = promisify(execFile)
 
-/** Raised inside this file when git cannot be used, so callers can fall back to "no history". */
-class GitUnavailable extends Error {}
+/**
+ * Raised inside this file when git cannot be used, so callers can fall back to "no history".
+ * `outsideRepository`: git works, and the root folder is in no repository.
+ */
+class GitUnavailable extends Error {
+  constructor(readonly outsideRepository: boolean) {
+    super()
+  }
+}
 
 /**
- * Git is not usable: no binary, not a repository, or the process cannot spawn at all (a git exit
- * failure has a numeric code).
+ * The `GitUnavailable` for a git failure, or null when git is usable and only this command
+ * failed. Git is not usable without a binary, outside a repository, in a repository it refuses
+ * because another user owns it, or when the process cannot spawn at all (a git exit failure has a
+ * numeric code).
  */
-const isGitUnavailable = (error: unknown): boolean => {
+const gitUnavailable = (error: unknown): GitUnavailable | null => {
   const { code, stderr } = asObject(error)
-  return (
+  const output = typeof stderr === 'string' || Buffer.isBuffer(stderr) ? stderr.toString() : ''
+  if (/not a git repository/i.test(output)) {
+    return new GitUnavailable(true)
+  }
+  const unusable =
     !isObject(error) ||
     (typeof code !== 'number' && code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') ||
-    /not a git repository/i.test(
-      typeof stderr === 'string' || Buffer.isBuffer(stderr) ? stderr.toString() : '',
-    )
-  )
+    // Git before 2.37.1 says "unsafe repository".
+    /dubious ownership|unsafe repository/i.test(output)
+  return unusable ? new GitUnavailable(false) : null
 }
 
 const errorCode = (error: unknown): unknown => asObject(error).code
@@ -131,7 +143,7 @@ export const createLocalStorage = ({ rootDir }: { rootDir: null | string }): Sto
       })
       return stdout
     } catch (error) {
-      throw isGitUnavailable(error) ? new GitUnavailable() : error
+      throw gitUnavailable(error) ?? error
     }
   }
   const gitText = async (args: string[]): Promise<string> =>
@@ -232,7 +244,16 @@ export const createLocalStorage = ({ rootDir }: { rootDir: null | string }): Sto
       if (!working) {
         return null
       }
-      const committed = await orNoHistory(readAtRevision(relative, 'HEAD'), null)
+      let committed: null | StoredFile = null
+      let certain = true
+      try {
+        committed = await readAtRevision(relative, 'HEAD')
+      } catch (error) {
+        if (!(error instanceof GitUnavailable)) {
+          throw error
+        }
+        certain = error.outsideRepository
+      }
       // Raw bytes first (no extra process); else hash as git would store the file, with its
       // filters (core.autocrlf on Windows turns CRLF back into the committed LF).
       if (
@@ -242,7 +263,7 @@ export const createLocalStorage = ({ rootDir }: { rootDir: null | string }): Sto
       ) {
         return null
       }
-      return { date: (await stat(absolute(relative))).mtime.toISOString() }
+      return { certain, date: (await stat(absolute(relative))).mtime.toISOString() }
     },
   }
 }

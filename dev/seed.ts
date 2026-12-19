@@ -226,6 +226,7 @@ const commitSiteFiles = async (siteRoot: string): Promise<void> => {
 export const seed = async (payload: Payload, { siteRoot }: { siteRoot: string }) => {
   const { totalDocs } = await payload.count({
     collection: 'users',
+    overrideAccess: true,
     where: {
       email: {
         equals: devUser.email,
@@ -237,6 +238,7 @@ export const seed = async (payload: Payload, { siteRoot }: { siteRoot: string })
     await payload.create({
       collection: 'users',
       data: devUser,
+      overrideAccess: true,
     })
   }
 

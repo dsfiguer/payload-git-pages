@@ -2,7 +2,7 @@
 
 import { Form, toast, useForm, useFormModified, useModal } from '@payloadcms/ui'
 import type { FormState } from 'payload'
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { PageState } from '../pages/queries.js'
 import type { FocusTarget } from '../shared/previewProtocol.js'
@@ -138,7 +138,12 @@ function EditorBody({
   }
   const savedTheme = state.content.theme ?? state.themeDefault
   const theme = state.themeEnabled ? (themeChange ?? savedTheme) : undefined
-  const themeSetting = theme ? { defaultValue: state.themeDefault, value: theme } : undefined
+  const { themeDefault } = state
+  // The same object while nothing changed, so the preview is not sent the same content again.
+  const themeSetting = useMemo(
+    () => (theme ? { defaultValue: themeDefault, value: theme } : undefined),
+    [theme, themeDefault],
+  )
   const changeTheme = (next: Theme): void => {
     setThemeChange(next)
     setModified(true)

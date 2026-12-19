@@ -46,8 +46,9 @@ export type StoragePort = {
   /** The file now, or at `ref` (a commit sha from `log`); null when it does not exist there. */
   read: (path: string, ref?: string) => Promise<null | StoredFile>
   /**
-   * Local only: when the file differs from git's HEAD, the time it last changed. GitHub: always
-   * null, as everything saved is committed.
+   * Local only: when the file differs from git's HEAD, the time it last changed. `certain` is false
+   * when git cannot be used, so only the time is known. GitHub: always null, as everything saved is
+   * committed.
    */
-  uncommitted: (path: string) => Promise<null | { date: string }>
+  uncommitted: (path: string) => Promise<null | { certain: boolean; date: string }>
 }

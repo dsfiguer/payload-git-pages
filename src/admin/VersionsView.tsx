@@ -103,7 +103,7 @@ export function VersionsView({
   useEffect(() => {
     const wanted = [selected, compare].filter((id): id is string => !!id && id !== CURRENT)
     for (const id of wanted) {
-      if (requested.current.has(id)) {
+      if (requested.current.has(id) || failedIds.has(id)) {
         continue
       }
       requested.current.add(id)
@@ -115,11 +115,12 @@ export function VersionsView({
           setContents((known) => ({ ...known, [id]: result.data.content }))
         })
         .catch(() => {
+          requested.current.delete(id)
           setFailedIds((known) => new Set(known).add(id))
           toast.error(t('couldNotLoadVersion'))
         })
     }
-  }, [compare, documentRef, selected, t, urls])
+  }, [compare, documentRef, failedIds, selected, t, urls])
 
   const after = selected ? contents[selected] : undefined
   const before = compare === CURRENT ? (listing?.current ?? NO_CONTENT) : contents[compare]
@@ -134,12 +135,7 @@ export function VersionsView({
   const dateOf = (date: string): string =>
     formatDate({ date, i18n, pattern: config.admin.dateFormat })
 
-  const retryFailed = (): void => {
-    for (const id of failedIds) {
-      requested.current.delete(id)
-    }
-    setFailedIds(new Set())
-  }
+  const retryFailed = (): void => setFailedIds(new Set())
 
   const open = (id: string): void => {
     retryFailed()

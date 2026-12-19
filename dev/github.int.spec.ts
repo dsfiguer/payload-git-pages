@@ -1,5 +1,9 @@
+import sharp from 'sharp'
 import { expect, test } from 'vitest'
 
+import { resolveOptions } from '../src/options.js'
+import { uploadImage } from '../src/pages/media.js'
+import { createLayout } from '../src/shared/layout.js'
 import { createGitHubStorage } from '../src/storage/github.js'
 
 type Call = { body: Record<string, unknown>; method: string; path: string }
@@ -131,4 +135,66 @@ test('reports the rate limit with the time to wait', async () => {
     code: 'rate-limited',
     retryAfterSeconds: 30,
   })
+})
+
+test('an image that is already stored is not downloaded to find that out', async () => {
+  const bytes = new Uint8Array(
+    await sharp({ create: { background: '#336699', channels: 3, height: 10, width: 20 } })
+      .png()
+      .toBuffer(),
+  )
+  const options = resolveOptions({
+    pages: [{ slug: 'home', label: 'Home', sections: [] }],
+    sections: [{ slug: 'hero', fields: [], label: 'Hero' }],
+  })
+  const layout = createLayout({ contentDir: '', globalsDir: '', mediaDir: options.media.dir })
+  const stored: string[] = []
+  const { sent, storage } = fakeGitHub({
+    'GET /git/trees/release/site:site/public/content-media': () =>
+      json({ tree: stored.map((path) => ({ type: 'blob', path })) }),
+  })
+  const upload = () =>
+    uploadImage({ layout, options, sharp, storage }, { author: undefined, name: '' }, bytes)
+
+  const { src } = await upload()
+  expect(sent('POST', '/git/commits')).toHaveLength(1)
+  const filename = src.replace('/content-media/', '')
+  const download = `/contents/site/public/content-media/${filename}`
+  const downloadsBefore = sent('GET', download).length
+  stored.push(filename)
+
+  expect((await upload()).src).toBe(src)
+  expect(sent('GET', download)).toHaveLength(downloadsBefore)
+  expect(sent('POST', '/git/commits')).toHaveLength(1)
+})
+
+test('keeps at most 16 MB of answers, dropping the oldest first', async () => {
+  const content = 'A'.repeat(200 * 1024)
+  const notModified: string[] = []
+  const storage = createGitHubStorage({
+    branch: 'main',
+    dir: '',
+    fetch: (input, init) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : input)
+      const etag = `"${pathname}"`
+      if (new Headers(init?.headers).get('if-none-match') === etag) {
+        notModified.push(pathname)
+        return Promise.resolve(new Response(null, { status: 304 }))
+      }
+      return Promise.resolve(
+        json({ type: 'file', content, encoding: 'base64', sha: pathname }, 200, { etag }),
+      )
+    },
+    repo: 'acme/site',
+    skipCi: true,
+    token: 'token',
+  })
+  for (let index = 0; index < 100; index++) {
+    await storage.read(`${index}.json`)
+  }
+
+  await storage.read('99.json')
+  await storage.read('0.json')
+
+  expect(notModified).toEqual(['/repos/acme/site/contents/99.json'])
 })

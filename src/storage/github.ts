@@ -19,6 +19,7 @@ const RETRIES_ON_RACE = 3
 const REQUEST_TIMEOUT_MS = 30_000
 const BRANCH_CONFIRM_TTL_MS = 60_000
 const CACHE_MAX_ENTRIES = 500
+const CACHE_MAX_LENGTH = 16 * 1024 * 1024
 const CACHE_MAX_BODY_LENGTH = 256 * 1024
 
 const fromBase64 = (base64: string): Uint8Array =>
@@ -74,8 +75,8 @@ const rowsOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []
  * Commits to one GitHub repo through the Git Data API. Reads cache their bodies by ETag: a
  * repeated GET sends If-None-Match, and GitHub's 304 does not count against the rate limit.
  * The cache is keyed by a hash of the token, so one token's cached reads never serve another's;
- * the oldest entry goes first past CACHE_MAX_ENTRIES, and bodies over CACHE_MAX_BODY_LENGTH
- * (images) are not kept.
+ * the oldest entries go first past CACHE_MAX_ENTRIES, or once the bodies pass CACHE_MAX_LENGTH
+ * together, and a body over CACHE_MAX_BODY_LENGTH (an image) is not kept.
  */
 export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort => {
   const { branch, dir, repo, skipCi, token } = options
@@ -84,6 +85,23 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
   const inRepo = (relative: string): string => [dir, relative].filter(Boolean).join('/')
   const tokenKey = createHash('sha256').update(token).digest('hex').slice(0, 16)
   const cache = new Map<string, CachedBody>()
+  let cacheLength = 0
+
+  const forget = (key: string): void => {
+    cacheLength -= cache.get(key)?.body.length ?? 0
+    cache.delete(key)
+  }
+  const remember = (key: string, entry: CachedBody): void => {
+    forget(key)
+    cache.set(key, entry)
+    cacheLength += entry.body.length
+    for (const oldest of cache.keys()) {
+      if (cacheLength <= CACHE_MAX_LENGTH && cache.size <= CACHE_MAX_ENTRIES) {
+        break
+      }
+      forget(oldest)
+    }
+  }
 
   // The token only ever goes in the Authorization header.
   const request = async (
@@ -112,8 +130,7 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
       throw new GitPagesError('upstream', {}, { cause: error })
     }
     if (hit && response.status === 304) {
-      cache.delete(key)
-      cache.set(key, hit)
+      remember(key, hit)
       return new Response(hit.body, { status: 200 })
     }
     const etag = response.headers.get('etag')
@@ -121,15 +138,10 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
       return response
     }
     const responseText = await bodyOf(() => response.text())
-    cache.delete(key)
     if (responseText.length <= CACHE_MAX_BODY_LENGTH) {
-      cache.set(key, { body: responseText, etag })
-      if (cache.size > CACHE_MAX_ENTRIES) {
-        const oldest = cache.keys().next().value
-        if (oldest !== undefined) {
-          cache.delete(oldest)
-        }
-      }
+      remember(key, { body: responseText, etag })
+    } else {
+      forget(key)
     }
     return new Response(responseText, { status: 200 })
   }

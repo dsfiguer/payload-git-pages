@@ -112,10 +112,24 @@ const readLocale = (field: DataField, byLocale: JsonObject, chain: readonly stri
   return fallback ? fallback : own
 }
 
-// Payload merges locales by row id, so a hand-written row without one gets its index.
-const withRowId = (row: unknown, index: number): JsonObject => {
-  const data = asObject(row)
-  return data.id == null ? { ...data, id: String(index) } : data
+/**
+ * The id of each row. Payload merges locales by row id, so a hand-written row without one gets
+ * its index, with a suffix when another row has that id. The same rows always get the same ids.
+ */
+const rowIds = (rows: readonly unknown[]): unknown[] => {
+  const ids = rows.map((row) => asObject(row).id ?? null)
+  const taken = new Set(ids.filter((id) => id !== null).map(String))
+  return ids.map((stored, index) => {
+    if (stored !== null) {
+      return stored
+    }
+    let id = String(index)
+    while (taken.has(id)) {
+      id = `${id}-${index}`
+    }
+    taken.add(id)
+    return id
+  })
 }
 
 type EachNested = (fields: readonly FieldShape[], data: JsonObject) => JsonObject
@@ -127,15 +141,15 @@ const mapNested = (
   each: EachNested,
   giveRowIds = false,
 ): unknown => {
-  const toRow = (row: unknown, index: number): JsonObject =>
-    giveRowIds ? withRowId(row, index) : asObject(row)
   if (field.type === 'group') {
     return each(field.fields ?? [], asObject(value))
   }
   if ((field.type === 'array' || field.type === 'blocks') && Array.isArray(value)) {
+    const ids = giveRowIds ? rowIds(value) : null
     return value.map((row: unknown, index) => {
-      const fields = rowFields(field, asObject(row))
-      return fields ? each(fields, toRow(row, index)) : row
+      const data = asObject(row)
+      const fields = rowFields(field, data)
+      return fields ? each(fields, ids ? { ...data, id: ids[index] } : data) : row
     })
   }
   return value

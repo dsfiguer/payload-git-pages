@@ -114,3 +114,12 @@ test('a plain value of a field that became localized is read as the default loca
     text: richText('Hi'),
   })
 })
+
+test('a row written without an id never gets the id of another row', () => {
+  const tags = { en: [{ id: '1', tag: 'first' }, { tag: 'second' }, { tag: 'third' }] }
+
+  const rows = readHero({ tags })?.tags
+
+  expect(rows).toMatchObject([{ id: '1', tag: 'first' }, { tag: 'second' }, { tag: 'third' }])
+  expect(new Set(Array.isArray(rows) ? rows.map(({ id }) => id) : []).size).toBe(3)
+})

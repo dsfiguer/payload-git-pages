@@ -64,17 +64,19 @@ Config changes:
 - `disabled: true`: collection, views, nav component and import-map entries stay registered; endpoints answer 404 and the nav group is hidden; views show "Site pages are turned off".
 
 Runtime (same as old unless noted):
-- Storage port with two adapters: local (fs writes via temp+rename, git CLI for history and "Not committed", in-process write lock) and GitHub (Git Data API, ETag cache, conditional ref update, retry on non-fast-forward). Built once at init.
-- Files: `<contentDir>/<slug>.json` live page; `<contentDir>/_drafts/<slug>.json` draft (with optional `publishAt` and `base` (the live file sha it was made from)). JSON stable: sorted keys, two-space indent, trailing newline. Localized values stored `{ "<locale>": value }`; array/block rows keep `id`. Values of a locale that was removed from the config are ignored when read and kept in the file on save (a `json` field stored only for removed locales cannot be told apart from plain JSON and is read as is).
+- Storage port with two adapters: local (fs writes via temp+rename, git CLI for history and "Not committed", in-process write lock) and GitHub (Git Data API, ETag cache of at most 16 MB, conditional ref update, retry on non-fast-forward). Built once at init.
+- Files: `<contentDir>/<slug>.json` live page; `<contentDir>/_drafts/<slug>.json` draft (with optional `publishAt` and `base` (the live file sha it was made from)). JSON stable: sorted keys, two-space indent, trailing newline. Localized values stored `{ "<locale>": value }`; array/block rows keep `id`; a hand-written row without one gets its index, with a suffix when another row has that id. Values of a locale that was removed from the config are ignored when read and kept in the file on save (a `json` field stored only for removed locales cannot be told apart from plain JSON and is read as is).
 - Concurrency: every write sends the blob shas it loaded; a mismatch answers 409 "This page was changed since you opened it."
 - Save draft: no required-field check unless scheduled, but a `linkField` URL with a scheme other than http(s), mailto: or tel: (`javascript:`) is refused, also inside a rich text block, as the draft view renders it. Half-typed URLs save; publishing applies the full link rule. Publish: validate every locale with Payload's field engine and fallback rules; write page; remove draft; one commit whose message is the editor's note (max 200 chars, `[skip ci]`/`[ci skip]` stripped) or "Publish <label>". No-op publish writes nothing.
 - Value-shape check (new): array/blocks values must be arrays, block rows of a known type, number, text, textarea, email, code, date, select and radio values not objects (lists of plain values pass with `hasMany`); enforced in the plugin so the floor is 3.49.
 - Scheduling: a scheduled draft is validated when scheduled and on each save. publish-due publishes every due draft in one commit, re-validating each against the current config (new); invalid or live-file-changed drafts become Needs review.
 - Scheduled times show in the viewer's time zone, with its name, in the editor and the list.
-- Statuses: Published, Draft, Scheduled, Needs review, Unreadable (invalid JSON opens empty with a warning), Not committed (local only).
+- Statuses: Published, Draft, Scheduled, Needs review, Unreadable (invalid JSON opens empty with a warning), Not committed (local only; not shown when git cannot be used, such as no git binary or a folder git refuses for its owner, as nobody can tell; the date of the file still is).
 - Unknown sections and fields in the JSON are kept on save and listed in a notice.
 - Publish dialog: a note or time the server refuses opens it again with what was typed and the reason; after any other failure the next opening has the same note and time, until the draft is discarded, a version is restored or the language is switched. Closing it returns focus to its button.
 - Versions: newest 50 commits of the page file in Payload's versions table (saved, description, author, version ID, a "Current" pill on the newest). Opening one shows Payload's compare layout: "Comparing against" (default: the version before it; the oldest compares against the published page) and "Currently viewing" with Restore; old values left, new right, sections collapsible; a Preview sub-tab renders the version, without the saved-draft new-window link. Labels and values are worded in the admin's language, and images load through the admin's media route. Restore loads it into the editor without saving, and is off while a save runs. Cancelling a restored version asks first when it was edited since. A version older than the newest 50 can still be opened by its URL; the banner then shows no date.
+- A successful answer that is not JSON (a proxy or sign-in page) is reported as an unexpected answer, not as a connection problem.
+- The Content and SEO tabs switch with the arrow keys, Home and End.
 - Focal point: set by a click, or moved with the arrow keys by 1% (10% with Shift).
 - Images: JPEG, PNG, WebP, AVIF, GIF up to `media.maxBytes`; at most 64 megapixels, so a small file cannot claim more memory than the server has; scaled to `media.maxWidth`, metadata stripped via the config's `sharp` (animated stored as uploaded); content-hash file name; served by the admin route with nosniff and private cache; never deleted automatically.
 - Leaving the editor with unsaved changes asks first: links, the language menu, reloads, and the browser's Back and Forward. Back and Forward use the Navigation API, as Next's router hears `popstate` first; browsers without it do not ask, and a second Back press without a click or key press in between leaves.
@@ -128,12 +130,12 @@ Option errors, form `[@dsfiguer/payload-git-pages] <option>: <problem>. <fix>`:
 - `preview.url: expected a function, received <kind>. Pass ({ slug, locale }) => string.`
 - `preview.breakpoints[<i>]: width and height must be positive whole numbers. Example: { label: 'Tablet', width: 768, height: 1024 }.`
 - `github.repo: "<value>" is not owner/name. Example: 'acme/site'.`
-- `github.token: missing. Pass a token with Contents read and write on the repo.`
+- `github.token: expected a non-empty string, received <kind or value>. Pass a token with Contents read and write on the repo.`
 - `github.dir|contentDir|media.dir: "<value>" must be a relative path inside the repo. Remove leading / and any "..".`
 - `media.publicPath: "<value>" must start with /. Example: '/content-media'.`
 - `media.maxBytes|media.maxWidth: expected a positive whole number, received <value>. …`
 - `rootDir: "<value>" is not absolute. Resolve it with path.resolve(…).`
-- `schedule.secret: must be at least 16 characters. Generate one with openssl rand -hex 32.`
+- `schedule.secret: expected at least 16 characters, received <length>. Generate one with openssl rand -hex 32.` (or `expected a string, received <kind>`; never the secret itself)
 - `access: expected a function, received <kind>. Pass ({ action, kind, page, req }) => boolean.`
 - `theme: expected true, false or { defaultValue }, received <kind>. Example: theme: { defaultValue: 'dark' }.`
 - `theme.defaultValue: "<value>" is not a theme. Use 'light' or 'dark'.`

@@ -43,7 +43,7 @@ export type UploadedImage = { height: number; src: string; width: number }
  * metadata (camera, location); animated ones are stored as uploaded.
  */
 export const uploadImage = async (
-  deps: PageDeps,
+  deps: Pick<PageDeps, 'layout' | 'options' | 'sharp' | 'storage'>,
   actor: Actor,
   bytes: Uint8Array,
 ): Promise<UploadedImage> => {
@@ -85,7 +85,8 @@ export const uploadImage = async (
   }
   const filename = `${createHash('sha256').update(output).digest('hex').slice(0, 16)}.${target.extension}`
   const path = deps.layout.mediaFile(filename)
-  if (!(await deps.storage.read(path))) {
+  // The folder's listing, not a read: that would download the whole image from GitHub.
+  if (!(await deps.storage.list(deps.layout.mediaDir)).includes(filename)) {
     try {
       await deps.storage.commit({
         author: actor.author,

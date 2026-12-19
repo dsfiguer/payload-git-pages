@@ -592,15 +592,13 @@ const resolveBreakpoints = (breakpoints: PreviewBreakpoint[]): PreviewBreakpoint
   return breakpoints
 }
 
-const RELATIVE_BASE = 'http://placeholder'
-
-/** `url` with `draft=1` in its query; a relative URL stays relative, and the hash stays. */
+/** `url` with `draft=1` in its query. Not parsed as a URL, so a relative one stays as written. */
 const withDraftParam = (url: string): string => {
-  const parsed = new URL(url, RELATIVE_BASE)
-  parsed.searchParams.set('draft', '1')
-  return parsed.origin === RELATIVE_BASE
-    ? `${parsed.pathname}${parsed.search}${parsed.hash}`
-    : parsed.href
+  const [beforeHash = '', ...hash] = url.split('#')
+  const [address = '', ...query] = beforeHash.split('?')
+  const params = new URLSearchParams(query.join('?'))
+  params.set('draft', '1')
+  return [`${address}?${params}`, ...hash].join('#')
 }
 
 const resolvePreview = (preview: PreviewOptions | undefined): ResolvedOptions['preview'] => {
@@ -713,13 +711,11 @@ const resolveGitHub = (github: GitHubOptions | undefined): null | ResolvedGitHub
       "Example: 'acme/site'.",
     )
   }
-  if (typeof token !== 'string' || token.trim() === '') {
-    throw optionError(
-      'github.token',
-      'missing',
-      'Pass a token with Contents read and write on the repo.',
-    )
-  }
+  expectNonEmptyString(
+    'github.token',
+    token,
+    'Pass a token with Contents read and write on the repo.',
+  )
   if (typeof branch !== 'string' || !isValidBranchName(branch)) {
     throw optionError(
       'github.branch',
@@ -764,6 +760,8 @@ const resolveMedia = (media: MediaOptions = {}): ResolvedOptions['media'] => {
   }
 }
 
+const MIN_SECRET_LENGTH = 16
+
 const resolveSchedule = (schedule: ScheduleOptions | undefined): null | ScheduleOptions => {
   if (schedule === undefined) {
     return null
@@ -774,12 +772,13 @@ const resolveSchedule = (schedule: ScheduleOptions | undefined): null | Schedule
     validKeys.schedule,
   )
   const { secret } = schedule
-  if (typeof secret !== 'string' || secret.length < 16) {
-    throw optionError(
-      'schedule.secret',
-      'must be at least 16 characters',
-      'Generate one with openssl rand -hex 32.',
-    )
+  if (typeof secret !== 'string' || secret.length < MIN_SECRET_LENGTH) {
+    // The length only: an error may end up in a log, where a secret must not.
+    const problem =
+      typeof secret === 'string'
+        ? `expected at least ${MIN_SECRET_LENGTH} characters, received ${secret.length}`
+        : `expected a string, received ${kindOf(secret)}`
+    throw optionError('schedule.secret', problem, 'Generate one with openssl rand -hex 32.')
   }
   return { secret }
 }
@@ -846,7 +845,7 @@ export const resolveOptions = (input: GitPagesOptions | undefined): ResolvedOpti
     throw optionError(
       'access',
       `expected a function, received ${kindOf(access)}`,
-      'Pass ({ action, page, req }) => boolean.',
+      'Pass ({ action, kind, page, req }) => boolean.',
     )
   }
   if (rootDir !== undefined && (typeof rootDir !== 'string' || !path.isAbsolute(rootDir))) {

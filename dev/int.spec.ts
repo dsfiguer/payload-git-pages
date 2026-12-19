@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
@@ -7,7 +8,7 @@ import { buildConfig, getPayload, handleEndpoints, type Payload } from 'payload'
 import { en } from 'payload/i18n/en'
 import { es } from 'payload/i18n/es'
 import sharp from 'sharp'
-import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 
 import { getRuntime } from '../src/runtime.js'
 import { devUser } from './helpers/credentials.js'
@@ -145,6 +146,8 @@ const exists = (file: string): Promise<boolean> =>
     () => true,
     () => false,
   )
+
+const git = (...args: string[]): Buffer => execFileSync('git', ['-C', rootDir, ...args])
 
 const writeLive = async (hero: Record<string, unknown>): Promise<void> => {
   await fs.mkdir(path.dirname(liveFile), { recursive: true })
@@ -522,6 +525,35 @@ test('an image with too many pixels is refused', async () => {
   expect(result).toMatchObject({
     body: { code: 'too-many-pixels', message: 'Images can be at most 64 megapixels.' },
     status: 413,
+  })
+})
+
+test('pages load when git refuses the site folder, without a guess about commits', async () => {
+  git('init', '-q')
+  git('add', '.')
+  git(
+    '-c',
+    'user.name=Test',
+    '-c',
+    'user.email=test@example.test',
+    'commit',
+    '-q',
+    '-m',
+    'Add home',
+  )
+  // Git's own switch for the "dubious ownership" refusal of a folder that another user owns.
+  vi.stubEnv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1')
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+
+  expect(await request('GET', '/pages')).toMatchObject({
+    body: { pages: [{ slug: 'home', status: 'published' }] },
+    status: 200,
+  })
+  expect(await request('GET', '/pages/home')).toMatchObject({
+    body: { uncommitted: false, updatedAt: expect.any(String) },
+    status: 200,
   })
 })
 

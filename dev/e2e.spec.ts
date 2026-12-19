@@ -195,6 +195,82 @@ test('a version comparison loads images through the admin', async ({ page }) => 
   }
 })
 
+test('a save answered with a page instead of JSON is not called a connection problem', async ({
+  page,
+}) => {
+  await openEditor(page, 'about-us')
+  await headingField(page).fill(`Draft ${Date.now()}`)
+  await page.route('**/api/git-pages/pages/about-us/draft', (route) =>
+    route.fulfill({ body: '<h1>Sign in</h1>', contentType: 'text/html', status: 200 }),
+  )
+
+  await page.getByRole('button', { name: 'Save draft' }).click()
+
+  await expect(page.getByText('Save failed: the server sent an unexpected answer.')).toBeVisible()
+})
+
+test('a version that failed to load is loaded when the comparison is picked again', async ({
+  page,
+}) => {
+  await openEditor(page, 'about-us')
+  await page.route('**/api/git-pages/pages/about-us/versions/*', (route) => route.abort(), {
+    times: 1,
+  })
+  await page.getByRole('button', { name: /^Versions/ }).click()
+  await page.locator('.pb-versions__open').first().click()
+  const panel = page.getByRole('tabpanel')
+  await expect(panel).toHaveText('Could not load this version.')
+
+  await page.locator('.view-version__version-from .rs__control').click()
+  await page.getByRole('option', { name: 'Published page' }).click()
+
+  await expect(panel.locator('.pb-diff, .pb-diff__empty')).toBeVisible()
+})
+
+test('the arrow keys switch between the Content and SEO tabs', async ({ page }) => {
+  await openEditor(page, 'home')
+  const contentTab = page.getByRole('tab', { name: 'Content' })
+  const seoTab = page.getByRole('tab', { name: 'SEO' })
+  // Dates show once the page is interactive, so keys are not pressed too early.
+  await expect(page.locator('.pb-doc-controls__meta time').first()).not.toBeEmpty()
+  await contentTab.focus()
+
+  await page.keyboard.press('ArrowRight')
+  await expect(seoTab).toBeFocused()
+  await expect(page.getByRole('tabpanel', { name: 'SEO' })).toBeVisible()
+
+  await page.keyboard.press('ArrowRight')
+  await expect(contentTab).toBeFocused()
+  await expect(page.getByRole('tabpanel', { name: 'Content' })).toBeVisible()
+})
+
+test('the preview is sent content only when the content changed', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.addEventListener('message', ({ data }) => {
+      if (data?.type === 'git-pages:content') {
+        document.documentElement.dataset.contentMessages = String(
+          Number(document.documentElement.dataset.contentMessages ?? 0) + 1,
+        )
+      }
+    })
+  })
+  await openEditor(page, 'home')
+  const site = page.frameLocator('iframe').locator('html')
+  const received = async () => Number(await site.getAttribute('data-content-messages'))
+  await expect.poll(received, { timeout: 60_000 }).toBeGreaterThan(0)
+  // Longer than the delay the editor collects changes for.
+  await page.waitForTimeout(1000)
+  const before = await received()
+
+  await page.getByRole('tab', { name: 'SEO' }).click()
+  await page.waitForTimeout(1000)
+  expect(await received()).toBe(before)
+
+  await page.getByRole('tab', { name: 'Content' }).click()
+  await headingField(page).fill(`Previewed ${Date.now()}`)
+  await expect.poll(received).toBeGreaterThan(before)
+})
+
 test.describe('in another time zone than the server', () => {
   test.use({ timezoneId: 'Pacific/Kiritimati' })
 
