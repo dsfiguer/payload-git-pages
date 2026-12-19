@@ -41,6 +41,16 @@ test.each([
     '[@dsfiguer/payload-git-pages] pages.home.sections.hero.type: no section type "heroo". Use one of: hero.',
   ],
   [
+    'two section types with the same interface name',
+    {
+      sections: [
+        { slug: 'hero-1', fields: [{ name: 'heading', type: 'text' }], label: 'Hero 1' },
+        { slug: 'hero1', fields: [{ name: 'heading', type: 'text' }], label: 'Hero one' },
+      ],
+    },
+    '[@dsfiguer/payload-git-pages] sections.hero1.interfaceName: "Hero1Section" is also the interface name of section type "hero-1". Set a different interfaceName on one of them.',
+  ],
+  [
     'fields that store database ids',
     hero({ name: 'photo', type: 'upload', relationTo: 'media' }),
     '[@dsfiguer/payload-git-pages] sections.hero.fields.photo: upload fields store database ids. Use imageField() for images, or a text field.',

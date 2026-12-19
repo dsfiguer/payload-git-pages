@@ -5,17 +5,11 @@ import type { ResolvedOptions } from '../options.js'
 import { componentPath } from '../shared/componentPaths.js'
 import { FIELDS_COLLECTION_SLUG } from '../shared/constants.js'
 import { isImageField } from '../shared/fields.js'
+import { interfaceNameOf } from '../shared/interfaceName.js'
 import { seoFields } from '../shared/seo.js'
 import { sectionEditor } from './lexical.js'
 
 type PrepareContext = { hasEditor: boolean; maxBytes: number; publicPath: string }
-
-const pascalCase = (slug: string): string =>
-  slug
-    .split(/[^a-z0-9]+/i)
-    .filter(Boolean)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join('')
 
 /**
  * A copy of `fields` ready for the schema collection: image fields get their upload input and
@@ -150,7 +144,7 @@ export const createSchemaCollection = (
           name: section.slug,
           type: 'group',
           fields: prepareFields(section.fields, context),
-          interfaceName: section.interfaceName ?? `${pascalCase(section.slug)}Section`,
+          interfaceName: interfaceNameOf(section),
         })),
         virtual: true,
       },

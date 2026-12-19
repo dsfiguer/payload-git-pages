@@ -3,7 +3,10 @@ import type { Field } from 'payload'
 export type SectionDefinition = {
   /** Payload fields. `upload`, `relationship` and `join` are refused; use `imageField()` for images. */
   fields: Field[]
-  /** Name of the generated TypeScript interface; defaults to PascalCase slug + `Section`. */
+  /**
+   * Name of the generated TypeScript interface; defaults to PascalCase slug + `Section`. Unique
+   * among section types.
+   */
   interfaceName?: string
   label: string
   /** Lowercase letters, digits and `-`; unique among section types. */

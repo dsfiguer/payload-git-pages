@@ -5,6 +5,7 @@ import type { PayloadRequest } from 'payload'
 import { findFieldRuleViolation } from './fieldRules.js'
 import { SLUG_PATTERN } from './shared/constants.js'
 import { dataFields } from './shared/fields.js'
+import { interfaceNameOf } from './shared/interfaceName.js'
 import { DRAFTS_FOLDER } from './shared/layout.js'
 import { isObject, kindOf } from './shared/objects.js'
 import { isTheme, pageHasTheme, type ResolvedTheme, type ThemeOption } from './shared/theme.js'
@@ -379,6 +380,7 @@ const resolveSections = (sections: GitPagesOptions['sections']): SectionDefiniti
     throw optionError('sections', 'expected a non-empty array', 'Define at least one section type.')
   }
   const slugs: string[] = []
+  const slugByInterfaceName = new Map<string, string>()
   sections.forEach((section, index) => {
     const at = `sections[${index}]`
     rejectUnknownKeys(
@@ -409,6 +411,16 @@ const resolveSections = (sections: GitPagesOptions['sections']): SectionDefiniti
         'Pass the name of the generated TypeScript interface.',
       )
     }
+    const interfaceName = interfaceNameOf(section)
+    const sameNameSlug = slugByInterfaceName.get(interfaceName)
+    if (sameNameSlug !== undefined) {
+      throw optionError(
+        `${where}.interfaceName`,
+        `"${interfaceName}" is also the interface name of section type "${sameNameSlug}"`,
+        'Set a different interfaceName on one of them.',
+      )
+    }
+    slugByInterfaceName.set(interfaceName, slug)
     if (section.summaryField !== undefined) {
       const names = dataFields(section.fields).map(({ name }) => name)
       if (!names.includes(section.summaryField)) {
