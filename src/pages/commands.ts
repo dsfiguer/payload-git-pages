@@ -5,7 +5,12 @@ import {
   type MessageKey,
 } from '../errors.js'
 import type { PageData } from '../payload/fieldEngine.js'
-import { cleanNote, NOTE_MAX_LENGTH, publishMessage } from '../shared/commitMessage.js'
+import {
+  cleanNote,
+  NOTE_MAX_LENGTH,
+  publishMessage,
+  RAW_NOTE_MAX_LENGTH,
+} from '../shared/commitMessage.js'
 import { normalizePage, serializeContent } from '../shared/content.js'
 import { type DraftFile, serializeDraft } from '../shared/draftFile.js'
 import { parseJsonBytes } from '../shared/json.js'
@@ -43,8 +48,8 @@ const invalidDraft = (path: string, key: MessageKey, params?: ErrorParams): GitP
 
 /** The note as one line, without CI skip tokens; `invalid` when longer than NOTE_MAX_LENGTH. */
 const checkedNote = (raw: string): string => {
-  const note = cleanNote(raw)
-  if (note.length > NOTE_MAX_LENGTH) {
+  const note = raw.length > RAW_NOTE_MAX_LENGTH ? null : cleanNote(raw)
+  if (note === null || note.length > NOTE_MAX_LENGTH) {
     throw invalidDraft('note', 'noteTooLong', { max: NOTE_MAX_LENGTH })
   }
   return note

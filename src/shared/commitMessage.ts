@@ -1,5 +1,8 @@
 export const NOTE_MAX_LENGTH = 200
 
+/** Longest raw note to clean: cleaning takes quadratic time on nested markers. */
+export const RAW_NOTE_MAX_LENGTH: number = NOTE_MAX_LENGTH * 4
+
 const SEPARATOR = String.raw`[\s_-]*`
 const TARGETS = [
   'ci',
@@ -22,7 +25,8 @@ const CI_SKIP_TOKENS = new RegExp(
  * An editor's change note as one line: whitespace collapsed, and the markers that stop a deploy
  * (`[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[skip netlify]`, `[CF-Pages-Skip]`,
  * `skip-checks: true`, with space, `-` or `_` between words) removed, repeatedly so a marker
- * nested in another cannot rebuild one. The caller rejects notes longer than NOTE_MAX_LENGTH.
+ * nested in another cannot rebuild one. The caller rejects raw notes longer than
+ * RAW_NOTE_MAX_LENGTH before, and cleaned ones longer than NOTE_MAX_LENGTH after.
  */
 export const cleanNote = (raw: unknown): string => {
   if (typeof raw !== 'string') {
