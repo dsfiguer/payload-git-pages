@@ -59,3 +59,24 @@ test('fields stay locked after a discard until the live content is back', async 
   await expect(heading).toBeEnabled({ timeout: 60_000 })
   await expect(heading).toHaveValue(published)
 })
+
+test('the browser Back button asks before dropping unsaved changes', async ({ page }) => {
+  const heading = `Unsaved ${Date.now()}`
+  const editorUrl = /\/admin\/site-pages\/home$/
+  await openEditor(page, '')
+  await page.getByRole('link', { name: 'Home', exact: true }).click()
+  await page.waitForURL(editorUrl)
+  await headingField(page).fill(heading)
+  const question = page.getByText('Leave without saving?')
+
+  await page.evaluate(() => window.history.back())
+  await expect(question).toBeVisible()
+  await page.getByRole('button', { name: 'Stay on this page' }).click()
+  await expect(question).toBeHidden()
+  await expect(page).toHaveURL(editorUrl)
+  await expect(headingField(page)).toHaveValue(heading)
+
+  await page.evaluate(() => window.history.back())
+  await page.getByRole('button', { name: 'Leave anyway' }).click()
+  await expect(page).toHaveURL(/\/admin\/site-pages\/?$/)
+})

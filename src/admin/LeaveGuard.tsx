@@ -14,8 +14,17 @@ type Destination = { href: string } | { locale: string }
 /** A click held back: where it leads, and the element to click again once the viewer agrees. */
 type HeldClick = { destination: Destination; element: Element }
 
+/** A press of the browser's Back or Forward button held back: the history entry it leads to. */
+type HeldTraversal = { entryKey: string }
+
 /** How long after the viewer agrees to leave that `beforeunload` stays quiet. */
 const LEAVING_MS = 1000
+
+/** Whether `href` is the current URL, whatever its anchor. */
+const isSamePage = (href: string): boolean => {
+  const { pathname, search } = new URL(href)
+  return pathname === window.location.pathname && search === window.location.search
+}
 
 /**
  * Where a click would take the admin away from the page: another admin page, or another locale
@@ -39,10 +48,7 @@ const destinationOf = (event: MouseEvent): Destination | null => {
   ) {
     return null
   }
-  const url = new URL(anchor.href)
-  const ignored =
-    url.origin !== window.location.origin ||
-    (url.pathname === window.location.pathname && url.search === window.location.search)
+  const ignored = new URL(anchor.href).origin !== window.location.origin || isSamePage(anchor.href)
   return ignored ? null : { href: anchor.href }
 }
 
@@ -53,7 +59,7 @@ export function LeaveGuard({ active }: { active: boolean }): React.JSX.Element {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const { openModal } = useModal()
-  const [held, setHeld] = useState<HeldClick | null>(null)
+  const [held, setHeld] = useState<HeldClick | HeldTraversal | null>(null)
   const leavingUntil = useRef(0)
 
   useEffect(() => {
@@ -75,10 +81,29 @@ export function LeaveGuard({ active }: { active: boolean }): React.JSX.Element {
         openModal(LEAVE_MODAL)
       }
     }
+    // Back and Forward. `popstate` is too late: Next's router hears it first. A move to another
+    // document cannot be cancelled here; `beforeunload` asks then. Browsers let a page cancel one
+    // Back press per click or key press, so pressing Back again at the question leaves.
+    const onNavigate = (event: NavigateEvent): void => {
+      if (
+        event.navigationType === 'traverse' &&
+        event.cancelable &&
+        !isLeaving() &&
+        !isSamePage(event.destination.url)
+      ) {
+        event.preventDefault()
+        setHeld({ entryKey: event.destination.key })
+        openModal(LEAVE_MODAL)
+      }
+    }
+    // Missing in browsers older than the Navigation API: Back and Forward do not ask there.
+    const navigation = 'navigation' in window ? window.navigation : null
     window.addEventListener('beforeunload', warn)
+    navigation?.addEventListener('navigate', onNavigate)
     document.addEventListener('click', onClick, true)
     return () => {
       window.removeEventListener('beforeunload', warn)
+      navigation?.removeEventListener('navigate', onNavigate)
       document.removeEventListener('click', onClick, true)
     }
   }, [active, openModal])
@@ -90,7 +115,9 @@ export function LeaveGuard({ active }: { active: boolean }): React.JSX.Element {
       return
     }
     leavingUntil.current = Date.now() + LEAVING_MS
-    if (held.element.isConnected) {
+    if ('entryKey' in held) {
+      window.navigation.traverseTo(held.entryKey)
+    } else if (held.element.isConnected) {
       held.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     } else if ('href' in held.destination) {
       window.location.assign(held.destination.href)
