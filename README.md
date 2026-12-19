@@ -102,6 +102,10 @@ Image uploads also need `sharp` in `buildConfig`.
 | Payload | Database                    |
 | ------- | --------------------------- |
 | 3.96.0  | SQLite, MongoDB, PostgreSQL |
+| 3.90.0  | SQLite                      |
+| 3.83.0  | SQLite                      |
+| 3.73.0  | SQLite                      |
+| 3.65.0  | SQLite                      |
 | 3.49.0  | SQLite                      |
 
 ## Recipes
