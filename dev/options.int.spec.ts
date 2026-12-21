@@ -207,3 +207,21 @@ test('the documented github recipes resolve: branch from the deploy, author: () 
   expect(github?.branch).toBe('main')
   expect(github?.author?.({ user: null })).toBeNull()
 })
+
+const getInstallationToken = async (): Promise<string> => 'ghs_installation'
+
+test('the documented GitHub App and Enterprise Server recipe resolves', async () => {
+  const config = await build({
+    github: {
+      apiUrl: 'https://github.example.com/api/v3',
+      branch: 'content',
+      repo: 'acme/site',
+      token: () => getInstallationToken(),
+    },
+  })
+  const github = getRuntime(config).options.github
+
+  expect(github?.apiUrl).toBe('https://github.example.com/api/v3')
+  expect(github?.branch).toBe('content')
+  expect(typeof github?.token).toBe('function')
+})

@@ -38,6 +38,12 @@ test.each([
   ['-filter unsets an earlier rule', '*.webp filter=lfs\n*.webp -filter', 'a.webp', false],
   ['!filter unsets an earlier rule', '*.webp filter=lfs\n*.webp !filter', 'a.webp', false],
   [
+    'the documented media exclusion unsets LFS for the media folder',
+    '*.webp filter=lfs diff=lfs merge=lfs -text\npublic/content-media/** -filter',
+    'public/content-media/hero.webp',
+    false,
+  ],
+  [
     'a line that does not mention filter keeps it',
     '*.webp filter=lfs\n*.webp -text',
     'a.webp',
