@@ -81,7 +81,7 @@ Runtime (same as old unless noted):
 - Images: JPEG, PNG, WebP, AVIF, GIF up to `media.maxBytes`; at most 64 megapixels, so a small file cannot claim more memory than the server has; scaled to `media.maxWidth`, metadata stripped via the config's `sharp` (animated stored as uploaded); content-hash file name; served by the admin route with nosniff and private cache; never deleted automatically.
 - Leaving the editor with unsaved changes asks first: links, the language menu, reloads, and the browser's Back and Forward. Back and Forward use the Navigation API, as Next's router hears `popstate` first; browsers without it do not ask, and a second Back press without a click or key press in between leaves.
 - Access: user of `admin.user` that passes its `access.admin`, then `access`. 401 without such a user; 403 when refused. Unreadable pages left out of the list.
-- `[skip ci]` prefix on draft, schedule, unschedule, discard and image commits when `github.skipCi`.
+- `[skip ci]` prefix on draft, schedule, unschedule, discard and image commits when `github.skipCi`. The README gives a recipe per host that skips builds by path (draft folders and media folder), for hosts that ignore `[skip ci]`; `dev/skipBuild.int.spec.ts` tests its Vercel and Netlify commands against the plugin's layout.
 - Dropped: legacy `_scheduled/` migration.
 
 Site exports (globals: see 3a):

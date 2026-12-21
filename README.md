@@ -187,6 +187,35 @@ schedule: { secret },
 
 Have a scheduler call `/api/git-pages/publish-due` with GET or POST and the header `Authorization: Bearer <secret>`. Each call publishes every draft that is due.
 
+### Skip builds for drafts and images
+
+Saving a draft, scheduling and uploading an image each make a commit that changes nothing on the live site. These commits start with `[skip ci]`. GitHub Actions, Netlify and Cloudflare Pages skip them. Vercel, Render, AWS Amplify and Coolify build them anyway.
+
+A publish commit always changes a page or global file. Tell your host to skip a build when a commit only touches these folders, and every host builds only on publish:
+
+- `content/pages/_drafts`
+- `content/globals/_drafts`
+- `public/content-media`
+
+Change the paths if you set `contentDir`, `globalsDir` or `media.dir`. With `github.dir`, they are inside that folder.
+
+Vercel: set Settings > Git > Ignored Build Step to this command. Exit code 0 skips the build.
+
+```sh
+git diff HEAD^ HEAD --quiet -- . ':!content/pages/_drafts' ':!content/globals/_drafts' ':!public/content-media'
+```
+
+Netlify: put the command in `netlify.toml`:
+
+```toml
+[build]
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ':!content/pages/_drafts' ':!content/globals/_drafts' ':!public/content-media'"
+```
+
+Cloudflare Pages and Workers Builds: add the three folders, each ending in `/*`, to the exclude list of Build watch paths. Pushes with 20 or more commits build anyway.
+
+Render: add them to the ignored paths of Build Filters. Coolify: set Watch Paths to `**` followed by the three folders, each starting with `!` and ending in `/**`. GitHub Actions: add them to `paths-ignore` of the `push` trigger.
+
 ### Remove a locale
 
 Remove it from `localization.locales`. Its values are ignored and stay in the page files, so adding the locale back restores them. A localized `json` field stored only for removed locales is the exception: its value cannot be told apart from plain JSON, so it is read as the default locale's value.
