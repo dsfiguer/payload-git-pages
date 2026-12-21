@@ -2,6 +2,7 @@ import sharp from 'sharp'
 import { expect, test } from 'vitest'
 
 import { resolveOptions } from '../src/options.js'
+import { actorOf } from '../src/pages/deps.js'
 import { uploadImage } from '../src/pages/media.js'
 import { createLayout } from '../src/shared/layout.js'
 import { createGitHubStorage } from '../src/storage/github.js'
@@ -123,6 +124,81 @@ test('tries again when the branch moved during the commit', async () => {
   await storage.commit(change)
 
   expect(attempts).toBe(2)
+})
+
+test.each([
+  [422, 'Protected branch update failed for refs/heads/release/site.'],
+  [409, 'Repository rule violations found\n\nChanges must be made through a pull request.'],
+])(
+  'a ref update that GitHub refuses with %i for a branch rule is not retried',
+  async (status, message) => {
+    let attempts = 0
+    const { storage } = fakeGitHub({
+      'PATCH /git/refs/heads/release/site': () => {
+        attempts++
+        return json({ message }, status)
+      },
+    })
+
+    await expect(storage.commit(change)).rejects.toMatchObject({
+      code: 'branch-protected',
+      params: { branch: 'release/site' },
+    })
+    expect(attempts).toBe(1)
+  },
+)
+
+test.each([
+  [422, 'Changes must be made through a pull request.', 'branch-protected'],
+  [
+    409,
+    'At least 1 approving review is required by reviewers with write access.',
+    'branch-protected',
+  ],
+  [422, 'Reference update failed', 'upstream'],
+])(
+  'a ref update refused with %i "%s" gives %s and is not retried',
+  async (status, message, code) => {
+    let attempts = 0
+    const { storage } = fakeGitHub({
+      'PATCH /git/refs/heads/release/site': () => {
+        attempts++
+        return json({ message }, status)
+      },
+    })
+
+    await expect(storage.commit(change)).rejects.toMatchObject({ code })
+    expect(attempts).toBe(1)
+  },
+)
+
+test('github.author decides the commit author', async () => {
+  const user = {
+    collection: 'users' as const,
+    createdAt: '',
+    email: 'ana@example.test',
+    id: 1,
+    updatedAt: '',
+  }
+  const commitAuthorFor = async (
+    author: (() => null) | (() => { email: string; name: string }) | undefined,
+  ) => {
+    const { github } = resolveOptions({
+      github: { author, repo: 'acme/site', token: 'token' },
+      pages: [{ slug: 'home', label: 'Home', sections: [] }],
+      sections: [{ slug: 'hero', fields: [], label: 'Hero' }],
+    })
+    const { sent, storage } = fakeGitHub()
+    await storage.commit({ ...change, author: actorOf(user, github?.author ?? null).author })
+    return sent('POST', '/git/commits')[0]?.author
+  }
+
+  expect(await commitAuthorFor(undefined)).toEqual({ email: 'ana@example.test', name: 'ana' })
+  expect(await commitAuthorFor(() => null)).toBeUndefined()
+  expect(await commitAuthorFor(() => ({ email: 'bot@example.test', name: 'Site bot' }))).toEqual({
+    email: 'bot@example.test',
+    name: 'Site bot',
+  })
 })
 
 test('reports the rate limit with the time to wait', async () => {

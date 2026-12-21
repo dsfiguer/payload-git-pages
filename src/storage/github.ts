@@ -57,16 +57,26 @@ const requireText = (value: unknown, what: string): string => {
   return value
 }
 
-// 422 also means a protected branch or a bad ref; only the race is worth retrying.
-const isRace = async (response: Response, pattern: RegExp): Promise<boolean> => {
-  if (response.status !== 422) {
+// GitHub's wording when branch protection or a ruleset refuses a ref update.
+const RULE_REFUSAL =
+  /protected (branch|ref)|rule violation|signature|status check|approving review|pull request|merge queue|not authorized to push|locked/i
+
+/**
+ * True when a refused ref update lost a race, the one refusal worth retrying. Any other 409 or 422
+ * throws: `branch-protected` when GitHub names a branch rule, else `upstream`.
+ */
+const isRace = async (response: Response, branch: string): Promise<boolean> => {
+  if (response.status !== 409 && response.status !== 422) {
     return false
   }
   const message = await messageOf(response)
-  if (!pattern.test(message)) {
-    throw new GitPagesError('upstream', {}, { cause: new Error(`GitHub answered 422: ${message}`) })
+  if (/fast.forward/i.test(message)) {
+    return true
   }
-  return true
+  const cause = new Error(`GitHub answered ${response.status}: ${message}`)
+  throw RULE_REFUSAL.test(message)
+    ? new GitPagesError('branch-protected', { branch }, { cause })
+    : new GitPagesError('upstream', {}, { cause })
 }
 
 const rowsOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
@@ -298,7 +308,7 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
         if (response.ok) {
           return
         }
-        if (!(await isRace(response, /fast.forward/i))) {
+        if (!(await isRace(response, branch))) {
           throw await failure(response)
         }
       }

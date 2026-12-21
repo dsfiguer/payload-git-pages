@@ -107,7 +107,7 @@ export const publishDue = async (deps: PageDeps, now: Date): Promise<PublishDueR
       const { candidate } = entry
       if (candidate.file.blocked) {
         result.blocked.push(entry.slug)
-      } else if (candidate.file.base !== candidate.live.sha) {
+      } else if (candidate.file.base !== candidate.live.contentSha) {
         toMark.push({ blocked: { reason: 'changed' }, candidate })
       } else {
         const invalid = await deps.engine.validate({

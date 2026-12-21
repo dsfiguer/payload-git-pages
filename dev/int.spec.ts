@@ -10,6 +10,8 @@ import { es } from 'payload/i18n/es'
 import sharp from 'sharp'
 import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 
+import { GitPagesError } from '../src/errors.js'
+import type { CommitAuthorFunction } from '../src/options.js'
 import { getRuntime } from '../src/runtime.js'
 import { devUser } from './helpers/credentials.js'
 import { databaseAdapter } from './helpers/databaseAdapter.js'
@@ -593,4 +595,294 @@ test('publish-due publishes a scheduled draft once its time has come', async () 
     sections: { hero: { heading: { en: 'Scheduled' } } },
   })
   expect(await exists(draftFile)).toBe(false)
+})
+
+/**
+ * Publishes the hero, then rewrites the live file as a formatter such as Prettier would: the same
+ * content, lists of text on one line. Returns the rewritten text.
+ */
+const formatLive = async (hero: Record<string, unknown>): Promise<string> => {
+  await request(
+    'POST',
+    '/pages/home/publish',
+    await saveBody({ heading: 'Welcome', ...hero }, { note: '' }),
+  )
+  return rewriteLive()
+}
+
+/** Rewrites the live file the way a formatter would, without changing its content. */
+const rewriteLive = async (): Promise<string> => {
+  const text = `${JSON.stringify(await readJson(liveFile), null, 2).replaceAll(
+    /\[[^[\]{}]+\]/g,
+    (list) =>
+      `[${list
+        .slice(1, -1)
+        .split(',')
+        .map((item) => item.trim())
+        .join(', ')}]`,
+  )}\n`
+  await fs.writeFile(liveFile, text)
+  return text
+}
+
+const tags = { tags: ['a', 'b'] }
+
+/** A formatter-rewritten live page, then a saved draft that differs from it. */
+const draftBesideFormattedLive = async (): Promise<string> => {
+  const formatted = await formatLive(tags)
+  expect(formatted).toContain('"tags": ["a", "b"]')
+  await request('POST', '/pages/home/draft', await saveBody({ heading: 'Draft', ...tags }))
+  expect(await exists(draftFile)).toBe(true)
+  return formatted
+}
+
+test('publishing a page that a formatter rewrote, with no change, only removes the draft', async () => {
+  const formatted = await draftBesideFormattedLive()
+
+  const result = await request(
+    'POST',
+    '/pages/home/publish',
+    await saveBody({ heading: 'Welcome', ...tags }, { note: '' }),
+  )
+
+  expect(result.status).toBe(200)
+  expect(await fs.readFile(liveFile, 'utf8')).toBe(formatted)
+  expect(await exists(draftFile)).toBe(false)
+})
+
+test('saving a draft equal to a formatter-rewritten live page removes the draft', async () => {
+  const formatted = await draftBesideFormattedLive()
+
+  const result = await request(
+    'POST',
+    '/pages/home/draft',
+    await saveBody({ heading: 'Welcome', ...tags }),
+  )
+
+  expect(result).toMatchObject({ body: { draft: null, saved: true }, status: 200 })
+  expect(await fs.readFile(liveFile, 'utf8')).toBe(formatted)
+  expect(await exists(draftFile)).toBe(false)
+})
+
+test('scheduling content equal to a formatter-rewritten live page is refused', async () => {
+  await formatLive(tags)
+
+  const result = await request(
+    'POST',
+    '/pages/home/schedule',
+    await saveBody(
+      { heading: 'Welcome', ...tags },
+      { note: '', publishAt: '2999-01-01T00:00:00.000Z' },
+    ),
+  )
+
+  expect(result).toMatchObject({ body: { code: 'invalid' }, status: 400 })
+  expect(JSON.stringify(result.body.errors)).toContain('Nothing to schedule')
+  expect(await exists(draftFile)).toBe(false)
+})
+
+test('an endpoint that fails with a 5xx error logs what GitHub answered', async () => {
+  const runtime = getRuntime(payload.config)
+  const { storage } = runtime
+  const cause = new Error('GitHub answered 500: upstream exploded')
+  runtime.storage = new Proxy(storage, {
+    get: (target, property) =>
+      property === 'kind'
+        ? target.kind
+        : () => Promise.reject(new GitPagesError('upstream', {}, { cause })),
+  })
+  const logged = vi.spyOn(payload.logger, 'error').mockImplementation(() => {})
+  onTestFinished(() => {
+    runtime.storage = storage
+    logged.mockRestore()
+  })
+
+  const result = await request('GET', '/pages/home')
+
+  expect(result.status).toBe(502)
+  expect(logged).toHaveBeenCalledWith(expect.objectContaining({ err: cause }))
+})
+
+test.each([
+  ['a name', { email: 'bot@example.test' }],
+  ['an email', { name: 'Site bot' }],
+  ['neither', {}],
+])(
+  'a github.author that returns %s missing logs a warning and commits as the token owner',
+  async (_, returned) => {
+    const runtime = getRuntime(payload.config)
+    runtime.options.github = {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an invalid author, on purpose
+      author: () => returned as ReturnType<CommitAuthorFunction>,
+      branch: 'main',
+      dir: '',
+      repo: 'acme/site',
+      skipCi: true,
+      token: 'token',
+    }
+    const warned = vi.spyOn(payload.logger, 'warn').mockImplementation(() => {})
+    onTestFinished(() => {
+      runtime.options.github = null
+      warned.mockRestore()
+    })
+
+    const scheduled = await request(
+      'POST',
+      '/pages/home/schedule',
+      await saveBody({ heading: 'Soon' }, { note: '', publishAt: '2999-01-01T00:00:00.000Z' }),
+    )
+
+    expect(scheduled.status).toBe(200)
+    expect(await readJson(draftFile)).toMatchObject({ author: null })
+    expect(warned).toHaveBeenCalledWith(expect.stringContaining('github.author returned object'))
+  },
+)
+
+test('a scheduled draft stores the github.author for its publish commit', async () => {
+  const runtime = getRuntime(payload.config)
+  runtime.options.github = {
+    author: () => ({ email: 'bot@example.test', name: 'Site bot' }),
+    branch: 'main',
+    dir: '',
+    repo: 'acme/site',
+    skipCi: true,
+    token: 'token',
+  }
+  onTestFinished(() => {
+    runtime.options.github = null
+  })
+
+  await request(
+    'POST',
+    '/pages/home/schedule',
+    await saveBody({ heading: 'Soon' }, { note: '', publishAt: '2999-01-01T00:00:00.000Z' }),
+  )
+
+  expect(await readJson(draftFile)).toMatchObject({
+    author: { email: 'bot@example.test', name: 'Site bot' },
+  })
+})
+
+test('a formatter rewriting the live page does not make a draft stale or block it from publishing', async () => {
+  const runtime = getRuntime(payload.config)
+  const { clock } = runtime
+  const publishAt = new Date(Date.now() + 60 * 60 * 1000)
+  await request(
+    'POST',
+    '/pages/home/publish',
+    await saveBody({ heading: 'Welcome', ...tags }, { note: '' }),
+  )
+  await request('POST', '/pages/home/draft', await saveBody({ heading: 'Draft', ...tags }))
+  await request(
+    'POST',
+    '/pages/home/schedule',
+    await saveBody(
+      { heading: 'Scheduled', ...tags },
+      { note: '', publishAt: publishAt.toISOString() },
+    ),
+  )
+  const formatted = await rewriteLive()
+  expect(formatted).toContain('"tags": ["a", "b"]')
+
+  const state = await request('GET', '/pages/home')
+  expect(state.body).toMatchObject({ draft: { stale: false }, status: 'scheduled' })
+
+  runtime.clock = () => publishAt
+  try {
+    const due = await request('POST', '/publish-due', {}, `Bearer ${scheduleSecret}`)
+    expect(due.body).toMatchObject({ blocked: [], published: ['home'] })
+  } finally {
+    runtime.clock = clock
+  }
+  expect(await readJson(liveFile)).toMatchObject({
+    sections: { hero: { heading: { en: 'Scheduled' } } },
+  })
+  expect(await exists(draftFile)).toBe(false)
+})
+
+test('a draft saved before a formatter rewrote the live page is not stale', async () => {
+  await request(
+    'POST',
+    '/pages/home/publish',
+    await saveBody({ heading: 'Welcome', ...tags }, { note: '' }),
+  )
+  await request('POST', '/pages/home/draft', await saveBody({ heading: 'Draft', ...tags }))
+  await rewriteLive()
+
+  const state = await request('GET', '/pages/home')
+
+  expect(state.body).toMatchObject({ draft: { stale: false }, status: 'draft' })
+})
+
+test('a github.author that throws logs a warning and commits as the token owner', async () => {
+  const runtime = getRuntime(payload.config)
+  runtime.options.github = {
+    author: () => {
+      throw new Error('no directory')
+    },
+    branch: 'main',
+    dir: '',
+    repo: 'acme/site',
+    skipCi: true,
+    token: 'token',
+  }
+  const warned = vi.spyOn(payload.logger, 'warn').mockImplementation(() => {})
+  onTestFinished(() => {
+    runtime.options.github = null
+    warned.mockRestore()
+  })
+
+  const scheduled = await request(
+    'POST',
+    '/pages/home/schedule',
+    await saveBody({ heading: 'Soon' }, { note: '', publishAt: '2999-01-01T00:00:00.000Z' }),
+  )
+
+  expect(scheduled.status).toBe(200)
+  expect(await readJson(draftFile)).toMatchObject({ author: null })
+  expect(warned).toHaveBeenCalledWith(expect.stringContaining('github.author threw: no directory'))
+})
+
+test('reading a page or the list never calls github.author', async () => {
+  const runtime = getRuntime(payload.config)
+  const author = vi.fn<CommitAuthorFunction>(() => null)
+  runtime.options.github = {
+    author,
+    branch: 'main',
+    dir: '',
+    repo: 'acme/site',
+    skipCi: true,
+    token: 'token',
+  }
+  onTestFinished(() => {
+    runtime.options.github = null
+  })
+
+  expect((await request('GET', '/pages/home')).status).toBe(200)
+  expect((await request('GET', '/pages')).status).toBe(200)
+  expect(author).not.toHaveBeenCalled()
+
+  await request('POST', '/pages/home/draft', await saveBody({ heading: 'Draft' }))
+  expect(author).toHaveBeenCalled()
+})
+
+test('the page list does not show a scheduled draft as needing review after a formatter rewrote the live page', async () => {
+  await request(
+    'POST',
+    '/pages/home/publish',
+    await saveBody({ heading: 'Welcome', ...tags }, { note: '' }),
+  )
+  await request(
+    'POST',
+    '/pages/home/schedule',
+    await saveBody(
+      { heading: 'Scheduled', ...tags },
+      { note: '', publishAt: '2999-01-01T00:00:00.000Z' },
+    ),
+  )
+  await rewriteLive()
+
+  expect(await request('GET', '/pages')).toMatchObject({
+    body: { pages: [{ slug: 'home', status: 'scheduled' }] },
+  })
 })

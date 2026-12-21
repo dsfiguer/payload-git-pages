@@ -6,6 +6,7 @@ export type ErrorCode =
   | 'bad-request'
   | 'bad-secret'
   | 'branch-busy'
+  | 'branch-protected'
   | 'disabled'
   | 'forbidden'
   | 'github-auth'
@@ -42,6 +43,7 @@ const errorTable: Record<ErrorCode, { i18nKey: ErrorKey; status: number }> = {
   'bad-request': { i18nKey: 'errorBadRequest', status: 400 },
   'bad-secret': { i18nKey: 'errorBadSecret', status: 401 },
   'branch-busy': { i18nKey: 'errorBranchBusy', status: 409 },
+  'branch-protected': { i18nKey: 'errorBranchProtected', status: 502 },
   disabled: { i18nKey: 'disabled', status: 404 },
   forbidden: { i18nKey: 'errorForbidden', status: 403 },
   'github-auth': { i18nKey: 'errorGithubAuth', status: 502 },

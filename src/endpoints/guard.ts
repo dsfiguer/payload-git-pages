@@ -17,9 +17,19 @@ export type RouteContext<Page extends SiteDocument | null> = {
   t: GitPagesT
 }
 
-/** The response of a GitPagesError in the request's language. */
-export const failure = (req: PayloadRequest, error: GitPagesError): Response =>
-  errorResponse(error, gitPagesT(req.t))
+/**
+ * The response of a GitPagesError in the request's language. Server-side failures are logged with
+ * their cause (GitHub's answer, the file system error), as the editor sees only a short message.
+ */
+export const failure = (req: PayloadRequest, error: GitPagesError): Response => {
+  if (error.status >= 500) {
+    req.payload.logger.error({
+      err: error.cause ?? error,
+      msg: `[@dsfiguer/payload-git-pages] ${error.message}`,
+    })
+  }
+  return errorResponse(error, gitPagesT(req.t))
+}
 
 /**
  * Turns the errors a handler throws into responses; others are left to Payload. Disabled
@@ -68,8 +78,15 @@ const guarded =
           throw new GitPagesError('forbidden')
         }
       }
+      let actor: Actor | undefined
       return handle({
-        actor: actorOf(req.user),
+        // Built on first use: it runs the host's `github.author`, which only writes need.
+        get actor() {
+          actor ??= actorOf(req.user, runtime.options.github?.author ?? null, (message) =>
+            req.payload.logger.warn(message),
+          )
+          return actor
+        },
         deps: createPageDeps(runtime, req.payload, req),
         page,
         req,

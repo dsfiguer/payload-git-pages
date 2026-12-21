@@ -1,6 +1,6 @@
 import { gitPages, type GitPagesOptions, imageField } from '@dsfiguer/payload-git-pages'
 import { buildConfig } from 'payload'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 
 import { getRuntime } from '../src/runtime.js'
 import { databaseAdapter } from './helpers/databaseAdapter.js'
@@ -81,6 +81,11 @@ test.each([
     '[@dsfiguer/payload-git-pages] access: expected a function, received boolean. Pass ({ action, kind, page, req }) => boolean.',
   ],
   [
+    'a github.author that is not a function',
+    { github: { author: 'bot', repo: 'acme/site', token: 'token' } },
+    '[@dsfiguer/payload-git-pages] github.author: expected a function, received string. Pass ({ user }) => ({ name, email }), or () => null to commit as the token owner.',
+  ],
+  [
     'a malformed GitHub repo',
     { github: { repo: 'site', token: 'token' } },
     '[@dsfiguer/payload-git-pages] github.repo: "site" is not owner/name. Example: \'acme/site\'.',
@@ -129,4 +134,26 @@ test.each([
   expect(getRuntime(config).options.preview.draftUrl?.({ locale: null, slug: 'about-us' })).toBe(
     draftUrl,
   )
+})
+
+const githubOptions = (): Record<string, unknown> => ({
+  github: {
+    author: () => null,
+    branch: process.env.VERCEL_GIT_COMMIT_REF || 'main',
+    repo: 'acme/site',
+    token: 'github-token',
+  },
+})
+
+const resolvedGitHub = async () => getRuntime(await build(githubOptions())).options.github
+
+test('the documented github recipes resolve: branch from the deploy, author: () => null', async () => {
+  vi.stubEnv('VERCEL_GIT_COMMIT_REF', 'feature/new-hero')
+  expect((await resolvedGitHub())?.branch).toBe('feature/new-hero')
+  vi.stubEnv('VERCEL_GIT_COMMIT_REF', '')
+  const github = await resolvedGitHub()
+  vi.unstubAllEnvs()
+
+  expect(github?.branch).toBe('main')
+  expect(github?.author?.({ user: null })).toBeNull()
 })

@@ -15,6 +15,7 @@ export type {
   AccessAction,
   AccessArgs,
   AdminOptions,
+  CommitAuthorFunction,
   GitHubOptions,
   GitPagesOptions,
   LinksExtraFunction,
@@ -28,6 +29,7 @@ export type {
 } from './options.js'
 export type { GitPagesTranslations } from './translations.js'
 export type {
+  Author,
   GlobalContent,
   GlobalDefinition,
   ImageValue,

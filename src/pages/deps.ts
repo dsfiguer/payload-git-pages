@@ -1,10 +1,10 @@
 import type { Payload, PayloadRequest } from 'payload'
 
-import type { ResolvedOptions } from '../options.js'
+import type { CommitAuthorFunction, ResolvedOptions } from '../options.js'
 import type { FieldEngine, RequestContext } from '../payload/fieldEngine.js'
 import type { Runtime } from '../runtime.js'
 import { createLayout, type Layout } from '../shared/layout.js'
-import { asObject } from '../shared/objects.js'
+import { asObject, isObject, kindOf } from '../shared/objects.js'
 import { documentTheme, type ResolvedTheme } from '../shared/theme.js'
 import type { StoragePort } from '../storage/port.js'
 import type { Author, Localization, SiteDocument } from '../types.js'
@@ -61,14 +61,55 @@ export const createPageDeps = (
 /** Who performs an action: `name` goes into the draft file, `author` into the commit. */
 export type Actor = { author: Author | undefined; name: string }
 
-/** The user's name, else the local part of their email, else ''; the author needs an email. */
-export const actorOf = (user: unknown): Actor => {
+const isFilled = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() !== ''
+
+/** What `github.author` returned, as a commit author; undefined commits as the token's owner. */
+const configuredAuthor = (
+  commitAuthor: CommitAuthorFunction,
+  user: PayloadRequest['user'],
+  warn: (message: string) => void,
+): Author | undefined => {
+  let author: unknown
+  try {
+    author = commitAuthor({ user })
+  } catch (error) {
+    warn(
+      `[@dsfiguer/payload-git-pages] github.author threw: ${error instanceof Error ? error.message : String(error)}. Committing as the token's owner.`,
+    )
+    return undefined
+  }
+  if (author === null) {
+    return undefined
+  }
+  if (isObject(author) && isFilled(author.name) && isFilled(author.email)) {
+    return { email: author.email, name: author.name }
+  }
+  warn(
+    `[@dsfiguer/payload-git-pages] github.author returned ${kindOf(author)}, not { name, email } with both filled in or null. Committing as the token's owner.`,
+  )
+  return undefined
+}
+
+/**
+ * `name` is the user's name, else the local part of their email, else ''. `author` is what
+ * `commitAuthor` returns for the user when it is set, else the user's name and email; a user
+ * without an email has none.
+ */
+export const actorOf = (
+  user: PayloadRequest['user'],
+  commitAuthor: CommitAuthorFunction | null = null,
+  warn: (message: string) => void = () => {},
+): Actor => {
   const { email, name } = asObject(user)
-  const address = typeof email === 'string' && email !== '' ? email : null
-  const displayName =
-    typeof name === 'string' && name.trim() !== '' ? name : (address?.split('@')[0] ?? '')
+  const address = isFilled(email) ? email : null
+  const displayName = isFilled(name) ? name : (address?.split('@')[0] ?? '')
   return {
-    author: address ? { email: address, name: displayName } : undefined,
+    author: commitAuthor
+      ? configuredAuthor(commitAuthor, user, warn)
+      : address
+        ? { email: address, name: displayName }
+        : undefined,
     name: displayName,
   }
 }

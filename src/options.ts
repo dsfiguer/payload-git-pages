@@ -10,6 +10,7 @@ import { DRAFTS_FOLDER } from './shared/layout.js'
 import { isObject, kindOf } from './shared/objects.js'
 import { isTheme, pageHasTheme, type ResolvedTheme, type ThemeOption } from './shared/theme.js'
 import type {
+  Author,
   DocumentKind,
   GlobalDefinition,
   PageDefinition,
@@ -39,7 +40,18 @@ export type AccessFunction = (args: AccessArgs) => boolean | Promise<boolean>
 
 export type PreviewUrlFunction = (args: { locale: null | string; slug: string }) => string
 
+/**
+ * The commit author of an editor's change, or null to commit as the token's owner. Also stored in
+ * a scheduled draft as the author of its publish commit.
+ */
+export type CommitAuthorFunction = (args: { user: PayloadRequest['user'] }) => Author | null
+
 export type GitHubOptions = {
+  /**
+   * Commit author of each change. Defaults to the editor's name and email; return null to keep
+   * editors' emails out of a public repo's history.
+   */
+  author?: CommitAuthorFunction
   /** Live branch; commits go here. Defaults to `main`. */
   branch?: string
   /** Site folder inside the repo, for monorepos. Defaults to the repo root. */
@@ -160,7 +172,9 @@ export type GitPagesOptions = {
   theme?: ThemeOption
 }
 
-export type ResolvedGitHubOptions = Required<GitHubOptions>
+export type ResolvedGitHubOptions = Required<Omit<GitHubOptions, 'author'>> & {
+  author: CommitAuthorFunction | null
+}
 
 /** A global with its preview page filled in. */
 export type ResolvedGlobal = GlobalDefinition & { previewPage: string }
@@ -214,7 +228,7 @@ const defaults = {
 const validKeys = {
   admin: ['groupLabel'],
   breakpoint: ['height', 'label', 'width'],
-  github: ['branch', 'dir', 'repo', 'skipCi', 'token'],
+  github: ['author', 'branch', 'dir', 'repo', 'skipCi', 'token'],
   global: ['label', 'previewPage', 'sections', 'slug'],
   media: ['dir', 'maxBytes', 'maxWidth', 'publicPath'],
   options: [
@@ -701,7 +715,21 @@ const resolveGitHub = (github: GitHubOptions | undefined): null | ResolvedGitHub
     expectObject('github', github, 'Pass { repo, token }.'),
     validKeys.github,
   )
-  const { branch = defaults.branch, dir = '', repo, skipCi = defaults.skipCi, token } = github
+  const {
+    author,
+    branch = defaults.branch,
+    dir = '',
+    repo,
+    skipCi = defaults.skipCi,
+    token,
+  } = github
+  if (author !== undefined && typeof author !== 'function') {
+    throw optionError(
+      'github.author',
+      `expected a function, received ${kindOf(author)}`,
+      'Pass ({ user }) => ({ name, email }), or () => null to commit as the token owner.',
+    )
+  }
   if (typeof repo !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(repo)) {
     throw optionError(
       'github.repo',
@@ -730,7 +758,14 @@ const resolveGitHub = (github: GitHubOptions | undefined): null | ResolvedGitHub
       'Pass true or false.',
     )
   }
-  return { branch, dir: relativePath('github.dir', dir, true), repo, skipCi, token }
+  return {
+    author: author ?? null,
+    branch,
+    dir: relativePath('github.dir', dir, true),
+    repo,
+    skipCi,
+    token,
+  }
 }
 
 const resolveMedia = (media: MediaOptions = {}): ResolvedOptions['media'] => {

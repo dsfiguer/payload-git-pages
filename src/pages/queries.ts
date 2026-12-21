@@ -95,7 +95,8 @@ export const loadPage = async (deps: PageDeps, page: SiteDocument): Promise<Page
     stored.file ? stored.file.content : live.raw,
     deps.localization,
   )
-  const draft = stored.file && stored.sha ? draftStateOf(stored.file, stored.sha, live.sha) : null
+  const draft =
+    stored.file && stored.sha ? draftStateOf(stored.file, stored.sha, live.contentSha) : null
   const draftUnreadable = stored.sha !== null && stored.file === null
   return {
     content,
@@ -144,7 +145,9 @@ export const listDocuments = async (
       hasLive.has(slug) ? storage.uncommitted(layout.liveFile({ kind, slug })) : null,
     ])
     const draft =
-      stored?.file && stored.sha ? draftStateOf(stored.file, stored.sha, live?.sha ?? null) : null
+      stored?.file && stored.sha
+        ? draftStateOf(stored.file, stored.sha, live?.contentSha ?? null)
+        : null
     return {
       label,
       publishAt: draft?.publishAt ?? null,

@@ -20,7 +20,7 @@ import type { FileChange } from '../storage/port.js'
 import { formatMessage, gitPagesEn } from '../translations.js'
 import type { SiteDocument, StoredContent } from '../types.js'
 import type { Actor, PageDeps } from './deps.js'
-import { draftStateOf, encodeText, type LiveFile, readDraft, readLive } from './files.js'
+import { draftStateOf, encodeText, type LiveFile, liveHolds, readDraft, readLive } from './files.js'
 
 export type SaveInput = {
   /** One locale's page data, as the form holds it, with the page's `theme` when it has one (a global has no `seo` or `theme`). */
@@ -157,7 +157,7 @@ export const saveDraft = async (
     message: `Draft: ${page.label}`,
     quiet: true,
   }
-  if (blobSha(encodeText(json)) === live.sha) {
+  if (liveHolds(live, json)) {
     if (!draftSha) {
       return { draft: null, saved: false }
     }
@@ -165,13 +165,13 @@ export const saveDraft = async (
     return { draft: null, saved: true }
   }
   if (draft && draftSha && serializeContent(draft.content) === json) {
-    return { draft: draftStateOf(draft, draftSha, live.sha), saved: false }
+    return { draft: draftStateOf(draft, draftSha, live.contentSha), saved: false }
   }
   // A restored version starts a fresh plain draft: an old schedule and note do not carry over.
   const kept = input.from ? null : draft
   const file: DraftFile = {
     author: actor.author ?? null,
-    base: kept ? kept.base : live.sha,
+    base: kept ? kept.base : live.contentSha,
     blocked: null,
     by: actor.name,
     content,
@@ -180,7 +180,7 @@ export const saveDraft = async (
   }
   const bytes = encodeText(serializeDraft(file))
   await deps.storage.commit({ ...base, files: [putFile(draftPath, bytes)] })
-  return { draft: draftStateOf(file, blobSha(bytes), live.sha), saved: true }
+  return { draft: draftStateOf(file, blobSha(bytes), live.contentSha), saved: true }
 }
 
 /**
@@ -196,16 +196,16 @@ export const publishPage = async (
 ): Promise<{ saved: boolean; sha: null | string }> => {
   const note = checkedNote(input.note)
   const { draftSha, json, live } = await buildPage(deps, page, input, 'always', true)
-  const bytes = encodeText(json)
-  const sha = blobSha(bytes)
-  if (sha === live.sha && !draftSha) {
-    return { saved: false, sha }
+  const unchanged = liveHolds(live, json)
+  if (unchanged && !draftSha) {
+    return { saved: false, sha: live.sha }
   }
+  const bytes = encodeText(json)
   const pageFile = deps.layout.liveFile(page)
   const draftFile = deps.layout.draftFile(page)
   // The page before its draft, so a failure in between never loses the draft's content.
   const files = [
-    ...(sha === live.sha ? [] : [putFile(pageFile, bytes)]),
+    ...(unchanged ? [] : [putFile(pageFile, bytes)]),
     ...(draftSha ? [putFile(draftFile, null)] : []),
   ]
   await deps.storage.commit({
@@ -213,9 +213,9 @@ export const publishPage = async (
     expect: { [pageFile]: live.sha, [draftFile]: draftSha },
     files,
     message: publishMessage(note, page.label),
-    quiet: sha === live.sha,
+    quiet: unchanged,
   })
-  return { saved: true, sha }
+  return { saved: true, sha: unchanged ? live.sha : blobSha(bytes) }
 }
 
 /**
@@ -237,13 +237,13 @@ export const schedulePage = async (
   }
   const note = checkedNote(input.note)
   const { content, draftSha, json, live } = await buildPage(deps, page, input, 'always', true)
-  if (blobSha(encodeText(json)) === live.sha) {
+  if (liveHolds(live, json)) {
     throw invalidDraft('data', 'nothingToSchedule')
   }
   const publishAt = new Date(time).toISOString()
   const file: DraftFile = {
     author: actor.author ?? null,
-    base: live.sha,
+    base: live.contentSha,
     blocked: null,
     by: actor.name,
     content,
@@ -259,7 +259,7 @@ export const schedulePage = async (
     message: `Schedule ${page.label} for ${publishAt}`,
     quiet: true,
   })
-  return { draft: draftStateOf(file, blobSha(bytes), live.sha) }
+  return { draft: draftStateOf(file, blobSha(bytes), live.contentSha) }
 }
 
 type DraftAction = { expectedDraftSha: null | string }
@@ -291,7 +291,7 @@ export const unschedulePage = async (
     throw invalidDraft('data', 'draftUnreadableAction')
   }
   if (stored.file.publishAt === null) {
-    return { draft: draftStateOf(stored.file, stored.sha, live.sha) }
+    return { draft: draftStateOf(stored.file, stored.sha, live.contentSha) }
   }
   const file: DraftFile = { ...stored.file, blocked: null, publishAt: null }
   const bytes = encodeText(serializeDraft(file))
@@ -303,7 +303,7 @@ export const unschedulePage = async (
     message: `Unschedule ${page.label}`,
     quiet: true,
   })
-  return { draft: draftStateOf(file, blobSha(bytes), live.sha) }
+  return { draft: draftStateOf(file, blobSha(bytes), live.contentSha) }
 }
 
 /**

@@ -12,6 +12,8 @@ export const gitPagesEn = {
   errorBadRequest: 'Invalid request body.',
   errorBadSecret: 'The publish-due secret is wrong.',
   errorBranchBusy: 'The branch kept changing while saving. Try again.',
+  errorBranchProtected:
+    "GitHub's rules for branch {{branch}} refused the commit. Let the token bypass them, or set github.branch to a branch without them.",
   errorForbidden: 'You are not allowed to do this.',
   errorGithubAuth: 'GitHub refused the token. Check that it can read and write {{repo}}.',
   errorGithubNotFound: "GitHub can't find {{repo}} or branch {{branch}}.",
