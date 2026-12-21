@@ -77,6 +77,7 @@ Image uploads also need `sharp` in `buildConfig`.
 | `links.extra`         | `({ locale, req }) => LinkTarget[] \| Promise<LinkTarget[]>`   | none                                                | More `{ label, url }` entries for the link field's URL picker.                                                                                                                |
 | `links.pageUrl`       | `({ locale, slug }) => string`                                 | `/` for `home`, `/<slug>` otherwise                 | Path of each page, offered in the URL picker.                                                                                                                                 |
 | `disabled`            | `boolean`                                                      | `false`                                             | Turns the plugin's behaviour off. Its collection, views and import map entries stay registered.                                                                               |
+| `github.author`       | `({ user }) => { name, email } \| null`                        | the editor's name and email                         | Commit author of each change. `null` commits as the token's owner. A bad return or a throw logs a warning and commits as the token's owner.                                   |
 | `github.branch`       | `string`                                                       | `'main'`                                            | Live branch. Commits go here.                                                                                                                                                 |
 | `github.dir`          | `string`                                                       | repo root                                           | Site folder inside the repo, for monorepos.                                                                                                                                   |
 | `github.repo`         | `string`                                                       | required with `github`                              | The repo as `owner/name`. Setting `github` saves pages and images as commits instead of local files.                                                                          |
@@ -187,6 +188,30 @@ schedule: { secret },
 
 Have a scheduler call `/api/git-pages/publish-due` with GET or POST and the header `Authorization: Bearer <secret>`. Each call publishes every draft that is due.
 
+### Save content from preview deploys
+
+A preview deploy of a feature branch runs that branch's sections. With `github.branch` left at `main`, it writes content shaped for unreleased code to the live branch. Take the branch from the deploy instead:
+
+```ts
+branch: process.env.VERCEL_GIT_COMMIT_REF || 'main',
+```
+
+Content commits from the preview then land on the feature branch and merge with the code.
+
+Drafts and scheduled drafts on that branch merge too. Discard them before merging, or production's scheduler publishes them.
+
+Leave `github` out of local development configs, so a local admin never writes to the live branch.
+
+### Keep editors' emails out of a public repo
+
+Commits carry the editor's name and email by default. To commit as the token's owner instead, set this inside `github`:
+
+```ts
+author: () => null,
+```
+
+Drafts, scheduled changes and uploaded images are commits too. A public repo shows them before they go live, and draft files hold the editor's name. Use a private repo for unpublished content.
+
 ### Skip builds for drafts and images
 
 Saving a draft, scheduling and uploading an image each make a commit that changes nothing on the live site. These commits start with `[skip ci]`. GitHub Actions, Netlify and Cloudflare Pages skip them. Vercel, Render, AWS Amplify and Coolify build them anyway.
@@ -216,6 +241,10 @@ Cloudflare Pages and Workers Builds: add the three folders, each ending in `/*`,
 
 Render: add them to the ignored paths of Build Filters. Coolify: set Watch Paths to `**` followed by the three folders, each starting with `!` and ending in `/**`. GitHub Actions: add them to `paths-ignore` of the `push` trigger.
 
+### Format the repo with Prettier
+
+The plugin writes JSON with every array expanded. Prettier and similar formatters rewrite it. The plugin reads a reformatted file as unchanged. Still, add `content/pages` and `content/globals` to `.prettierignore`, so `prettier --check` passes and a publish does not reformat the files back. Change the paths if you set `contentDir` or `globalsDir`; with `github.dir`, they are inside that folder.
+
 ### Remove a locale
 
 Remove it from `localization.locales`. Its values are ignored and stay in the page files, so adding the locale back restores them. A localized `json` field stored only for removed locales is the exception: its value cannot be told apart from plain JSON, so it is read as the default locale's value.
@@ -225,6 +254,10 @@ Remove it from `localization.locales`. Its values are ignored and stay in the pa
 ### `GitHub refused the token. Check that it can read and write <repo>.`
 
 Give the token Contents read and write access to the repo in `github.repo`.
+
+### `GitHub's rules for branch <branch> refused the commit. Let the token bypass them, or set github.branch to a branch without them.`
+
+The branch has protection or a ruleset, such as required pull requests, reviews, checks or signed commits. Add the token's owner or GitHub App to the bypass list. Or point `github.branch` at a branch without those rules and merge it into the live branch. The server log has GitHub's full answer.
 
 ### `This page was changed since you opened it. Reload to see the latest.`
 
