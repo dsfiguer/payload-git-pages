@@ -1,11 +1,17 @@
-import sharp from 'sharp'
-import { expect, test } from 'vitest'
+import fs from 'node:fs/promises'
+import nodePath from 'node:path'
 
+import sharp from 'sharp'
+import { expect, test, vi } from 'vitest'
+
+import { GitPagesError } from '../src/errors.js'
 import { resolveOptions } from '../src/options.js'
 import { actorOf } from '../src/pages/deps.js'
 import { uploadImage } from '../src/pages/media.js'
 import { createLayout } from '../src/shared/layout.js'
-import { createGitHubStorage } from '../src/storage/github.js'
+import { createGitHubStorage, type GitHubStorageOptions } from '../src/storage/github.js'
+import { createLocalStorage } from '../src/storage/local.js'
+import { temporaryDirectory } from './helpers/temporaryDirectory.js'
 
 type Call = { body: Record<string, unknown>; method: string; path: string }
 
@@ -46,6 +52,7 @@ const fakeGitHub = (overrides: Record<string, () => Response> = {}) => {
     return Promise.resolve(answer ? answer() : json({ message: 'Not Found' }, 404))
   }
   const storage = createGitHubStorage({
+    apiUrl: 'https://api.github.com',
     branch: 'release/site',
     dir: 'site',
     fetch,
@@ -248,6 +255,7 @@ test('keeps at most 16 MB of answers, dropping the oldest first', async () => {
   const content = 'A'.repeat(200 * 1024)
   const notModified: string[] = []
   const storage = createGitHubStorage({
+    apiUrl: 'https://api.github.com',
     branch: 'main',
     dir: '',
     fetch: (input, init) => {
@@ -273,4 +281,194 @@ test('keeps at most 16 MB of answers, dropping the oldest first', async () => {
   await storage.read('0.json')
 
   expect(notModified).toEqual(['/repos/acme/site/contents/99.json'])
+})
+
+/** A storage whose requests are recorded: the bearer and the URL of each. */
+const recordingStorage = (
+  token: GitHubStorageOptions['token'],
+  apiUrl = 'https://api.github.com',
+  answers: Record<string, () => Response> = {},
+) => {
+  const requests: { bearer: null | string; url: string }[] = []
+  const storage = createGitHubStorage({
+    apiUrl,
+    branch: 'main',
+    dir: '',
+    fetch: (input, init) => {
+      const url = input instanceof Request ? input.url : String(input)
+      requests.push({ bearer: new Headers(init?.headers).get('authorization'), url })
+      const { pathname } = new URL(url)
+      const route = pathname.replace(/^.*\/repos\/acme\/site/, '')
+      const answer = answers[`${init?.method ?? 'GET'} ${route}`]
+      return Promise.resolve(
+        answer
+          ? answer()
+          : route === '/git/ref/heads/main'
+            ? json({ object: { sha: 'head-sha' } })
+            : json({ type: 'file', content: btoa('{}'), encoding: 'base64', sha: 'file-sha' }),
+      )
+    },
+    repo: 'acme/site',
+    skipCi: true,
+    token,
+  })
+  return { requests, storage }
+}
+
+test('a token function runs once per request to the plugin and its token is the bearer', async () => {
+  const getToken = vi.fn<() => string>(() => 'ghs_installation-token')
+  const { requests, storage } = recordingStorage(getToken)
+
+  const view = storage.forRequest?.()
+  await view?.read('a.json')
+  await view?.read('b.json')
+  await view?.list('content')
+
+  expect(getToken).toHaveBeenCalledTimes(1)
+  expect(requests.length).toBeGreaterThan(2)
+  expect(new Set(requests.map(({ bearer }) => bearer))).toEqual(
+    new Set(['Bearer ghs_installation-token']),
+  )
+
+  await storage.forRequest?.().read('a.json')
+  expect(getToken).toHaveBeenCalledTimes(2)
+})
+
+test('a token function gives the token it returns at each request, never an older one', async () => {
+  let current = 'ghs_first'
+  const { requests, storage } = recordingStorage(() => current)
+
+  await storage.forRequest?.().read('a.json')
+  current = 'ghs_second'
+  await storage.forRequest?.().read('a.json')
+
+  expect(requests.map(({ bearer }) => bearer)).toEqual(
+    expect.arrayContaining(['Bearer ghs_first', 'Bearer ghs_second']),
+  )
+  expect(requests.at(-1)?.bearer).toBe('Bearer ghs_second')
+})
+
+const secretToken = 'ghs_secret-value-123'
+
+test.each([
+  ['throws', () => Promise.reject(new Error('vault is down')), 'vault is down'],
+  ['returns nothing', () => '', 'github.token gave an empty value'],
+  ['returns spaces', () => '   ', 'github.token gave an empty value'],
+  ['returns a line break', () => `${secretToken}\nX-Evil: 1`, 'a token never has'],
+  ['returns a carriage return', () => `${secretToken}\r`, 'a token never has'],
+  ['returns a NUL', () => `${secretToken}\0`, 'a token never has'],
+])(
+  'a token function that %s fails with github-auth and never logs the token',
+  async (_, getToken, cause) => {
+    const { requests, storage } = recordingStorage(getToken)
+
+    const failure: unknown = await storage
+      .forRequest?.()
+      .read('a.json')
+      .catch((error: unknown) => error)
+
+    if (!(failure instanceof GitPagesError)) {
+      throw new TypeError('expected a GitPagesError')
+    }
+    expect(failure).toMatchObject({ code: 'github-auth', params: { repo: 'acme/site' } })
+    expect(String(failure.cause)).toContain(cause)
+    expect(JSON.stringify([String(failure.cause), failure.message])).not.toContain(secretToken)
+    expect(requests).toEqual([])
+  },
+)
+
+test('github.apiUrl sends every request to that base, with its trailing slash trimmed', async () => {
+  const { github } = resolveOptions({
+    github: { apiUrl: 'https://ghe.example.com/api/v3//', repo: 'acme/site', token: 'token' },
+    pages: [{ slug: 'home', label: 'Home', sections: [] }],
+    sections: [{ slug: 'hero', fields: [], label: 'Hero' }],
+  })
+  expect(github?.apiUrl).toBe('https://ghe.example.com/api/v3')
+  const { requests, storage } = recordingStorage('token', github?.apiUrl)
+
+  await storage.read('content/home.json')
+  await storage.commit({ ...change, expect: { 'content/home.json': 'file-sha' } }).catch(() => {})
+
+  expect(requests.length).toBeGreaterThan(1)
+  for (const { url } of requests) {
+    expect(url.startsWith('https://ghe.example.com/api/v3/repos/acme/site/')).toBe(true)
+  }
+})
+
+const lfsRules = '*.webp filter=lfs diff=lfs merge=lfs -text\n'
+
+const uploadOnGitHub = async (attributes: null | string) => {
+  const options = resolveOptions({
+    pages: [{ slug: 'home', label: 'Home', sections: [] }],
+    sections: [{ slug: 'hero', fields: [], label: 'Hero' }],
+  })
+  const layout = createLayout({ contentDir: '', globalsDir: '', mediaDir: options.media.dir })
+  const bytes = new Uint8Array(
+    await sharp({ create: { background: '#336699', channels: 3, height: 10, width: 20 } })
+      .webp()
+      .toBuffer(),
+  )
+  const github = fakeGitHub({
+    'GET /contents/site/.gitattributes': () =>
+      attributes === null
+        ? json({ message: 'Not Found' }, 404)
+        : json({ type: 'file', content: btoa(attributes), encoding: 'base64', sha: 'attr-sha' }),
+    'GET /git/trees/release/site:site/public/content-media': () => json({ tree: [] }),
+  })
+  const uploaded = await uploadImage(
+    { layout, options, sharp, storage: github.storage },
+    { author: undefined, name: '' },
+    bytes,
+  ).then(
+    (image) => ({ error: undefined, image }),
+    (error: unknown) => ({ error, image: undefined }),
+  )
+  return { ...github, ...uploaded }
+}
+
+test('an image upload that .gitattributes sends to LFS is refused and nothing is committed', async () => {
+  const { error, sent } = await uploadOnGitHub(lfsRules)
+
+  expect(error).toBeInstanceOf(GitPagesError)
+  expect(error).toMatchObject({ code: 'lfs-tracked' })
+  expect(sent('POST', '/git/blobs')).toEqual([])
+  expect(sent('POST', '/git/commits')).toEqual([])
+  expect(sent('PATCH', '/git/refs/heads/release/site')).toEqual([])
+})
+
+test.each([
+  ['no .gitattributes', null],
+  ['a .gitattributes with another rule', '*.psd filter=lfs diff=lfs merge=lfs -text\n'],
+  ['a rule that unsets the filter', `${lfsRules}*.webp -filter\n`],
+])('an image upload still commits with %s', async (_, attributes) => {
+  const { error, image, sent } = await uploadOnGitHub(attributes)
+
+  expect(error).toBeUndefined()
+  expect(image?.src).toMatch(/^\/content-media\/[0-9a-f]{16}\.webp$/)
+  expect(sent('POST', '/git/commits')).toHaveLength(1)
+})
+
+test('local storage commits an image without reading .gitattributes', async () => {
+  const rootDir = await fs.mkdtemp(nodePath.join(temporaryDirectory, 'lfs-local-'))
+  await fs.writeFile(nodePath.join(rootDir, '.gitattributes'), lfsRules)
+  const options = resolveOptions({
+    pages: [{ slug: 'home', label: 'Home', sections: [] }],
+    sections: [{ slug: 'hero', fields: [], label: 'Hero' }],
+  })
+  const layout = createLayout({ contentDir: '', globalsDir: '', mediaDir: options.media.dir })
+  const bytes = new Uint8Array(
+    await sharp({ create: { background: '#336699', channels: 3, height: 10, width: 20 } })
+      .webp()
+      .toBuffer(),
+  )
+
+  const { src } = await uploadImage(
+    { layout, options, sharp, storage: createLocalStorage({ rootDir }) },
+    { author: undefined, name: '' },
+    bytes,
+  )
+
+  expect(await fs.readdir(nodePath.join(rootDir, options.media.dir))).toEqual([
+    src.replace('/content-media/', ''),
+  ])
 })

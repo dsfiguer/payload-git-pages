@@ -35,7 +35,10 @@ const exitCode = (command: string, env: Record<string, string> = {}): null | num
   spawnSync('sh', ['-c', command], { cwd: repo, env: { ...process.env, ...env } }).status
 
 const netlifyExitCode = (): null | number =>
-  exitCode(netlifyIgnoreCommand, { CACHED_COMMIT_REF: git('rev-parse', 'HEAD^'), COMMIT_REF: 'HEAD' })
+  exitCode(netlifyIgnoreCommand, {
+    CACHED_COMMIT_REF: git('rev-parse', 'HEAD^'),
+    COMMIT_REF: 'HEAD',
+  })
 
 beforeEach(() => {
   repo = mkdtempSync(path.join(temporaryDirectory, 'skip-build-'))

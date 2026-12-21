@@ -712,6 +712,7 @@ test.each([
   async (_, returned) => {
     const runtime = getRuntime(payload.config)
     runtime.options.github = {
+      apiUrl: 'https://api.github.com',
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an invalid author, on purpose
       author: () => returned as ReturnType<CommitAuthorFunction>,
       branch: 'main',
@@ -741,6 +742,7 @@ test.each([
 test('a scheduled draft stores the github.author for its publish commit', async () => {
   const runtime = getRuntime(payload.config)
   runtime.options.github = {
+    apiUrl: 'https://api.github.com',
     author: () => ({ email: 'bot@example.test', name: 'Site bot' }),
     branch: 'main',
     dir: '',
@@ -817,6 +819,7 @@ test('a draft saved before a formatter rewrote the live page is not stale', asyn
 test('a github.author that throws logs a warning and commits as the token owner', async () => {
   const runtime = getRuntime(payload.config)
   runtime.options.github = {
+    apiUrl: 'https://api.github.com',
     author: () => {
       throw new Error('no directory')
     },
@@ -847,6 +850,7 @@ test('reading a page or the list never calls github.author', async () => {
   const runtime = getRuntime(payload.config)
   const author = vi.fn<CommitAuthorFunction>(() => null)
   runtime.options.github = {
+    apiUrl: 'https://api.github.com',
     author,
     branch: 'main',
     dir: '',

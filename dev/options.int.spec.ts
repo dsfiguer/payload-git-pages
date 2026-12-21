@@ -11,7 +11,7 @@ const validOptions: GitPagesOptions = {
 }
 
 const validOptionList =
-  'Valid options: access, admin, contentDir, disabled, github, globals, globalsDir, links, media, pages, preview, rootDir, schedule, sections, theme.'
+  'Valid options: access, admin, contentDir, disabled, github, globals, globalsDir, hooks, links, media, pages, preview, rootDir, schedule, sections, theme.'
 
 const build = (overrides: Record<string, unknown> = {}) =>
   buildConfig({
@@ -73,7 +73,54 @@ test.each([
   [
     'a GitHub token that is not set',
     { github: { repo: 'acme/site', token: undefined } },
-    '[@dsfiguer/payload-git-pages] github.token: expected a non-empty string, received undefined. Pass a token with Contents read and write on the repo.',
+    '[@dsfiguer/payload-git-pages] github.token: expected a string or a function, received undefined. Pass a token with Contents read and write on the repo.',
+  ],
+  [
+    'a GitHub token with a line break, without printing it',
+    { github: { repo: 'acme/site', token: 'ghp_secretvalue\nX-Evil: 1' } },
+    '[@dsfiguer/payload-git-pages] github.token: the token has spaces, line breaks or other characters a token never has. Pass a token with Contents read and write on the repo.',
+  ],
+  [
+    'a GitHub token with a space around it, without printing it',
+    { github: { repo: 'acme/site', token: ' ghp_secretvalue ' } },
+    '[@dsfiguer/payload-git-pages] github.token: the token has spaces, line breaks or other characters a token never has. Pass a token with Contents read and write on the repo.',
+  ],
+  [
+    'a GitHub token with a NUL, without printing it',
+    { github: { repo: 'acme/site', token: 'ghp_secret\0value' } },
+    '[@dsfiguer/payload-git-pages] github.token: the token has spaces, line breaks or other characters a token never has. Pass a token with Contents read and write on the repo.',
+  ],
+  [
+    'a GitHub apiUrl that is plain http',
+    { github: { apiUrl: 'http://ghe.example.com/api/v3', repo: 'acme/site', token: 'token' } },
+    '[@dsfiguer/payload-git-pages] github.apiUrl: expected an https URL, received "http://ghe.example.com/api/v3". Pass the API base, such as https://github.example.com/api/v3.',
+  ],
+  [
+    'a GitHub apiUrl that is not a URL',
+    { github: { apiUrl: 'ghe.example.com', repo: 'acme/site', token: 'token' } },
+    '[@dsfiguer/payload-git-pages] github.apiUrl: expected an https URL, received a string that is not a URL. Pass the API base, such as https://github.example.com/api/v3.',
+  ],
+  [
+    'a GitHub apiUrl with credentials, without printing them',
+    {
+      github: {
+        apiUrl: 'ftp://admin:hunter2@ghe.example.com/api/v3/',
+        repo: 'acme/site',
+        token: 'token',
+      },
+    },
+    '[@dsfiguer/payload-git-pages] github.apiUrl: expected an https URL, received "ftp://ghe.example.com/api/v3". Pass the API base, such as https://github.example.com/api/v3.',
+  ],
+  [
+    'an https GitHub apiUrl with credentials, without printing them',
+    {
+      github: {
+        apiUrl: 'https://admin:hunter2@ghe.example.com/api/v3',
+        repo: 'acme/site',
+        token: 'token',
+      },
+    },
+    '[@dsfiguer/payload-git-pages] github.apiUrl: expected an https URL, received "https://ghe.example.com/api/v3". Pass the API base, such as https://github.example.com/api/v3.',
   ],
   [
     'an access option that is not a function',
@@ -91,7 +138,10 @@ test.each([
     '[@dsfiguer/payload-git-pages] github.repo: "site" is not owner/name. Example: \'acme/site\'.',
   ],
 ])('rejects %s', async (_, overrides, message) => {
-  await expect((async () => build(overrides))()).rejects.toMatchObject({ message })
+  const error: unknown = await (async () => build(overrides))().catch((caught: unknown) => caught)
+
+  expect(error).toMatchObject({ message })
+  expect(error instanceof Error ? error.message : '').not.toMatch(/ghp_secret|hunter2/)
 })
 
 test('a disabled plugin registers the same collection and import map entries', async () => {
