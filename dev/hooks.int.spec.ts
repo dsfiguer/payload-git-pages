@@ -10,6 +10,7 @@ import type { AfterPublishArgs } from '../src/options.js'
 import { getRuntime } from '../src/runtime.js'
 import { devUser } from './helpers/credentials.js'
 import { databaseAdapter } from './helpers/databaseAdapter.js'
+import { ensureDevUser } from './helpers/ensureDevUser.js'
 import { temporaryDirectory } from './helpers/temporaryDirectory.js'
 
 const rootDir = path.join(temporaryDirectory, 'hooks-site')
@@ -108,7 +109,7 @@ const runDue = async (at: Date) => {
 
 beforeAll(async () => {
   payload = await getPayload({ config })
-  await payload.create({ collection: 'users', data: devUser, overrideAccess: true })
+  await ensureDevUser(payload)
   token = (await payload.login({ collection: 'users', data: devUser })).token ?? ''
 })
 

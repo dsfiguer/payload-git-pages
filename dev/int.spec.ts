@@ -15,6 +15,7 @@ import type { CommitAuthorFunction } from '../src/options.js'
 import { getRuntime } from '../src/runtime.js'
 import { devUser } from './helpers/credentials.js'
 import { databaseAdapter } from './helpers/databaseAdapter.js'
+import { ensureDevUser } from './helpers/ensureDevUser.js'
 import { temporaryDirectory } from './helpers/temporaryDirectory.js'
 
 const rootDir = path.join(temporaryDirectory, 'int-site')
@@ -170,7 +171,7 @@ const saveBody = async (hero: Record<string, unknown>, extra: Record<string, unk
 
 beforeAll(async () => {
   payload = await getPayload({ config })
-  await payload.create({ collection: 'users', data: devUser, overrideAccess: true })
+  await ensureDevUser(payload)
   const login = await payload.login({ collection: 'users', data: devUser })
   token = login.token ?? ''
 })
