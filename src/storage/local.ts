@@ -197,6 +197,7 @@ export const createLocalStorage = ({ rootDir }: { rootDir: null | string }): Sto
               : writeAtomic(absolute(relative), bytes),
           )
         }
+        return null
       }),
 
     kind: 'local',

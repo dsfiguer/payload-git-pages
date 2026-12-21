@@ -12,6 +12,11 @@ export type CommitInput = {
   /** Commit author; omitted: the token's owner (GitHub) or nobody (local). */
   author?: Author
   /**
+   * GitHub only: refuse, with `lfs-tracked`, a written file that `.gitattributes` stores with Git
+   * LFS. Local files are committed by the developer's own git, whose LFS hooks handle them.
+   */
+  checkLfs?: boolean
+  /**
    * Path to the blob sha the caller read (null: the file must not exist). If any file differs
    * now, nothing is written and the commit fails with a `stale` GitPagesError.
    */
@@ -32,13 +37,18 @@ export type CommitInput = {
  * `github.dir`). Failures are GitPagesErrors.
  */
 export type StoragePort = {
+  /**
+   * GitHub only: the storage for one request to the plugin. It resolves the token once and shares
+   * the answers cache with this storage. Local storage has none.
+   */
+  forRequest?: () => StoragePort
   /** Local files are saved for the developer to commit; GitHub writes real commits. */
   readonly kind: 'github' | 'local'
   /**
    * One commit, or one set of local writes: every `expect` is checked first, then the files are
-   * written in order.
+   * written in order. Resolves to the commit's sha on GitHub, null for local files.
    */
-  commit: (input: CommitInput) => Promise<void>
+  commit: (input: CommitInput) => Promise<null | string>
   /** Names of the files (not folders) in `dir`; empty when the folder is missing. */
   list: (dir: string) => Promise<string[]>
   /** The commits that changed `path`, newest first; empty when there is no history. */

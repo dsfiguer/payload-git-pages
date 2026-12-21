@@ -90,6 +90,7 @@ export const uploadImage = async (
     try {
       await deps.storage.commit({
         author: actor.author,
+        checkLfs: true,
         expect: { [path]: null },
         files: [{ bytes: output, path }],
         message: `Add image ${filename}`,

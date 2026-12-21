@@ -36,7 +36,7 @@ export const cronEndpoints = (): Endpoint[] =>
         }
         try {
           return Response.json(
-            await publishDue(createPageDeps(runtime, req.payload), runtime.clock()),
+            await publishDue(createPageDeps(runtime, req.payload, { hookRequest: req }), runtime.clock()),
           )
         } catch (error) {
           if (error instanceof GitPagesError && error.code === 'stale') {

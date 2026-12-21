@@ -8,4 +8,7 @@ export const IMAGE_FIELD_MARK = 'git-pages-image'
 
 export const SLUG_PATTERN: RegExp = /^[a-z0-9-]+$/
 
+/** A GitHub token: visible ASCII only, so it can go in a header and never carries a line break. */
+export const TOKEN_PATTERN: RegExp = /^[\x21-\x7e]+$/
+
 export const i18nNamespace = 'git-pages'

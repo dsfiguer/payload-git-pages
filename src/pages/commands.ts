@@ -208,13 +208,14 @@ export const publishPage = async (
     ...(unchanged ? [] : [putFile(pageFile, bytes)]),
     ...(draftSha ? [putFile(draftFile, null)] : []),
   ]
-  await deps.storage.commit({
+  const commitSha = await deps.storage.commit({
     author: actor.author,
     expect: { [pageFile]: live.sha, [draftFile]: draftSha },
     files,
     message: publishMessage(note, page.label),
     quiet: unchanged,
   })
+  await deps.afterPublish({ kind: page.kind, sha: commitSha, slug: page.slug })
   return { saved: true, sha: unchanged ? live.sha : blobSha(bytes) }
 }
 

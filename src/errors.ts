@@ -12,6 +12,7 @@ export type ErrorCode =
   | 'github-auth'
   | 'github-not-found'
   | 'invalid'
+  | 'lfs-tracked'
   | 'not-found'
   | 'past-time'
   | 'rate-limited'
@@ -49,6 +50,7 @@ const errorTable: Record<ErrorCode, { i18nKey: ErrorKey; status: number }> = {
   'github-auth': { i18nKey: 'errorGithubAuth', status: 502 },
   'github-not-found': { i18nKey: 'errorGithubNotFound', status: 502 },
   invalid: { i18nKey: 'errorInvalid', status: 400 },
+  'lfs-tracked': { i18nKey: 'errorLfsTracked', status: 503 },
   'not-found': { i18nKey: 'errorNotFound', status: 404 },
   'past-time': { i18nKey: 'errorPastTime', status: 400 },
   'rate-limited': { i18nKey: 'errorRateLimited', status: 429 },

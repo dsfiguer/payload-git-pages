@@ -148,7 +148,7 @@ export const publishDue = async (deps: PageDeps, now: Date): Promise<PublishDueR
     })
   }
 
-  await storage.commit({
+  const commitSha = await storage.commit({
     author: toPublish.length === 1 ? (toPublish[0]?.file.author ?? undefined) : undefined,
     expect,
     files,
@@ -156,6 +156,9 @@ export const publishDue = async (deps: PageDeps, now: Date): Promise<PublishDueR
     quiet: toPublish.length === 0,
   })
   result.published.push(...toPublish.map(({ slug }) => slug))
+  for (const { page } of toPublish) {
+    await deps.afterPublish({ kind: page.kind, sha: commitSha, slug: page.slug })
+  }
   for (const { blocked, candidate } of toMark) {
     const list = blocked.reason === 'invalid' ? result.invalid : result.blocked
     list.push(candidate.slug)

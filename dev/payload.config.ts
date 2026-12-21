@@ -40,6 +40,12 @@ const gitPagesOptions: GitPagesOptions = {
   contentDir,
   globals,
   globalsDir,
+  hooks: {
+    // A site would revalidate its cache here.
+    afterPublish: ({ kind, req, sha, slug }) => {
+      req.payload.logger.info(`Published ${kind} "${slug}"${sha ? ` in commit ${sha}` : ''}`)
+    },
+  },
   links: {
     extra: () => [
       { label: 'Payload documentation', url: 'https://payloadcms.com/docs' },

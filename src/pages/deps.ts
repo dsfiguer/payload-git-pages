@@ -4,16 +4,26 @@ import type { CommitAuthorFunction, ResolvedOptions } from '../options.js'
 import type { FieldEngine, RequestContext } from '../payload/fieldEngine.js'
 import type { Runtime } from '../runtime.js'
 import { createLayout, type Layout } from '../shared/layout.js'
+import { localeCodes } from '../shared/locales.js'
 import { asObject, isObject, kindOf } from '../shared/objects.js'
 import { documentTheme, type ResolvedTheme } from '../shared/theme.js'
 import type { StoragePort } from '../storage/port.js'
-import type { Author, Localization, SiteDocument } from '../types.js'
+import type { Author, DocumentKind, Localization, SiteDocument } from '../types.js'
 
 /** `payload.config.sharp`, the image library the host passed to Payload. */
 export type SharpDependency = NonNullable<Payload['config']['sharp']>
 
 /** What the page services run on; every service takes it as its first argument. */
 export type PageDeps = {
+  /**
+   * Runs `hooks.afterPublish` for a page or global just published. `sha` is the commit's sha on
+   * GitHub, null for local files. Never throws: a failing hook is logged.
+   */
+  afterPublish: (published: {
+    kind: DocumentKind
+    sha: null | string
+    slug: string
+  }) => Promise<void>
   clock: () => Date
   engine: FieldEngine
   layout: Layout
@@ -39,11 +49,44 @@ export const documentsOf = (options: ResolvedOptions): SiteDocument[] => [
 export const findDocument = (options: ResolvedOptions, slug: unknown): SiteDocument | undefined =>
   documentsOf(options).find((candidate) => candidate.slug === slug)
 
+/** The requests a `PageDeps` is made for. */
+export type PageDepsRequests = {
+  /** The request the action runs in, which `hooks.afterPublish` receives; without it the hook does not run. */
+  hookRequest?: PayloadRequest
+  /** Supplies the language and user for validation. */
+  validationRequest?: Pick<PayloadRequest, 'i18n' | 'user'>
+}
+
+/** The storage for one request; `forRequest` exists on GitHub storage only. */
+const storageOf = (storage: StoragePort): StoragePort =>
+  storage.kind === 'github' ? (storage.forRequest?.() ?? storage) : storage
+
 export const createPageDeps = (
   runtime: Runtime,
   payload: Payload,
-  req?: Pick<PayloadRequest, 'i18n' | 'user'>,
+  { hookRequest, validationRequest }: PageDepsRequests = {},
 ): PageDeps => ({
+  afterPublish: async ({ kind, sha, slug }) => {
+    const { afterPublish } = runtime.options.hooks
+    if (!afterPublish || !hookRequest) {
+      return
+    }
+    const { localization } = payload.config
+    try {
+      await afterPublish({
+        kind,
+        locales: localization ? localeCodes(localization) : null,
+        req: hookRequest,
+        sha,
+        slug,
+      })
+    } catch (error) {
+      payload.logger.error({
+        err: error,
+        msg: `[@dsfiguer/payload-git-pages] hooks.afterPublish threw for ${kind} "${slug}". The publish went through.`,
+      })
+    }
+  },
   clock: runtime.clock,
   engine: runtime.engineFor(payload),
   layout: createLayout({
@@ -53,9 +96,11 @@ export const createPageDeps = (
   }),
   localization: payload.config.localization,
   options: runtime.options,
-  request: req ? { i18n: req.i18n, user: req.user } : undefined,
+  request: validationRequest
+    ? { i18n: validationRequest.i18n, user: validationRequest.user }
+    : undefined,
   sharp: payload.config.sharp ?? null,
-  storage: runtime.storage,
+  storage: storageOf(runtime.storage),
 })
 
 /** Who performs an action: `name` goes into the draft file, `author` into the commit. */

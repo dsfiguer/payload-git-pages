@@ -87,7 +87,10 @@ const guarded =
           )
           return actor
         },
-        deps: createPageDeps(runtime, req.payload, req),
+        deps: createPageDeps(runtime, req.payload, {
+          hookRequest: req,
+          validationRequest: req,
+        }),
         page,
         req,
         runtime,

@@ -18,6 +18,8 @@ export const gitPagesEn = {
   errorGithubAuth: 'GitHub refused the token. Check that it can read and write {{repo}}.',
   errorGithubNotFound: "GitHub can't find {{repo}} or branch {{branch}}.",
   errorInvalid: 'The page has errors: {{summary}}',
+  errorLfsTracked:
+    "The repo stores {{path}} with Git LFS, which this plugin can't write. Remove the LFS rule for {{dir}} in .gitattributes.",
   errorNotFound: 'No page {{slug}}.',
   errorPastTime: 'Pick a time in the future.',
   errorRateLimited: "GitHub's rate limit is reached. Try again after {{time}}.",

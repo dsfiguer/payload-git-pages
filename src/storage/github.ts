@@ -1,10 +1,15 @@
 import { createHash } from 'node:crypto'
 
 import { GitPagesError } from '../errors.js'
+import type { GitHubTokenOption } from '../options.js'
+import { TOKEN_PATTERN } from '../shared/constants.js'
 import { asObject } from '../shared/objects.js'
+import { type AttributesFile, isLfsTracked } from './gitattributes.js'
 import type { CommitInfo, CommitInput, StoragePort, StoredFile } from './port.js'
 
 export type GitHubStorageOptions = {
+  /** REST API base, without a trailing slash. */
+  apiUrl: string
   branch: string
   /** Site folder inside the repo; '' for the repo root. */
   dir: string
@@ -12,8 +17,10 @@ export type GitHubStorageOptions = {
   fetch?: typeof fetch
   repo: string
   skipCi: boolean
-  token: string
+  token: GitHubTokenOption
 }
+
+const ATTRIBUTES_FILE = '.gitattributes'
 
 const RETRIES_ON_RACE = 3
 const REQUEST_TIMEOUT_MS = 30_000
@@ -91,11 +98,11 @@ const rowsOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []
 export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort => {
   const { branch, dir, repo, skipCi, token } = options
   const doFetch = options.fetch ?? globalThis.fetch.bind(globalThis)
-  const api = `https://api.github.com/repos/${repo}`
+  const api = `${options.apiUrl}/repos/${repo}`
   const inRepo = (relative: string): string => [dir, relative].filter(Boolean).join('/')
-  const tokenKey = createHash('sha256').update(token).digest('hex').slice(0, 16)
   const cache = new Map<string, CachedBody>()
   let cacheLength = 0
+  let branchConfirmedAt = Number.NEGATIVE_INFINITY
 
   const forget = (key: string): void => {
     cacheLength -= cache.get(key)?.body.length ?? 0
@@ -113,47 +120,33 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
     }
   }
 
-  // The token only ever goes in the Authorization header.
-  const request = async (
-    method: string,
-    url: string,
-    body?: unknown,
-    accept = 'application/vnd.github+json',
-  ): Promise<Response> => {
-    const key = method === 'GET' ? `${tokenKey} ${accept} ${url}` : ''
-    const hit = key ? cache.get(key) : undefined
-    let response: Response
+  const resolveToken = async (): Promise<string> => {
+    let resolved: unknown
     try {
-      response = await doFetch(url, {
-        body: body === undefined ? undefined : JSON.stringify(body),
-        headers: {
-          Accept: accept,
-          Authorization: `Bearer ${token}`,
-          'X-GitHub-Api-Version': '2022-11-28',
-          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-          ...(hit ? { 'If-None-Match': hit.etag } : {}),
-        },
-        method,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      })
+      resolved = typeof token === 'function' ? await token() : token
     } catch (error) {
-      throw new GitPagesError('upstream', {}, { cause: error })
+      throw new GitPagesError('github-auth', { repo }, { cause: error })
     }
-    if (hit && response.status === 304) {
-      remember(key, hit)
-      return new Response(hit.body, { status: 200 })
+    if (typeof resolved !== 'string' || resolved.trim() === '') {
+      throw new GitPagesError(
+        'github-auth',
+        { repo },
+        { cause: new Error('github.token gave an empty value') },
+      )
     }
-    const etag = response.headers.get('etag')
-    if (!key || !etag || response.status !== 200) {
-      return response
+    // The cause never holds the token: fetch quotes header values in its errors, and this is logged.
+    if (!TOKEN_PATTERN.test(resolved)) {
+      throw new GitPagesError(
+        'github-auth',
+        { repo },
+        {
+          cause: new Error(
+            'github.token has spaces, line breaks or other characters a token never has',
+          ),
+        },
+      )
     }
-    const responseText = await bodyOf(() => response.text())
-    if (responseText.length <= CACHE_MAX_BODY_LENGTH) {
-      remember(key, { body: responseText, etag })
-    } else {
-      forget(key)
-    }
-    return new Response(responseText, { status: 200 })
+    return resolved
   }
 
   const failure = async (response: Response): Promise<GitPagesError> => {
@@ -193,182 +186,270 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
     return new GitPagesError('upstream', {}, { cause: detail })
   }
 
-  /** The JSON body of a successful answer; throws the mapped error otherwise. */
-  const call = async (method: string, url: string, body?: unknown): Promise<unknown> => {
-    const response = await request(method, url, body)
-    if (!response.ok) {
-      throw await failure(response)
-    }
-    return bodyOf(() => response.json())
-  }
-
-  /** After a 404: the repo or branch is wrong (`github-not-found`), or only the path is missing. */
-  let branchConfirmedAt = Number.NEGATIVE_INFINITY
-  const confirmBranch = async (): Promise<void> => {
-    if (Date.now() - branchConfirmedAt < BRANCH_CONFIRM_TTL_MS) {
-      return
-    }
-    await headSha()
-    branchConfirmedAt = Date.now()
-  }
-
-  const readFile = async (
-    relative: string,
-    ref: string,
-    branchConfirmed = false,
-  ): Promise<null | StoredFile> => {
-    const response = await request(
-      'GET',
-      `${api}/contents/${encodePath(inRepo(relative))}?ref=${encodeURIComponent(ref)}`,
-      undefined,
-      'application/vnd.github.object+json',
-    )
-    if (response.status === 404) {
-      if (!branchConfirmed) {
-        await confirmBranch()
+  /** The storage for the tokens `getToken` gives; every one shares the answers cache. */
+  const portFor = (getToken: () => Promise<string>): StoragePort => {
+    // The token only ever goes in the Authorization header.
+    const request = async (
+      method: string,
+      url: string,
+      body?: unknown,
+      accept = 'application/vnd.github+json',
+    ): Promise<Response> => {
+      const bearer = await getToken()
+      const tokenKey = createHash('sha256').update(bearer).digest('hex').slice(0, 16)
+      const key = method === 'GET' ? `${tokenKey} ${accept} ${url}` : ''
+      const hit = key ? cache.get(key) : undefined
+      let response: Response
+      try {
+        response = await doFetch(url, {
+          body: body === undefined ? undefined : JSON.stringify(body),
+          headers: {
+            Accept: accept,
+            Authorization: `Bearer ${bearer}`,
+            'X-GitHub-Api-Version': '2022-11-28',
+            ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+            ...(hit ? { 'If-None-Match': hit.etag } : {}),
+          },
+          method,
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        })
+      } catch (error) {
+        throw new GitPagesError('upstream', {}, { cause: error })
       }
-      return null
+      if (hit && response.status === 304) {
+        remember(key, hit)
+        return new Response(hit.body, { status: 200 })
+      }
+      const etag = response.headers.get('etag')
+      if (!key || !etag || response.status !== 200) {
+        return response
+      }
+      const responseText = await bodyOf(() => response.text())
+      if (responseText.length <= CACHE_MAX_BODY_LENGTH) {
+        remember(key, { body: responseText, etag })
+      } else {
+        forget(key)
+      }
+      return new Response(responseText, { status: 200 })
     }
-    if (!response.ok) {
-      throw await failure(response)
-    }
-    const body: unknown = await bodyOf(() => response.json())
-    const file = asObject(body)
-    if (Array.isArray(body) || (file.type && file.type !== 'file')) {
-      return null
-    }
-    const sha = requireText(file.sha, 'sha')
-    if (file.encoding === 'base64') {
-      return { bytes: fromBase64(text(file.content)), sha }
-    }
-    // Files over 1 MB come back with `encoding: "none"`; fetch those as blobs.
-    const blob = asObject(await call('GET', `${api}/git/blobs/${sha}`))
-    return { bytes: fromBase64(text(blob.content)), sha }
-  }
 
-  const headSha = async (): Promise<string> => {
-    const body = asObject(await call('GET', `${api}/git/ref/heads/${encodePath(branch)}`))
-    return requireText(asObject(body.object).sha, 'branch sha')
-  }
+    /** The JSON body of a successful answer; throws the mapped error otherwise. */
+    const call = async (method: string, url: string, body?: unknown): Promise<unknown> => {
+      const response = await request(method, url, body)
+      if (!response.ok) {
+        throw await failure(response)
+      }
+      return bodyOf(() => response.json())
+    }
 
-  const assertExpected = async (head: string, expect: CommitInput['expect']): Promise<void> => {
-    const entries = Object.entries(expect)
-    const current = await Promise.all(
-      entries.map(async ([relative]) => (await readFile(relative, head, true))?.sha ?? null),
-    )
-    if (entries.some(([, expected], index) => current[index] !== expected)) {
-      throw new GitPagesError('stale')
+    /** After a 404: the repo or branch is wrong (`github-not-found`), or only the path is missing. */
+    const confirmBranch = async (): Promise<void> => {
+      if (Date.now() - branchConfirmedAt < BRANCH_CONFIRM_TTL_MS) {
+        return
+      }
+      await headSha()
+      branchConfirmedAt = Date.now()
+    }
+
+    /** `repoPath` is from the repo root, not from `dir`. */
+    const readRepoFile = async (
+      repoPath: string,
+      ref: string,
+      branchConfirmed = false,
+    ): Promise<null | StoredFile> => {
+      const response = await request(
+        'GET',
+        `${api}/contents/${encodePath(repoPath)}?ref=${encodeURIComponent(ref)}`,
+        undefined,
+        'application/vnd.github.object+json',
+      )
+      if (response.status === 404) {
+        if (!branchConfirmed) {
+          await confirmBranch()
+        }
+        return null
+      }
+      if (!response.ok) {
+        throw await failure(response)
+      }
+      const body: unknown = await bodyOf(() => response.json())
+      const file = asObject(body)
+      if (Array.isArray(body) || (file.type && file.type !== 'file')) {
+        return null
+      }
+      const sha = requireText(file.sha, 'sha')
+      if (file.encoding === 'base64') {
+        return { bytes: fromBase64(text(file.content)), sha }
+      }
+      // Files over 1 MB come back with `encoding: "none"`; fetch those as blobs.
+      const blob = asObject(await call('GET', `${api}/git/blobs/${sha}`))
+      return { bytes: fromBase64(text(blob.content)), sha }
+    }
+
+    const readFile = (relative: string, ref: string, branchConfirmed = false) =>
+      readRepoFile(inRepo(relative), ref, branchConfirmed)
+
+    /** Refuses a file that `.gitattributes` stores with Git LFS: a plain commit would write the bytes where LFS expects a pointer. */
+    const assertNotLfsTracked = async (relative: string): Promise<void> => {
+      const repoPath = inRepo(relative)
+      const folders = repoPath.split('/').slice(0, -1)
+      const dirs = ['', ...folders.map((_, index) => folders.slice(0, index + 1).join('/'))]
+      const found = await Promise.all(
+        dirs.map(async (folder): Promise<AttributesFile | null> => {
+          const file = await readRepoFile(
+            [folder, ATTRIBUTES_FILE].filter(Boolean).join('/'),
+            branch,
+          )
+          return file ? { dir: folder, text: new TextDecoder().decode(file.bytes) } : null
+        }),
+      )
+      const files = found.filter((file) => file !== null)
+      if (isLfsTracked(repoPath, files)) {
+        throw new GitPagesError('lfs-tracked', { dir: folders.join('/') || '/', path: repoPath })
+      }
+    }
+
+    const headSha = async (): Promise<string> => {
+      const body = asObject(await call('GET', `${api}/git/ref/heads/${encodePath(branch)}`))
+      return requireText(asObject(body.object).sha, 'branch sha')
+    }
+
+    const assertExpected = async (head: string, expect: CommitInput['expect']): Promise<void> => {
+      const entries = Object.entries(expect)
+      const current = await Promise.all(
+        entries.map(async ([relative]) => (await readFile(relative, head, true))?.sha ?? null),
+      )
+      if (entries.some(([, expected], index) => current[index] !== expected)) {
+        throw new GitPagesError('stale')
+      }
+    }
+
+    return {
+      async commit({ author, checkLfs, expect, files, message, quiet }) {
+        if (checkLfs) {
+          for (const file of files) {
+            if (file.bytes) {
+              await assertNotLfsTracked(file.path)
+            }
+          }
+        }
+        const blobs = new Map<string, string>()
+        for (const file of files) {
+          if (file.bytes) {
+            const blob = await call('POST', `${api}/git/blobs`, {
+              content: Buffer.from(file.bytes).toString('base64'),
+              encoding: 'base64',
+            })
+            blobs.set(file.path, requireText(asObject(blob).sha, 'blob sha'))
+          }
+        }
+        // For commits that change nothing on the site. A prefix, since Cloudflare Pages only reads
+        // it there (GitHub Actions and Netlify read it anywhere).
+        const fullMessage = quiet && skipCi ? `[skip ci] ${message}` : message
+
+        for (let attempt = 0; attempt < RETRIES_ON_RACE; attempt++) {
+          const head = await headSha()
+          await assertExpected(head, expect)
+          const headCommit = asObject(await call('GET', `${api}/git/commits/${head}`))
+          const tree = asObject(
+            await call('POST', `${api}/git/trees`, {
+              base_tree: requireText(asObject(headCommit.tree).sha, 'tree sha'),
+              tree: files.map((file) => ({
+                type: 'blob',
+                mode: '100644',
+                path: inRepo(file.path),
+                sha: blobs.get(file.path) ?? null,
+              })),
+            }),
+          )
+          const created = asObject(
+            await call('POST', `${api}/git/commits`, {
+              author,
+              message: fullMessage,
+              parents: [head],
+              tree: requireText(tree.sha, 'tree sha'),
+            }),
+          )
+          const commitSha = requireText(created.sha, 'commit sha')
+          // Not forced: if the branch moved since `head`, GitHub refuses and we try again.
+          const response = await request('PATCH', `${api}/git/refs/heads/${encodePath(branch)}`, {
+            force: false,
+            sha: commitSha,
+          })
+          if (response.ok) {
+            return commitSha
+          }
+          if (!(await isRace(response, branch))) {
+            throw await failure(response)
+          }
+        }
+        throw new GitPagesError('branch-busy')
+      },
+
+      kind: 'github',
+
+      async list(relative) {
+        const response = await request(
+          'GET',
+          `${api}/git/trees/${encodePath(branch)}:${encodePath(inRepo(relative))}`,
+        )
+        if (response.status === 404) {
+          await confirmBranch()
+          return []
+        }
+        if (!response.ok) {
+          throw await failure(response)
+        }
+        return rowsOf(asObject(await bodyOf(() => response.json())).tree)
+          .map(asObject)
+          .filter((entry) => entry.type === 'blob')
+          .map((entry) => text(entry.path))
+      },
+
+      async log(relative, limit): Promise<CommitInfo[]> {
+        const query = new URLSearchParams({
+          path: inRepo(relative),
+          per_page: String(limit),
+          sha: branch,
+        })
+        const response = await request('GET', `${api}/commits?${query}`)
+        // 404 or 409: the ref is missing or has no commits.
+        if (response.status === 404) {
+          await confirmBranch()
+          return []
+        }
+        if (response.status === 409) {
+          return []
+        }
+        if (!response.ok) {
+          throw await failure(response)
+        }
+        return rowsOf(await bodyOf(() => response.json()))
+          .map(asObject)
+          .map((row) => {
+            const commit = asObject(row.commit)
+            const author = asObject(commit.author)
+            return {
+              authorName: text(author.name),
+              date: text(author.date),
+              message: text(commit.message),
+              sha: text(row.sha),
+            }
+          })
+      },
+
+      read: (relative, ref = branch) => readFile(relative, ref),
+
+      uncommitted: () => Promise.resolve(null),
     }
   }
 
   return {
-    async commit({ author, expect, files, message, quiet }) {
-      const blobs = new Map<string, string>()
-      for (const file of files) {
-        if (file.bytes) {
-          const blob = await call('POST', `${api}/git/blobs`, {
-            content: Buffer.from(file.bytes).toString('base64'),
-            encoding: 'base64',
-          })
-          blobs.set(file.path, requireText(asObject(blob).sha, 'blob sha'))
-        }
-      }
-      // For commits that change nothing on the site. A prefix, since Cloudflare Pages only reads
-      // it there (GitHub Actions and Netlify read it anywhere).
-      const fullMessage = quiet && skipCi ? `[skip ci] ${message}` : message
-
-      for (let attempt = 0; attempt < RETRIES_ON_RACE; attempt++) {
-        const head = await headSha()
-        await assertExpected(head, expect)
-        const headCommit = asObject(await call('GET', `${api}/git/commits/${head}`))
-        const tree = asObject(
-          await call('POST', `${api}/git/trees`, {
-            base_tree: requireText(asObject(headCommit.tree).sha, 'tree sha'),
-            tree: files.map((file) => ({
-              type: 'blob',
-              mode: '100644',
-              path: inRepo(file.path),
-              sha: blobs.get(file.path) ?? null,
-            })),
-          }),
-        )
-        const created = asObject(
-          await call('POST', `${api}/git/commits`, {
-            author,
-            message: fullMessage,
-            parents: [head],
-            tree: requireText(tree.sha, 'tree sha'),
-          }),
-        )
-        // Not forced: if the branch moved since `head`, GitHub refuses and we try again.
-        const response = await request('PATCH', `${api}/git/refs/heads/${encodePath(branch)}`, {
-          force: false,
-          sha: requireText(created.sha, 'commit sha'),
-        })
-        if (response.ok) {
-          return
-        }
-        if (!(await isRace(response, branch))) {
-          throw await failure(response)
-        }
-      }
-      throw new GitPagesError('branch-busy')
+    ...portFor(resolveToken),
+    // A view that resolves the token once and shares the answers cache; for a string token too.
+    forRequest: () => {
+      let pending: Promise<string> | undefined
+      return portFor(() => (pending ??= resolveToken()))
     },
-
-    kind: 'github',
-
-    async list(relative) {
-      const response = await request(
-        'GET',
-        `${api}/git/trees/${encodePath(branch)}:${encodePath(inRepo(relative))}`,
-      )
-      if (response.status === 404) {
-        await confirmBranch()
-        return []
-      }
-      if (!response.ok) {
-        throw await failure(response)
-      }
-      return rowsOf(asObject(await bodyOf(() => response.json())).tree)
-        .map(asObject)
-        .filter((entry) => entry.type === 'blob')
-        .map((entry) => text(entry.path))
-    },
-
-    async log(relative, limit): Promise<CommitInfo[]> {
-      const query = new URLSearchParams({
-        path: inRepo(relative),
-        per_page: String(limit),
-        sha: branch,
-      })
-      const response = await request('GET', `${api}/commits?${query}`)
-      // 404 or 409: the ref is missing or has no commits.
-      if (response.status === 404) {
-        await confirmBranch()
-        return []
-      }
-      if (response.status === 409) {
-        return []
-      }
-      if (!response.ok) {
-        throw await failure(response)
-      }
-      return rowsOf(await bodyOf(() => response.json()))
-        .map(asObject)
-        .map((row) => {
-          const commit = asObject(row.commit)
-          const author = asObject(commit.author)
-          return {
-            authorName: text(author.name),
-            date: text(author.date),
-            message: text(commit.message),
-            sha: text(row.sha),
-          }
-        })
-    },
-
-    read: (relative, ref = branch) => readFile(relative, ref),
-
-    uncommitted: () => Promise.resolve(null),
   }
 }

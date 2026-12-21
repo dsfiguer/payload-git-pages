@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { PayloadRequest } from 'payload'
 
 import { findFieldRuleViolation } from './fieldRules.js'
-import { SLUG_PATTERN } from './shared/constants.js'
+import { SLUG_PATTERN, TOKEN_PATTERN } from './shared/constants.js'
 import { dataFields } from './shared/fields.js'
 import { interfaceNameOf } from './shared/interfaceName.js'
 import { DRAFTS_FOLDER } from './shared/layout.js'
@@ -46,7 +46,28 @@ export type PreviewUrlFunction = (args: { locale: null | string; slug: string })
  */
 export type CommitAuthorFunction = (args: { user: PayloadRequest['user'] }) => Author | null
 
+/** Called with the page or global that was published; see `HooksOptions.afterPublish`. */
+export type AfterPublishArgs = {
+  kind: DocumentKind
+  /** The configured locale codes; null without localization. */
+  locales: null | string[]
+  req: PayloadRequest
+  /** The sha of the commit on GitHub; null for local files. */
+  sha: null | string
+  slug: string
+}
+
+export type AfterPublishFunction = (args: AfterPublishArgs) => Promise<void> | void
+
+/** A GitHub token, or a function that returns one. */
+export type GitHubTokenOption = (() => Promise<string> | string) | string
+
 export type GitHubOptions = {
+  /**
+   * REST API base, for GitHub Enterprise Server (`https://<host>/api/v3`). An `https://` URL, or
+   * `http://` on localhost; a trailing `/` is dropped. Defaults to `https://api.github.com`.
+   */
+  apiUrl?: string
   /**
    * Commit author of each change. Defaults to the editor's name and email; return null to keep
    * editors' emails out of a public repo's history.
@@ -63,8 +84,23 @@ export type GitHubOptions = {
    * with `[skip ci]`, so hosts that honor it do not rebuild. Defaults to `true`.
    */
   skipCi?: boolean
-  /** A token with Contents read and write on the repo. */
-  token: string
+  /**
+   * A token with Contents read and write on the repo, or a function that returns one (GitHub App
+   * installation tokens). The function runs once per request to the plugin and once per
+   * publish-due run; it caches and refreshes the token itself. A token is visible ASCII without
+   * spaces or line breaks. One that throws or returns an empty or malformed value fails the
+   * request with a `github-auth` error.
+   */
+  token: GitHubTokenOption
+}
+
+export type HooksOptions = {
+  /**
+   * Runs after each page or global is published (the Publish action, and every document of a
+   * publish-due run), for on-demand revalidation or notifications. Awaited; a throw is logged
+   * with `payload.logger.error` and does not fail the publish. Defaults to none.
+   */
+  afterPublish?: AfterPublishFunction
 }
 
 export type PreviewOptions = {
@@ -140,6 +176,8 @@ export type GitPagesOptions = {
   admin?: AdminOptions
   /** Page files, relative to the root. Defaults to `content/pages`. */
   contentDir?: string
+  /** Functions the plugin calls. */
+  hooks?: HooksOptions
   /** Link URL picker: where the pages live, and more entries. */
   links?: LinksOptions
   /** Turns the plugin's behaviour off; its collection, views and import-map entries stay registered. Defaults to `false`. */
@@ -172,6 +210,8 @@ export type GitPagesOptions = {
   theme?: ThemeOption
 }
 
+export type ResolvedHooks = { afterPublish: AfterPublishFunction | null }
+
 export type ResolvedGitHubOptions = Required<Omit<GitHubOptions, 'author'>> & {
   author: CommitAuthorFunction | null
 }
@@ -188,6 +228,7 @@ export type ResolvedOptions = {
   github: null | ResolvedGitHubOptions
   globals: ResolvedGlobal[]
   globalsDir: string
+  hooks: ResolvedHooks
   links: { extra: LinksExtraFunction | null; pageUrl: PageUrlFunction }
   media: { dir: string; maxBytes: number; maxWidth: number; publicPath: string }
   pages: PageDefinition[]
@@ -214,6 +255,7 @@ const defaultBreakpoints: PreviewBreakpoint[] = [
 const defaultPageUrl: PageUrlFunction = ({ slug }) => (slug === 'home' ? '/' : `/${slug}`)
 
 const defaults = {
+  apiUrl: 'https://api.github.com',
   branch: 'main',
   contentDir: 'content/pages',
   globalsDir: 'content/globals',
@@ -228,8 +270,9 @@ const defaults = {
 const validKeys = {
   admin: ['groupLabel'],
   breakpoint: ['height', 'label', 'width'],
-  github: ['author', 'branch', 'dir', 'repo', 'skipCi', 'token'],
+  github: ['apiUrl', 'author', 'branch', 'dir', 'repo', 'skipCi', 'token'],
   global: ['label', 'previewPage', 'sections', 'slug'],
+  hooks: ['afterPublish'],
   media: ['dir', 'maxBytes', 'maxWidth', 'publicPath'],
   options: [
     'access',
@@ -239,6 +282,7 @@ const validKeys = {
     'github',
     'globals',
     'globalsDir',
+    'hooks',
     'links',
     'media',
     'pages',
@@ -706,6 +750,56 @@ const resolveLinks = (links: LinksOptions | undefined): ResolvedOptions['links']
   return { extra: extra ?? null, pageUrl: pageUrl ?? defaultPageUrl }
 }
 
+/** The API base without trailing slashes: an `https://` URL, or `http://` on localhost. */
+const resolveApiUrl = (apiUrl: unknown): string => {
+  const fix = 'Pass the API base, such as https://github.example.com/api/v3.'
+  if (typeof apiUrl !== 'string') {
+    throw optionError('github.apiUrl', `expected an https URL, received ${kindOf(apiUrl)}`, fix)
+  }
+  let parsed: null | URL = null
+  try {
+    parsed = new URL(apiUrl)
+  } catch {
+    // Not a URL; refused below.
+  }
+  const allowed =
+    parsed !== null &&
+    (parsed.protocol === 'https:' ||
+      (parsed.protocol === 'http:' && parsed.hostname === 'localhost')) &&
+    parsed.username === '' &&
+    parsed.password === '' &&
+    parsed.search === '' &&
+    parsed.hash === ''
+  if (!allowed) {
+    // The value may carry user:password, so it is never printed as given.
+    const received = parsed?.host
+      ? JSON.stringify(`${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, '')}`)
+      : 'a string that is not a URL'
+    throw optionError('github.apiUrl', `expected an https URL, received ${received}`, fix)
+  }
+  return apiUrl.replace(/\/+$/, '')
+}
+
+const resolveHooks = (hooks: HooksOptions | undefined): ResolvedHooks => {
+  if (hooks === undefined) {
+    return { afterPublish: null }
+  }
+  rejectUnknownKeys(
+    'hooks',
+    expectObject('hooks', hooks, 'Pass { afterPublish }.'),
+    validKeys.hooks,
+  )
+  const { afterPublish } = hooks
+  if (afterPublish !== undefined && typeof afterPublish !== 'function') {
+    throw optionError(
+      'hooks.afterPublish',
+      `expected a function, received ${kindOf(afterPublish)}`,
+      'Pass ({ kind, slug, locales, sha, req }) => void.',
+    )
+  }
+  return { afterPublish: afterPublish ?? null }
+}
+
 const resolveGitHub = (github: GitHubOptions | undefined): null | ResolvedGitHubOptions => {
   if (github === undefined) {
     return null
@@ -716,6 +810,7 @@ const resolveGitHub = (github: GitHubOptions | undefined): null | ResolvedGitHub
     validKeys.github,
   )
   const {
+    apiUrl = defaults.apiUrl,
     author,
     branch = defaults.branch,
     dir = '',
@@ -739,11 +834,24 @@ const resolveGitHub = (github: GitHubOptions | undefined): null | ResolvedGitHub
       "Example: 'acme/site'.",
     )
   }
-  expectNonEmptyString(
-    'github.token',
-    token,
-    'Pass a token with Contents read and write on the repo.',
-  )
+  const tokenFix = 'Pass a token with Contents read and write on the repo.'
+  if (typeof token !== 'function') {
+    if (typeof token !== 'string') {
+      throw optionError(
+        'github.token',
+        `expected a string or a function, received ${kindOf(token)}`,
+        tokenFix,
+      )
+    }
+    expectNonEmptyString('github.token', token, tokenFix)
+    if (!TOKEN_PATTERN.test(token)) {
+      throw optionError(
+        'github.token',
+        'the token has spaces, line breaks or other characters a token never has',
+        tokenFix,
+      )
+    }
+  }
   if (typeof branch !== 'string' || !isValidBranchName(branch)) {
     throw optionError(
       'github.branch',
@@ -759,6 +867,7 @@ const resolveGitHub = (github: GitHubOptions | undefined): null | ResolvedGitHub
     )
   }
   return {
+    apiUrl: resolveApiUrl(apiUrl),
     author: author ?? null,
     branch,
     dir: relativePath('github.dir', dir, true),
@@ -916,6 +1025,7 @@ export const resolveOptions = (input: GitPagesOptions | undefined): ResolvedOpti
     github: resolveGitHub(input.github),
     globals: resolveGlobals(input.globals, sectionSlugs, pages),
     globalsDir: resolvedGlobalsDir,
+    hooks: resolveHooks(input.hooks),
     links: resolveLinks(input.links),
     media: resolveMedia(input.media),
     pages,
