@@ -159,19 +159,17 @@ test('a version cannot be restored while a save runs', async ({ page }) => {
   await expect(restore).toBeEnabled()
 })
 
-test('a refused schedule keeps the note and the time', async ({ page }) => {
+test('a refused schedule keeps the time', async ({ page }) => {
   await openEditor(page, 'about-us')
   await headingField(page).fill(`Scheduled ${Date.now()}`)
   const openDialog = page.getByRole('button', { name: 'Publish…' })
   await openDialog.click()
-  await page.getByLabel('What did you change?').fill('Summer hours')
   await page.getByRole('radio', { name: 'Later' }).check()
   await page.getByLabel('Publish at').fill('2020-01-01T09:00')
   await page.getByRole('button', { name: 'Schedule', exact: true }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Publish this change' })
   await expect(dialog.getByRole('alert')).toHaveText('Pick a time in the future.')
-  await expect(dialog.getByLabel('What did you change?')).toHaveValue('Summer hours')
   await expect(dialog.getByLabel('Publish at')).toHaveValue('2020-01-01T09:00')
 
   await dialog.getByRole('button', { name: 'Cancel' }).click()
@@ -544,6 +542,62 @@ test('the publish dialog offers a time only after Later is chosen', async ({ pag
 
   await dialog.getByRole('radio', { name: 'Now' }).check()
   await expect(time).toHaveCount(0)
+})
+
+test('the publish dialog has no note field on local files', async ({ page }) => {
+  await openEditor(page, 'about-us')
+  await headingField(page).fill(`Draft ${Date.now()}`)
+  await page.getByRole('button', { name: 'Publish…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Publish this change' })
+
+  await expect(dialog.getByRole('button', { name: 'Publish now' })).toBeVisible()
+  await expect(dialog.getByLabel('What did you change?')).toHaveCount(0)
+  await expect(dialog.getByRole('textbox')).toHaveCount(0)
+})
+
+test('publishing from the Versions tab shows the notice at once and no version stays "Current"', async ({
+  page,
+}) => {
+  // The header's file: no other test publishes it, so it starts as committed.
+  const url = '/api/git-pages/globals/header'
+  const label = page.locator('input[name="sections.menu.items.0.link.label"]')
+  const versionsTab = page.getByRole('button', { name: /^Versions/ })
+  const notice = page.getByText(
+    /^The latest changes are not committed.*Commit content\/globals\/header\.json to add them\./,
+  )
+  const current = page.locator('.pb-versions').getByText('Current', { exact: true })
+
+  const fillLabel = async (value: string): Promise<void> => {
+    const section = page.locator('[data-section-panel="menu"]')
+    await section.locator('.collapsible__toggle').first().click()
+    await section.locator('.array-field__row .collapsible__toggle').first().click()
+    await label.fill(value)
+  }
+
+  await openEditor(page, 'header')
+  await fillLabel(`Start ${Date.now()}`)
+  await versionsTab.click()
+  await expect(current).toHaveCount(1)
+  await expect(notice).toHaveCount(0)
+
+  try {
+    await publishNow(page)
+
+    await expect(notice).toBeVisible({ timeout: 60_000 })
+    await expect(page.locator('.pb-versions__open')).not.toHaveCount(0)
+    await expect(current).toHaveCount(0)
+  } finally {
+    // Publishing the seeded label again leaves the file as it is committed, as a retry expects.
+    const { uncommitted } = await (await page.request.get(`${url}/versions`)).json()
+    if (uncommitted) {
+      await page.goto('/admin/site-pages/header')
+      await fillLabel('Home')
+      await publishNow(page)
+    }
+  }
+  expect(await (await page.request.get(`${url}/versions`)).json()).toMatchObject({
+    uncommitted: false,
+  })
 })
 
 /** The About page's sections as its code lists them. */

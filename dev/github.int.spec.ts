@@ -8,6 +8,7 @@ import { GitPagesError } from '../src/errors.js'
 import { resolveOptions } from '../src/options.js'
 import { actorOf } from '../src/pages/deps.js'
 import { uploadImage } from '../src/pages/media.js'
+import { listVersions } from '../src/pages/queries.js'
 import { createLayout } from '../src/shared/layout.js'
 import { createGitHubStorage, type GitHubStorageOptions } from '../src/storage/github.js'
 import { createLocalStorage } from '../src/storage/local.js'
@@ -471,4 +472,32 @@ test('local storage commits an image without reading .gitattributes', async () =
   expect(await fs.readdir(nodePath.join(rootDir, options.media.dir))).toEqual([
     src.replace('/content-media/', ''),
   ])
+})
+
+test('with GitHub, a page never published says that publishing creates the first version', async () => {
+  const options = resolveOptions({
+    pages: [{ slug: 'home', label: 'Home', sections: [] }],
+    sections: [{ slug: 'hero', fields: [], label: 'Hero' }],
+  })
+  const layout = createLayout({
+    contentDir: 'content',
+    globalsDir: '',
+    mediaDir: options.media.dir,
+  })
+  const { storage } = fakeGitHub({
+    'GET /commits': () => json([]),
+    'GET /contents/site/content/home.json': () => json({ message: 'Not Found' }, 404),
+  })
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- listing versions reads nothing else
+  const deps = { layout, localization: false, options, storage } as unknown as Parameters<
+    typeof listVersions
+  >[0]
+
+  expect(await listVersions(deps, { ...options.pages[0]!, kind: 'page' })).toEqual({
+    current: null,
+    emptyReason: 'not-published',
+    file: 'content/home.json',
+    uncommitted: false,
+    versions: [],
+  })
 })

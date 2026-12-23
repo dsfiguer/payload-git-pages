@@ -560,6 +560,59 @@ test('pages load when git refuses the site folder, without a guess about commits
   })
 })
 
+const versionsOfHome = async (): Promise<Record<string, unknown>> =>
+  (await request('GET', '/pages/home/versions')).body
+
+const commitSite = (message: string): void => {
+  git('add', '.')
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '-q', '-m', message)
+}
+
+test('an empty version list says why: no repo, git unusable, or not committed', async () => {
+  const empty = { file: 'content/pages/home.json', versions: [] }
+  expect(await versionsOfHome()).toMatchObject({ ...empty, emptyReason: 'no-repository' })
+
+  git('init', '-q')
+  expect(await versionsOfHome()).toMatchObject({ ...empty, emptyReason: 'not-committed' })
+
+  // Git's own switch for the "dubious ownership" refusal of a folder that another user owns.
+  vi.stubEnv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1')
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+  expect(await versionsOfHome()).toMatchObject({ ...empty, emptyReason: 'git-unavailable' })
+  vi.unstubAllEnvs()
+
+  commitSite('Add home')
+  expect(await versionsOfHome()).toMatchObject({
+    emptyReason: null,
+    versions: [{ message: 'Add home' }],
+  })
+})
+
+test('a publish after the last commit is reported as uncommitted until it is committed', async () => {
+  git('init', '-q')
+  commitSite('Add home')
+  expect(await versionsOfHome()).toMatchObject({ uncommitted: false })
+
+  const published = await request(
+    'POST',
+    '/pages/home/publish',
+    await saveBody({ heading: 'Changed' }),
+  )
+  expect(published.status).toBe(200)
+  expect(await versionsOfHome()).toMatchObject({
+    uncommitted: true,
+    versions: [{ message: 'Add home' }],
+  })
+
+  commitSite('Change the heading')
+  expect(await versionsOfHome()).toMatchObject({
+    uncommitted: false,
+    versions: [{ message: 'Change the heading' }, { message: 'Add home' }],
+  })
+})
+
 test('requests without a Payload user are refused', async () => {
   expect((await request('GET', '/pages/home', undefined, '')).status).toBe(401)
 })
