@@ -4,6 +4,7 @@
 /* oxlint-disable next/no-html-link-for-pages -- `next/link` does not type-check as a JSX component under NodeNext, and plain links are enough for the dev site */
 /* oxlint-disable next/no-img-element -- the images come from the dev site's own media route */
 
+import type { ImageValue } from '@dsfiguer/payload-git-pages'
 import {
   createSite,
   type SectionComponentProps,
@@ -12,7 +13,6 @@ import {
 import { RichText } from '@payloadcms/richtext-lexical/react'
 import React from 'react'
 
-import type { ImageValue } from '../../../src/types.js'
 import type { sections } from '../../gitPages.js'
 import type {
   CalloutSection,

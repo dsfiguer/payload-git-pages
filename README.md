@@ -10,62 +10,149 @@ Define page sections in code, let editors fill them in the Payload admin with a 
 pnpm add @dsfiguer/payload-git-pages
 ```
 
-Run `payload generate:importmap` after adding the plugin to your config. The plugin adds one hidden collection, `git-pages-fields`, which never holds content; on a SQL database it needs a migration like any other collection.
-
 ## Configuration
 
+Run these steps in a Next.js app that already runs Payload, such as a new project from Payload's blank template. The site and the admin share that app. The paths below are relative to the folder of `payload.config.ts`.
+
+The imports end in `.js`. Remove the ending if your bundler does not map `.js` to `.ts` files.
+
+### 1. Define a section and a page
+
+Create `content.ts`. Keep it apart from the Payload config, because the site imports its types. `defineSection` keeps the slug in the type, so step 3 can check that the section has a component.
+
 ```ts
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import {
+  defineSection,
+  imageField,
+  linkField,
+  type PageDefinition,
+} from '@dsfiguer/payload-git-pages'
 
-import { gitPages, imageField, linkField } from '@dsfiguer/payload-git-pages'
-import { sqliteAdapter } from '@payloadcms/db-sqlite'
-import { buildConfig } from 'payload'
-
-const dirname = path.dirname(fileURLToPath(import.meta.url))
-
-export default buildConfig({
-  admin: {
-    importMap: {
-      baseDir: path.resolve(dirname),
-    },
-  },
-  collections: [{ slug: 'posts', fields: [] }],
-  db: sqliteAdapter({
-    client: { url: process.env.DATABASE_URI || process.env.DATABASE_URL || 'file:./fresh.db' },
-  }),
-  localization: {
-    defaultLocale: 'en',
-    fallback: true,
-    locales: ['en', 'es'],
-  },
-  plugins: [
-    gitPages({
-      pages: [{ slug: 'home', label: 'Home', sections: [{ id: 'hero', type: 'hero' }] }],
-      sections: [
-        {
-          slug: 'hero',
-          fields: [
-            { name: 'heading', type: 'text', localized: true, required: true },
-            imageField({ name: 'image' }),
-            linkField({ name: 'link' }),
-          ],
-          label: 'Hero',
-          summaryField: 'heading',
-        },
-      ],
-    }),
+const hero = defineSection({
+  slug: 'hero',
+  fields: [
+    { name: 'heading', type: 'text', required: true },
+    imageField({ name: 'image' }),
+    linkField({ name: 'link' }),
   ],
-  secret: process.env.PAYLOAD_SECRET || 'fresh-install-secret',
-  typescript: {
-    outputFile: path.resolve(dirname, 'payload-types.ts'),
-  },
+  label: 'Hero',
+  summaryField: 'heading',
 })
+
+export const sections = [hero]
+
+export const pages: PageDefinition[] = [
+  { slug: 'home', label: 'Home', sections: [{ id: 'hero', type: 'hero' }] },
+]
 ```
 
-Editors open "Site pages" in the admin sidebar. Publishing the `home` page writes `content/pages/home.json`.
+### 2. Add the plugin
 
-Image uploads also need `sharp` in `buildConfig`.
+In `payload.config.ts`, import the plugin and the content:
+
+```ts
+import { gitPages } from '@dsfiguer/payload-git-pages'
+
+import { pages, sections } from './content.js'
+```
+
+Add this entry to `plugins`:
+
+```ts
+gitPages({
+  pages,
+  preview: { url: ({ slug }) => (slug === 'home' ? '/' : `/${slug}`) },
+  sections,
+}),
+```
+
+`preview.url` is needed for editing: the editor loads the page there and asks which sections it shows. Image uploads also need `sharp` in `buildConfig`.
+
+Then generate the section types and the import map:
+
+```sh
+pnpm payload generate:types
+pnpm payload generate:importmap
+```
+
+Each section gets an interface in `payload-types.ts`, such as `HeroSection`. Step 3 expects that file next to `payload.config.ts`. The plugin also adds one hidden collection, `git-pages-fields`, which never holds content. On a SQL database it needs a migration like any other collection.
+
+### 3. Write a component for the section
+
+Create `app/(frontend)/site.tsx`. It must start with `'use client'`. Import the sections with `import type`, so the browser code does not include them.
+
+```tsx
+'use client'
+
+import type { ImageValue } from '@dsfiguer/payload-git-pages'
+import { createSite, type SectionComponentProps } from '@dsfiguer/payload-git-pages/site-client'
+
+import type { sections } from '../../content.js'
+import type { HeroSection } from '../../payload-types.js'
+
+const Hero = ({ attributes, section }: SectionComponentProps<HeroSection>) => {
+  const image = section.image as ImageValue | null | undefined
+  return (
+    <section {...attributes}>
+      <h1>{section.heading}</h1>
+      {image?.src && <img alt={image.alt} src={image.src} />}
+      {section.link?.url && <a href={section.link.url}>{section.link.label || section.link.url}</a>}
+    </section>
+  )
+}
+
+const site = createSite<typeof sections>({ components: { hero: Hero } })
+
+export const SitePage = site.Page
+```
+
+- Each component must be a function component.
+- Spread `attributes` on the root element. A click on the section in the preview then opens its fields.
+- `components` needs one key per section slug. A missing or unknown key is a TypeScript error.
+- Export `Page` as a constant of its own. A server component cannot read it from an exported `site` object.
+
+### 4. Render the page
+
+Replace `app/(frontend)/page.tsx`. The blank template already has the layout next to it.
+
+```tsx
+import { GitPage, loadPage } from '@dsfiguer/payload-git-pages/server'
+import { seoMetadata } from '@dsfiguer/payload-git-pages/site'
+import config from '@payload-config'
+import type { Metadata } from 'next'
+import { headers } from 'next/headers.js'
+import { getPayload } from 'payload'
+
+import { SitePage } from './site.js'
+
+type Props = { searchParams: Promise<{ draft?: string | string[] }> }
+
+// `?draft=1` shows the saved draft, but only to a logged-in admin.
+const loadArgs = async ({ searchParams }: Props) => ({
+  draftHeaders: (await searchParams).draft === '1' ? await headers() : undefined,
+  payload: await getPayload({ config }),
+  slug: 'home',
+})
+
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const loaded = await loadPage(await loadArgs(props))
+  return loaded ? seoMetadata(loaded.content.seo) : {}
+}
+
+export default async function HomePage(props: Props) {
+  return <GitPage {...await loadArgs(props)} render={SitePage} />
+}
+```
+
+`GitPage` loads the page and renders it with your components. `seoMetadata` turns the page's SEO values into Next.js metadata.
+
+### 5. Edit the page
+
+Start the app, open "Site pages" in the admin sidebar and choose Home. The fields appear once the page in the preview has answered. Fill in the heading and publish. The plugin writes `content/pages/home.json`, and `/` shows the new heading.
+
+If there are no fields, see the recipe on connection states.
+
+To add a section type, add it to `sections`, to a page's `sections` and to `components`, then generate the types again.
 
 ## Options
 
@@ -85,7 +172,7 @@ Image uploads also need `sharp` in `buildConfig`.
 | `github.repo`         | `string`                                                       | required with `github`                              | The repo as `owner/name`. Setting `github` saves pages and images as commits instead of local files.                                                                                                                                                                                                                     |
 | `github.skipCi`       | `boolean`                                                      | `true`                                              | Starts the message of commits that change nothing on the site, such as drafts, with `[skip ci]`.                                                                                                                                                                                                                         |
 | `github.token`        | `string \| (() => string \| Promise<string>)`                  | required with `github`                              | A token with Contents read and write on the repo, or a function that returns one, such as for a GitHub App installation token. The function runs once per request to the plugin and once per publish-due run. It caches and refreshes the token itself.                                                                  |
-| `globals`             | `GlobalDefinition[]`                                           | none                                                | Site-wide content such as menus and footers: `{ slug, label, sections, previewPage? }`. Slugs are unique across pages and globals.                                                                                                                                                                                       |
+| `globals`             | `GlobalDefinition[]`                                           | none                                                | Site-wide content such as menus and footers: `{ slug, label, sections, previewPage? }`. `previewPage` is the page that shows the global in the preview, by default the first page. Slugs are unique across pages and globals.                                                                                            |
 | `globalsDir`          | `string`                                                       | `'content/globals'`                                 | Global files, relative to the root.                                                                                                                                                                                                                                                                                      |
 | `media.dir`           | `string`                                                       | `'public/content-media'`                            | Uploaded images, relative to the root.                                                                                                                                                                                                                                                                                   |
 | `media.maxBytes`      | `number`                                                       | `10485760`                                          | Largest accepted upload in bytes.                                                                                                                                                                                                                                                                                        |
@@ -94,10 +181,10 @@ Image uploads also need `sharp` in `buildConfig`.
 | `pages`               | `PageDefinition[]`                                             | required                                            | Editable pages: `{ slug, label, sections, theme? }`. Each entry in `sections` is `{ id, type }`, where `type` is a section slug.                                                                                                                                                                                         |
 | `preview.breakpoints` | `{ label, width, height }[]`                                   | Desktop 1440x900, Tablet 768x1024, Mobile 375x667   | Screen sizes offered above the live preview, besides Fit.                                                                                                                                                                                                                                                                |
 | `preview.draftUrl`    | `({ locale, slug }) => string`                                 | `preview.url` with `draft=1` in its query           | Where the saved draft of a page is shown.                                                                                                                                                                                                                                                                                |
-| `preview.url`         | `({ locale, slug }) => string`                                 | no preview                                          | Where the live preview loads the page. May be relative.                                                                                                                                                                                                                                                                  |
-| `rootDir`             | `string`                                                       | `process.cwd()` at request time                     | Absolute base for `contentDir`, `globalsDir` and `media.dir` on local storage.                                                                                                                                                                                                                                           |
+| `preview.url`         | `({ locale, slug }) => string`                                 | no preview                                          | Where the live preview loads the page. May be relative. Needed for editing: without it the editor offers no fields.                                                                                                                                                                                                      |
+| `rootDir`             | `string`                                                       | `process.cwd()` at request time                     | The site's folder, as an absolute path. Base for `contentDir`, `globalsDir` and `media.dir` on local storage. `loadPage` and `loadGlobal` read live files there, also with `github`.                                                                                                                                     |
 | `schedule.secret`     | `string`                                                       | scheduling off                                      | Lets editors schedule changes. Bearer token for `/api/git-pages/publish-due`, 16 or more characters.                                                                                                                                                                                                                     |
-| `sections`            | `SectionDefinition[]`                                          | required                                            | Section types: `{ slug, label, fields, interfaceName?, summaryField? }`. `upload`, `relationship` and `join` fields are refused; use `imageField()`.                                                                                                                                                                     |
+| `sections`            | `SectionDefinition[]`                                          | required                                            | Section types, each made with `defineSection()`: `{ slug, label, fields, interfaceName?, summaryField? }`. `upload`, `relationship` and `join` fields are refused; use `imageField()`.                                                                                                                                   |
 | `theme`               | `boolean \| { defaultValue?: 'light' \| 'dark' }`              | `false`                                             | Gives every page a light/dark setting. `true` means light by default. Set `theme: false` on a page to leave it out.                                                                                                                                                                                                      |
 
 ## Compatibility
@@ -113,35 +200,126 @@ Image uploads also need `sharp` in `buildConfig`.
 
 ## Recipes
 
-### Render a page
+### Read the connection states
 
-Read the page's JSON file and pass it to `getPage` with the same `pages` and `sections` you give the plugin. It returns one locale, with defaults filled in. `getGlobal` does the same for a global.
+The editor offers only the sections the site shows. When it opens, the page in the preview tells it which sections have a component.
+
+| State         | What the editor shows                                                                                                        | What to do                                                                                                                                                                              |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Checking      | "Checking the connection to the site…" No fields. Save draft and Publish… are off.                                           | Wait. The page has 15 seconds to load, then 5 seconds to answer.                                                                                                                        |
+| Connected     | The fields of the sections the site shows. A banner names the hidden ones.                                                   | Nothing, or add a component for each hidden section.                                                                                                                                    |
+| Not connected | A notice with the cause. No fields. Publish… is off. Save draft works only for changes typed before the connection was lost. | Set `preview.url`, and render the page with `GitPage` or the global with `GitGlobal`. See the troubleshooting entry.                                                                    |
+| Unreachable   | All fields, with a warning that the site did not load. Saving and publishing work.                                           | Start the site, or fix the URL that `preview.url` returns. An error status other than 404 or 410 counts as unreachable, and so does a redirect to another origin, such as a login page. |
+
+"Check again" reloads the preview and repeats the check. Versions, Discard draft and Unschedule work in every state.
+
+A global is checked on its `previewPage`, by default the first page. Render the global there.
+
+The check has limits:
+
+- It does not notice a component that ignores one of its fields.
+- It does not check whether the site uses the SEO tab or the theme.
+- It runs in the editor only. The save endpoints do not repeat it.
+- A hidden section keeps its stored content and is still validated on publish.
+
+### Add a menu or footer
+
+A global holds content that several pages share. Define its section and the global in `content.ts`. Import the `GlobalDefinition` type next to `PageDefinition`:
 
 ```ts
-import { getGlobal, getPage, seoMetadata } from '@dsfiguer/payload-git-pages/site'
+const menu = defineSection({
+  slug: 'menu',
+  fields: [
+    {
+      name: 'items',
+      type: 'array',
+      fields: [linkField({ name: 'link', localized: true, required: true })],
+    },
+  ],
+  label: 'Menu',
+})
+
+export const header: GlobalDefinition = {
+  slug: 'header',
+  label: 'Header menu',
+  previewPage: 'home',
+  sections: [{ id: 'menu', type: 'menu' }],
+}
+
+export const globals: GlobalDefinition[] = [header]
 ```
+
+Add `menu` to `sections`, and pass `globals` to the plugin. After generating the types, import `MenuSection` in `site.tsx` and write the component:
+
+```tsx
+type Link = { label?: null | string; url?: null | string }
+
+const LinkAnchor = ({ link }: { link: Link | null | undefined }) =>
+  link?.url ? <a href={link.url}>{link.label || link.url}</a> : null
+
+const Menu = ({ attributes, section }: SectionComponentProps<MenuSection>) => (
+  <nav {...attributes} style={{ display: 'flex', gap: 16, padding: 16 }}>
+    {section.items?.map((row, index) => (
+      <LinkAnchor key={row.id ?? index} link={row.link} />
+    ))}
+  </nav>
+)
+```
+
+Add `menu: Menu` to `components`, and export the renderer for globals:
+
+```tsx
+export const SiteGlobal = site.Global
+```
+
+Render the global as a child of `GitPage`. Children go above the sections. `args` holds `payload` and `draftHeaders`, as returned by `loadArgs` in step 4.
+
+```tsx
+<GitPage {...args} render={SitePage} slug={slug}>
+  <GitGlobal {...args} render={SiteGlobal} slug={header.slug} />
+</GitPage>
+```
+
+For a footer, put `GitGlobal` after `GitPage` instead.
+
+### Serve several pages from one route
+
+Define another page and add it to `pages`:
 
 ```ts
-const liveRaw = await readJson(path.join(siteRoot, contentDir, `${page.slug}.json`))
+const aboutUs: PageDefinition = {
+  slug: 'about-us',
+  label: 'About us',
+  sections: [
+    { id: 'intro', type: 'hero' },
+    { id: 'note', type: 'callout' },
+  ],
+}
 ```
+
+`callout` is a second section type. It needs an entry in `sections` and a component, like `hero`. Move `page.tsx` to `app/(frontend)/[[...slug]]/page.tsx`, so one route answers every path, and import `../site.js` there. Read the slug from the route's `params`:
 
 ```ts
-const localeOptions = localization && locale ? { locale, localization } : {}
+(await params).slug?.join('/') ?? 'home',
 ```
+
+`GitPage` throws for an unknown slug. In a dynamic route, call `loadPage` first. It returns `null` for an unknown slug, so the route can answer with a 404. Here `page` is its result, and `notFound` comes from `next/navigation`:
 
 ```ts
-content: getPage(page, sections, raw, { ...localeOptions, theme }),
+if (!page) {
+  notFound()
+}
 ```
 
-Pass `content.seo` to `seoMetadata` for Next.js metadata:
+### Translate the content
+
+Set `localization` in the Payload config, and mark each field that differs per language:
 
 ```ts
-return seoMetadata(content.seo)
+{ name: 'heading', type: 'text', localized: true },
 ```
 
-### Show edits live in the preview
-
-Set `preview.url`:
+Put the language in `preview.url`, so the preview shows the one being edited:
 
 ```ts
 preview: {
@@ -150,36 +328,107 @@ preview: {
 },
 ```
 
-In a client component, pass the page through `useLivePage`. Outside the editor it returns what you gave it.
+In the route, read the language from the URL. Here `requestedLocale` is the `locale` query parameter:
 
 ```ts
-const { sections: values, theme = 'light' } = useLivePage(initial)
+const { localization } = payload.config
+const locale = localization ? (requestedLocale ?? localization.defaultLocale) : undefined
+if (localization && locale && !localization.localeCodes.includes(locale)) {
+  notFound()
+}
 ```
 
-Spread `sectionAttrs(id)` on each section's root element so a click in the preview opens its fields:
+Pass `locale` to `loadPage`, `GitPage` and `GitGlobal`. Without it they use the default language. They throw for an unknown one, so the route checks it first.
+
+### Add a light and dark theme
+
+Set `theme: true` in the plugin options. Editors then choose the theme of each page. Apply it in a `layout` component, which wraps the page's children and sections. `SiteLayoutProps` is a type export of `@dsfiguer/payload-git-pages/site-client`.
 
 ```tsx
-<section {...sectionAttrs(id)} style={{ padding: 24 }}>
+const themeStyles = {
+  dark: { background: '#111827', color: '#f9fafb', minHeight: '100vh' },
+  light: { background: '#ffffff', color: '#111827', minHeight: '100vh' },
+} as const
+
+const ThemedMain = ({ children, content }: SiteLayoutProps) => {
+  const theme = content.theme ?? 'light'
+  return (
+    <main className={`theme-${theme}`} style={themeStyles[theme]}>
+      {children}
+    </main>
+  )
+}
 ```
 
-If the admin and the site are on different origins, pass the admin's origin as `useLivePage(initial, { allowedOrigins })`.
+Pass it to `createSite`, next to `components`:
+
+```ts
+layout: ThemedMain,
+```
+
+`content` is the live content, so the preview follows the theme switch. Globals are wrapped only when they are children of `GitPage`.
 
 ### Show saved drafts
 
-The preview's new-window button opens the page with `?draft=1`. Load the draft there and fall back to the live file. `loadDraft` returns `null` for visitors who may not read drafts. Render this route dynamically and do not cache it.
+The preview's new-window button opens the page with `?draft=1`. Pass the request's headers as `draftHeaders` when that parameter is set, as the page in step 4 does:
 
 ```ts
-const payload = await getPayload({ config })
-const requestHeaders = await headers()
-const [pageDraft, headerDraft] = await Promise.all([
-  loadDraft({ headers: requestHeaders, payload, slug: page.slug }),
-  loadDraft({ headers: requestHeaders, payload, slug: header.slug }),
-])
-raw = pageDraft ?? liveRaw
-rawHeader = headerDraft ?? liveHeader
+draftHeaders: (await searchParams).draft === '1' ? await headers() : undefined,
 ```
 
-`loadDraft` checks the editor's Payload login. The site's server must run Payload, and the browser must send the admin's login cookie with the request. That holds when the site and the admin share a host. See the troubleshooting entry if they do not.
+`loadPage`, `loadGlobal`, `GitPage` and `GitGlobal` all take `draftHeaders`. They show the saved draft to an editor who may read it, and the live file to everyone else. `draftShown` in the result of `loadPage` and `loadGlobal` says which one it is. Render this route dynamically and do not cache it.
+
+The draft check uses the editor's Payload login, so the browser must send the admin's login cookie with the request. That holds when the site and the admin share a host. See the troubleshooting entry if they do not.
+
+### Use a site on another origin
+
+The page in the preview answers only an admin on its own origin. If the admin is on another one, pass the admin's origin in the `allowedOrigins` array of `createSite`. Return an absolute URL from `preview.url`.
+
+`GitPage`, `GitGlobal` and the loaders read the plugin's options from the Payload config, so the site's server must run Payload with the same config.
+
+### Render it yourself
+
+Use this instead of `createSite` and `GitPage` when the site has its own renderer. `getPage` takes a page definition, the sections and the page's parsed JSON file, and returns one locale with defaults filled in. `getGlobal` does the same for a global.
+
+```ts
+import { getPage } from '@dsfiguer/payload-git-pages/site'
+```
+
+With localization, pass `{ locale, localization }` as the fourth argument. With the `theme` option, add `theme` to it.
+
+Render the result in a client component:
+
+```tsx
+'use client'
+
+import type { PageContent } from '@dsfiguer/payload-git-pages'
+import { sectionAttrs } from '@dsfiguer/payload-git-pages/site'
+import { useConnectedSections, useLivePage } from '@dsfiguer/payload-git-pages/site-client'
+
+// Outside the component, so it lists every section, also one that is empty now.
+const sectionIds = ['hero']
+
+export const Home = ({ initial }: { initial: PageContent }) => {
+  const { sections } = useLivePage(initial)
+  useConnectedSections({ kind: 'page', sectionIds, slug: 'home' })
+  const heading = sections.hero?.heading
+  return (
+    <section {...sectionAttrs('hero')}>
+      <h1>{typeof heading === 'string' ? heading : ''}</h1>
+    </section>
+  )
+}
+```
+
+The component does three things:
+
+1. It passes the content through `useLivePage(initial)`, or `useLiveGlobal(slug, initial)` for a global. Outside the editor they return what you gave them.
+2. It calls `useConnectedSections({ kind, slug, sectionIds })` with the ids of the sections the component renders. `kind` is `'page'` or `'global'`. Without this call the editor stays "Not connected" and offers no fields.
+3. It spreads `sectionAttrs(id)` on each section's root element, or `sectionAttrs(id, { global: slug })` in a global.
+
+List a section in `sectionIds` also when it is empty, or an editor cannot fill it in. The three hooks take `{ allowedOrigins }` as their last argument. They come from `@dsfiguer/payload-git-pages/site-client`, and `sectionAttrs` from `@dsfiguer/payload-git-pages/site`.
+
+For saved drafts, `loadDraft({ headers, payload, slug })` from `@dsfiguer/payload-git-pages/server` returns the draft's raw JSON for `getPage` or `getGlobal`. It returns `null` when there is no draft or the visitor may not read it; use the live file then.
 
 ### Revalidate the site after a publish
 
@@ -306,7 +555,7 @@ The plugin writes JSON with every array expanded. Prettier and similar formatter
 
 ### Rename a section id or a field
 
-Page and global files store values under each section's `id` and each field's `name`. After a rename, the editor and `getPage` look under the new name, and the old values no longer show. The plugin has no rename option.
+Page and global files store values under each section's `id` and each field's `name`. After a rename, the editor and the site look under the new name, and the old values no longer show. The plugin has no rename option.
 
 Publish or discard open drafts first. A draft saved before the rename counts as changed since it was opened, and a scheduled one is blocked. Then run a one-off script that moves the values to the new key in every JSON file in `content/pages` and `content/globals`, and commit it together with the code change.
 
@@ -315,6 +564,40 @@ Publish or discard open drafts first. A draft saved before the rename counts as 
 Remove it from `localization.locales`. Its values are ignored and stay in the page files, so adding the locale back restores them. A localized `json` field stored only for removed locales is the exception: its value cannot be told apart from plain JSON, so it is read as the default locale's value.
 
 ## Troubleshooting
+
+### `Not connected to the site. The page in the preview did not say which sections it shows.`
+
+The page loaded, but it did not report its sections. Check these causes, then choose "Check again":
+
+- The page does not use `GitPage`, or the global is not rendered with `GitGlobal` on its preview page. A site with its own renderer must call `useConnectedSections`.
+- `preview.url` returns the address of another page, or one that does not exist. Open the URL in a browser tab and check that it shows the page you are editing.
+- The admin is on another origin that `allowedOrigins` does not list. Add its origin, such as `https://admin.example.com`, without a path.
+- The admin is served with `Referrer-Policy: no-referrer`. The page uses the referrer to learn which admin framed it. Use `strict-origin-when-cross-origin`. On two origins, `same-origin` hides the referrer too.
+- The browser refuses to frame the site. Look for the refusal in the browser console. Remove `X-Frame-Options: DENY` from the site's responses, or `SAMEORIGIN` when the admin is on another origin. With a Content Security Policy, allow the admin in the site's `frame-ancestors` and the site in the admin's `frame-src`.
+
+### `Not connected to the site, as there is no preview URL. Set preview.url in the plugin options.`
+
+Set `preview.url`, as in step 2 of the configuration. The editor offers no fields without it.
+
+### `The site does not show these sections, so they are hidden: <sections>. Their saved content is kept.`
+
+The page answered, but it has no component for these sections. Add one for each section's slug to `components` in `createSite`, or the section's id to `sectionIds` if you call `useConnectedSections`. If the page should not have the section, remove it from the page's `sections`.
+
+### `These errors are in sections the site does not show: <sections>.`
+
+A hidden section is still validated on publish, so an empty required field in it stops the publish. Add the section's component to edit the field, or remove the section from the page's `sections`.
+
+### The site shows default content after a deploy
+
+`loadPage` found no content file and used the field defaults. The server log says that the folder does not exist:
+
+```text
+[@dsfiguer/payload-git-pages] <folder> does not exist, so the site shows default content. If content was published, include the folder in the deploy (outputFileTracingIncludes in Next.js).
+```
+
+`loadPage` and `loadGlobal` read the files from the site's disk, also with `github` set. A serverless host may deploy only the files that Next.js traced, and these are read by a path it may not trace. Add the files in `contentDir` and `globalsDir` to `outputFileTracingIncludes` in the Next.js config, for each route that renders them. This fix was not tested on a host.
+
+If the folder is in the deploy but in another place, set `rootDir` to the folder that contains `content`. Before the first publish, default content is expected.
 
 ### `GitHub refused the token. Check that it can read and write <repo>.`
 
@@ -347,9 +630,9 @@ Change the path if you set `media.dir` or `github.dir`. Or put that line in a `.
 
 ### The saved-draft view shows the live page
 
-The editor is signed in, the page has a saved draft, and the new-window button still shows the live page. This happens when the site runs on another host than the Payload admin. The browser sends the admin's login cookie only to the admin's host, so `loadDraft` sees no user and returns `null`.
+The editor is signed in, the page has a saved draft, and the new-window button still shows the live page. This happens when the site runs on another host than the Payload admin. The browser sends the admin's login cookie only to the admin's host, so the site sees no user and shows the live file.
 
-Serve the site and the admin from one host, with Payload running in the site's server. Or set `preview.draftUrl` to a URL on the admin's host that renders the page with `loadDraft`.
+Serve the site and the admin from one host, with Payload running in the site's server. Or set `preview.draftUrl` to a URL on the admin's host that renders the page with `draftHeaders`.
 
 ### `Images can be at most 64 megapixels.`
 
