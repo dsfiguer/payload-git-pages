@@ -1,3 +1,4 @@
+import { SEO_MARKER } from '../shared/constants.js'
 import {
   type FocusTarget,
   type FromPreview,
@@ -158,25 +159,51 @@ type Listener = (message: ToPreview) => void
 const listeners = new Map<Listener, readonly string[]>()
 // The newest content message per page or global, replayed to a listener that joins late.
 const latest = new Map<string, ToPreview>()
-let connection: { editor: PreviewEditor | undefined; origins: readonly string[] } | undefined
+let connection:
+  | { editor: PreviewEditor | undefined; origins: readonly string[]; stopWatching: () => void }
+  | undefined
 
 const documentKey = ({ kind, slug }: PreviewTarget): string => `${kind}:${slug}`
 
 // What this page says it can show, per page or global: one entry per part that said so.
 const reports = new Map<string, Set<SiteReport>>()
 
-/** Tells the editor what all parts of this page together show of one page or global. */
-const postReport = (registered: ReadonlySet<SiteReport>): void => {
-  const [first] = registered
-  if (first) {
-    const sectionIds = [...new Set([...registered].flatMap((report) => report.sectionIds))]
-    connection?.editor?.post({ sectionIds, target: first.target, type: PREVIEW_CONNECTED })
+const hasSeoMarker = (): boolean => document.querySelector(`meta[name="${SEO_MARKER}"]`) !== null
+
+/** Calls `onFound` if the SEO marker arrives later, as streamed metadata does. Returns a stop. */
+const watchForSeoMarker = (onFound: () => void): (() => void) => {
+  if (hasSeoMarker()) {
+    return () => {}
   }
+  const observer = new MutationObserver(() => {
+    if (hasSeoMarker()) {
+      observer.disconnect()
+      onFound()
+    }
+  })
+  observer.observe(document, { childList: true, subtree: true })
+  return () => observer.disconnect()
+}
+
+/** Tells the editor what all parts of this page together show of one page or global. */
+const postReport = (target: PreviewTarget, registered: ReadonlySet<SiteReport>): void => {
+  const parts = [...registered]
+  connection?.editor?.post({
+    sectionIds: [...new Set(parts.flatMap((report) => report.sectionIds))],
+    ...(target.kind === 'page' && {
+      seo: hasSeoMarker() || parts.some((report) => report.seo === true),
+    }),
+    target,
+    type: PREVIEW_CONNECTED,
+  })
 }
 
 const postAllReports = (): void => {
   for (const registered of reports.values()) {
-    postReport(registered)
+    const [first] = registered
+    if (first) {
+      postReport(first.target, registered)
+    }
   }
 }
 
@@ -188,21 +215,14 @@ export const reportSections = (report: SiteReport): (() => void) => {
   const key = documentKey(report.target)
   const registered = reports.get(key) ?? new Set<SiteReport>()
   reports.set(key, registered.add(report))
-  postReport(registered)
+  postReport(report.target, registered)
   return () => {
     registered.delete(report)
     if (registered.size === 0) {
       reports.delete(key)
     }
     // Later, so an effect that runs again does not first report its sections as gone.
-    queueMicrotask(() => {
-      const remaining = reports.get(key)
-      if (remaining) {
-        postReport(remaining)
-      } else {
-        connection?.editor?.post({ sectionIds: [], target: report.target, type: PREVIEW_CONNECTED })
-      }
-    })
+    queueMicrotask(() => postReport(report.target, reports.get(key) ?? new Set()))
   }
 }
 
@@ -220,7 +240,8 @@ const connectAll = (origins: readonly string[]): void => {
       each(message)
     }
   }, origins)
-  connection = { editor, origins }
+  const stopWatching = editor ? watchForSeoMarker(postAllReports) : () => {}
+  connection = { editor, origins, stopWatching }
   postAllReports()
 }
 
@@ -237,6 +258,7 @@ const syncConnection = (): void => {
     return
   }
   connection?.editor?.disconnect()
+  connection?.stopWatching()
   connection = undefined
   if (origins.length > 0) {
     connectAll(origins)

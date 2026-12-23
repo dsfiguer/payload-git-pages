@@ -33,6 +33,8 @@ type PageActionsInput = {
   /** Switches to the tab holding a content path. */
   reveal: (path: string | undefined) => void
   sectionShapes: readonly SectionShape[]
+  /** Whether the SEO fields are offered. */
+  seoOffered: boolean
   /** Field errors from the last failed action, kept on their fields until the value changes. */
   serverErrors: ServerErrors
   state: PageState
@@ -81,6 +83,7 @@ export const usePageActions = ({
   restoredFrom,
   reveal,
   sectionShapes,
+  seoOffered,
   serverErrors,
   state,
   theme,
@@ -92,6 +95,14 @@ export const usePageActions = ({
   const [publishError, setPublishError] = useState<null | string>(null)
   const [saving, setSaving] = useState(false)
   const { dispatchFields, getData, getFields, setModified, setProcessing, setSubmitted } = useForm()
+
+  /** The name of the hidden part a content path is in; undefined where its field is offered. */
+  const hiddenNameOf = (path: string): string | undefined => {
+    if (path.startsWith('seo.')) {
+      return seoOffered ? undefined : t('seo')
+    }
+    return hiddenSections.get(sectionIdOf(path))
+  }
 
   // Payload's field errors (content paths are form paths): show them and reveal the first.
   const showFailure = ({ errors, message }: ApiFailure): void => {
@@ -107,15 +118,13 @@ export const usePageActions = ({
       setSubmitted(true)
     }
     const reason = message || errors.data || t('fixFields')
-    const unseen = new Set(
-      onFields.flatMap(([path]) => hiddenSections.get(sectionIdOf(path)) ?? []),
-    )
+    const unseen = new Set(onFields.flatMap(([path]) => hiddenNameOf(path) ?? []))
     toast.error(
       unseen.size > 0
         ? `${reason} ${t('hiddenSectionErrors', { sections: [...unseen].join(', ') })}`
         : reason,
     )
-    const visible = onFields.find(([path]) => !hiddenSections.has(sectionIdOf(path)))
+    const visible = onFields.find(([path]) => hiddenNameOf(path) === undefined)
     reveal(visible?.[0])
   }
 

@@ -30,7 +30,7 @@ import { usePreviewBridge } from './previewBridge.js'
 import { PreviewPane } from './PreviewPane.js'
 import { PublishDialog } from './PublishDialog.js'
 import type { SectionMeta } from './sectionMetas.js'
-import { isEditable, unreportedSections } from './siteConnection.js'
+import { isEditable, showsSeo, unreportedSections } from './siteConnection.js'
 import { useEditorContent } from './useEditorContent.js'
 import { usePageActions } from './usePageActions.js'
 import { useRefresh } from './useRefresh.js'
@@ -189,6 +189,7 @@ function EditorBody({
   const frame = useRef<HTMLIFrameElement>(null)
   const site = useSiteConnection({ locale, page, previewUrl })
   const editable = isEditable(site.connection)
+  const seoOffered = showsSeo(site.connection)
   // Typed while the page was editable, then a new check found it not connected: still savable.
   const canSave = editable || modified
   const previewShown = showPreview && previewUrl !== null
@@ -234,6 +235,7 @@ function EditorBody({
     restoredFrom,
     reveal,
     sectionShapes,
+    seoOffered,
     serverErrors,
     state,
     theme,
@@ -402,6 +404,7 @@ function EditorBody({
           open={open}
           page={page}
           sectionShapes={sectionShapes}
+          seoOffered={seoOffered}
           setOpen={setOpen}
           setTab={setTab}
           tab={tab}

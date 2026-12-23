@@ -12,7 +12,12 @@ export const PREVIEW_CONNECTED = 'git-pages:connected'
 export type PreviewTarget = { kind: DocumentKind; slug: string }
 
 /** The sections of one page or global that the site has something to show with. */
-export type SiteReport = { sectionIds: string[]; target: PreviewTarget }
+export type SiteReport = {
+  sectionIds: string[]
+  /** Whether the site uses the page's SEO fields. A missing value means no. */
+  seo?: boolean
+  target: PreviewTarget
+}
 
 /**
  * The page or global a clicked section belongs to. The site marks a global's section with its
@@ -61,7 +66,8 @@ export const isFromPreview = (data: unknown): data is FromPreview =>
     (data.type === PREVIEW_CONNECTED &&
       isPreviewTarget(data.target) &&
       Array.isArray(data.sectionIds) &&
-      data.sectionIds.every((id) => typeof id === 'string')) ||
+      data.sectionIds.every((id) => typeof id === 'string') &&
+      (data.seo === undefined || typeof data.seo === 'boolean')) ||
     (data.type === PREVIEW_FOCUS &&
       typeof data.sectionId === 'string' &&
       isFocusTarget(data.target)) ||

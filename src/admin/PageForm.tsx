@@ -15,9 +15,9 @@ export type EditorTab = 'content' | 'seo'
 const TABS: readonly EditorTab[] = ['content', 'seo']
 
 /**
- * The Content and SEO tabs: a collapsible per section, headed by its summary, then SEO. A global
- * has the sections only, with no tabs. Fields appear once offered and then stay mounted, hidden
- * while not offered, so nothing typed in them is lost.
+ * The Content and SEO tabs: a collapsible per section, headed by its summary, then SEO. A global,
+ * and a page whose SEO is not offered, has the sections only, with no tabs. Fields appear once
+ * offered and then stay mounted, hidden while not offered, so nothing typed in them is lost.
  */
 export function PageForm({
   editable,
@@ -26,6 +26,7 @@ export function PageForm({
   open,
   page,
   sectionShapes,
+  seoOffered,
   setOpen,
   setTab,
   tab,
@@ -41,6 +42,8 @@ export function PageForm({
   open: Record<string, boolean>
   page: SiteDocument
   sectionShapes: SectionShape[]
+  /** Whether a page's SEO fields are offered. */
+  seoOffered: boolean
   setOpen: React.Dispatch<React.SetStateAction<Record<string, boolean>>>
   setTab: (tab: EditorTab) => void
   tab: EditorTab
@@ -50,17 +53,27 @@ export function PageForm({
   const t = useT()
   const idPrefix = useId()
   const clientFields = usePageFields(page.slug)
-  const isPage = page.kind === 'page'
+  const tabbed = page.kind === 'page' && seoOffered
+  const shownTab = tabbed ? tab : 'content'
   const tabList = useRef<HTMLDivElement>(null)
   const offeredIds = editable
     ? page.sections.flatMap(({ id }) => (hiddenIds.has(id) ? [] : [id]))
     : []
-  const [mounted, setMounted] = useState<{ form: boolean; ids: ReadonlySet<string> }>(() => ({
-    form: editable,
-    ids: new Set(offeredIds),
-  }))
-  if ((editable && !mounted.form) || offeredIds.some((id) => !mounted.ids.has(id))) {
-    setMounted({ form: true, ids: new Set([...mounted.ids, ...offeredIds]) })
+  const [mounted, setMounted] = useState<{
+    form: boolean
+    ids: ReadonlySet<string>
+    seo: boolean
+  }>(() => ({ form: editable, ids: new Set(offeredIds), seo: tabbed }))
+  if (
+    (editable && !mounted.form) ||
+    (tabbed && !mounted.seo) ||
+    offeredIds.some((id) => !mounted.ids.has(id))
+  ) {
+    setMounted({
+      form: true,
+      ids: new Set([...mounted.ids, ...offeredIds]),
+      seo: mounted.seo || tabbed,
+    })
   }
 
   const moveTab = (event: React.KeyboardEvent): void => {
@@ -91,7 +104,7 @@ export function PageForm({
       {notice}
       {mounted.form && (
         <div hidden={!editable}>
-          {isPage && (
+          {tabbed && (
             <div className="pb-tabs" ref={tabList} role="tablist">
               {TABS.map((name) => (
                 <button
@@ -113,10 +126,10 @@ export function PageForm({
 
           {/* Hidden, not unmounted, so collapsible state survives tab switches. */}
           <div
-            aria-labelledby={isPage ? `${idPrefix}-tab-content` : undefined}
-            hidden={tab !== 'content'}
+            aria-labelledby={tabbed ? `${idPrefix}-tab-content` : undefined}
+            hidden={shownTab !== 'content'}
             id={`${idPrefix}-panel-content`}
-            role={isPage ? 'tabpanel' : undefined}
+            role={tabbed ? 'tabpanel' : undefined}
           >
             {page.sections.map(({ id, type }, index) => {
               const shape = sectionShapes.find(({ slug }) => slug === type)
@@ -152,12 +165,12 @@ export function PageForm({
             })}
           </div>
 
-          {isPage && (
+          {mounted.seo && (
             <div
-              aria-labelledby={`${idPrefix}-tab-seo`}
-              hidden={tab !== 'seo'}
+              aria-labelledby={tabbed ? `${idPrefix}-tab-seo` : undefined}
+              hidden={shownTab !== 'seo'}
               id={`${idPrefix}-panel-seo`}
-              role="tabpanel"
+              role={tabbed ? 'tabpanel' : undefined}
             >
               <PageFields fields={clientFields.seo} pageSlug={page.slug} path="seo" />
             </div>

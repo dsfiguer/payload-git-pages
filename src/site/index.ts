@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 
+import { SEO_MARKER } from '../shared/constants.js'
 import { flattenGlobal, flattenPage } from '../shared/content.js'
 import type { SectionShape } from '../shared/fields.js'
 import type { LocaleOptions } from '../shared/locales.js'
@@ -72,7 +73,10 @@ export const getGlobal = (
       : undefined,
   )
 
-/** Next.js metadata for a page's SEO tab. Empty fields are left out so your layout's defaults apply. */
+/**
+ * Next.js metadata for a page's SEO tab. Empty fields are left out so your layout's defaults apply.
+ * It also marks the page, so the editor offers that tab.
+ */
 export const seoMetadata = (seo: Seo): Metadata => ({
   alternates: seo.canonical ? { canonical: seo.canonical } : undefined,
   description: seo.description || undefined,
@@ -88,6 +92,7 @@ export const seoMetadata = (seo: Seo): Metadata => ({
         ],
       }
     : undefined,
+  other: { [SEO_MARKER]: 'on' },
   robots: seo.noIndex ? { index: false } : undefined,
   title: seo.title || undefined,
 })

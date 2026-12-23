@@ -74,7 +74,7 @@ export const usePreviewBridge = ({
       if (message.type === PREVIEW_READY) {
         send()
       } else if (message.type === PREVIEW_CONNECTED) {
-        onReport({ sectionIds: message.sectionIds, target: message.target })
+        onReport({ sectionIds: message.sectionIds, seo: message.seo, target: message.target })
       } else if (message.type === PREVIEW_FOCUS) {
         onFocus(message.sectionId, message.target)
       } else if (message.type === PREVIEW_NAVIGATION_BLOCKED) {

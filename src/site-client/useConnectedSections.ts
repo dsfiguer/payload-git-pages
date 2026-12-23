@@ -10,6 +10,11 @@ export type ConnectedSections = {
   kind: DocumentKind
   /** Every section the site has something to show with, also one that is empty now. */
   sectionIds: readonly string[]
+  /**
+   * For a page whose metadata is built from `content.seo` by hand, so the editor offers the SEO
+   * tab. `seoMetadata()` says so itself.
+   */
+  seo?: boolean
   slug: string
 }
 
@@ -24,7 +29,7 @@ export type ConnectedSectionsOptions = {
  * on mount.
  */
 export const useConnectedSections = (
-  { kind, sectionIds, slug }: ConnectedSections,
+  { kind, sectionIds, seo, slug }: ConnectedSections,
   options?: ConnectedSectionsOptions,
 ): void => {
   const [allowedOrigins] = useState(() => options?.allowedOrigins)
@@ -34,8 +39,8 @@ export const useConnectedSections = (
   // Declared before the subscription, so a report is on record when the connection is made.
   useEffect(() => {
     const reported: string[] = JSON.parse(ids)
-    return reportSections({ sectionIds: reported, target: { kind, slug } })
-  }, [ids, kind, slug])
+    return reportSections({ sectionIds: reported, seo, target: { kind, slug } })
+  }, [ids, kind, seo, slug])
 
   useEffect(() => subscribePreview(() => {}, allowedOrigins), [allowedOrigins])
 }

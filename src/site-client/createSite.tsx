@@ -40,6 +40,11 @@ export type SiteOptions<Sections extends readonly { slug: string }[]> = {
   components: SectionComponents<Sections>
   /** Wraps a page's `children` and sections, for the theme. Globals are not wrapped. */
   layout?: ComponentType<SiteLayoutProps>
+  /**
+   * For sites that build their metadata from `content.seo` by hand instead of with
+   * `seoMetadata()`, so the editor offers the SEO tab. Defaults to false.
+   */
+  seo?: boolean
 }
 
 export type Site = {
@@ -62,6 +67,7 @@ export const createSite = <Sections extends readonly { slug: string }[]>({
   allowedOrigins,
   components,
   layout: Layout,
+  seo,
 }: SiteOptions<Sections>): Site => {
   const bySlug = asObject(components)
 
@@ -92,7 +98,7 @@ export const createSite = <Sections extends readonly { slug: string }[]>({
   const Page = ({ children, content, page }: SitePageProps): ReactNode => {
     const live = useLivePage(content, { allowedOrigins })
     useConnectedSections(
-      { kind: 'page', sectionIds: shownIds(page.sections), slug: page.slug },
+      { kind: 'page', sectionIds: shownIds(page.sections), seo, slug: page.slug },
       { allowedOrigins },
     )
     const body = (

@@ -15,13 +15,13 @@ const SERVER_PROBE_TIMEOUT_MS = 2 * PROBE_TIMEOUT_MS
 
 export type SiteConnection =
   | { cause: 'no-preview' | 'no-report'; status: 'not-connected' }
-  | { sectionIds: readonly string[]; status: 'connected' }
+  | { sectionIds: readonly string[]; seo: boolean; status: 'connected' }
   | { status: 'checking' }
   | { status: 'unreachable' }
 
 export type SiteConnectionEvent =
   | { reachable: boolean; type: 'probed' }
-  | { sectionIds: readonly string[]; type: 'reported' }
+  | { sectionIds: readonly string[]; seo?: boolean; type: 'reported' }
   | { type: 'load-timeout' }
   | { type: 'restarted' }
 
@@ -37,9 +37,12 @@ export const nextConnection = (
   event: SiteConnectionEvent,
 ): SiteConnection => {
   if (event.type === 'reported') {
-    return current.status === 'connected' && sameIds(current.sectionIds, event.sectionIds)
+    const seo = event.seo === true
+    return current.status === 'connected' &&
+      current.seo === seo &&
+      sameIds(current.sectionIds, event.sectionIds)
       ? current
-      : { sectionIds: event.sectionIds, status: 'connected' }
+      : { sectionIds: event.sectionIds, seo, status: 'connected' }
   }
   if (event.type === 'restarted') {
     return { status: 'checking' }
@@ -59,6 +62,10 @@ export const isReportFor = ({ target }: SiteReport, document: PreviewTarget): bo
 /** Whether the editor offers fields, and so saving and publishing. */
 export const isEditable = ({ status }: SiteConnection): boolean =>
   status === 'connected' || status === 'unreachable'
+
+/** Whether the SEO tab is offered. An unreachable site says nothing, so it is, as sections are. */
+export const showsSeo = (connection: SiteConnection): boolean =>
+  connection.status === 'unreachable' || (connection.status === 'connected' && connection.seo)
 
 /** The sections the site said nothing about. None before it has reported. */
 export const unreportedSections = <Section extends { id: string }>(
