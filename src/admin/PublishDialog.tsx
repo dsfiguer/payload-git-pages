@@ -1,7 +1,7 @@
 'use client'
 
 import { Button } from '@payloadcms/ui'
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useId, useRef, useState } from 'react'
 
 import { NOTE_MAX_LENGTH } from '../shared/commitMessage.js'
 import { useT } from './editorText.js'
@@ -13,9 +13,12 @@ const localInputValue = (date: Date): string => {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+type Timing = 'later' | 'now'
+
 /**
- * Publish…'s dialog: an optional change note, then Publish now, or Schedule at a picked time.
- * Mounted on open, so the note starts from the draft's and the earliest time is the viewer's now.
+ * Publish…'s dialog: an optional change note, then publishing now or, with scheduling on, later
+ * at a picked time. Mounted on open, so the note starts from the draft's and the earliest time is
+ * the viewer's now.
  */
 export function PublishDialog({
   busy,
@@ -26,6 +29,7 @@ export function PublishDialog({
   onClose,
   onPublish,
   onSchedule,
+  pageLabel,
 }: {
   busy: boolean
   canSchedule: boolean
@@ -39,69 +43,105 @@ export function PublishDialog({
   onPublish: (note: string) => void
   /** `when`: a datetime-local value. */
   onSchedule: (note: string, when: string) => void
+  pageLabel: string
 }): React.JSX.Element {
   const t = useT()
+  const id = useId()
   const [note, setNote] = useState(initialNote)
   const [when, setWhen] = useState(initialWhen)
+  const [timing, setTiming] = useState<Timing>(canSchedule && initialWhen ? 'later' : 'now')
   const [earliest] = useState(() => localInputValue(new Date()))
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => ref.current?.showModal(), [])
+  const later = timing === 'later'
+  const timings: { help: string; label: string; value: Timing }[] = [
+    { help: t('publishTimingNowHelp'), label: t('publishTimingNow'), value: 'now' },
+    { help: t('publishTimingLaterHelp'), label: t('publishTimingLater'), value: 'later' },
+  ]
   return (
-    <dialog aria-labelledby="pb-publish-title" className="pb-schedule" onClose={onClose} ref={ref}>
-      <h4 id="pb-publish-title">{t('publishThisChange')}</h4>
-      <label className="pb-schedule__field">
-        {t('publishNote')}
-        <input
-          aria-label={t('publishNote')}
+    <dialog aria-labelledby={`${id}-title`} className="pb-publish" onClose={onClose} ref={ref}>
+      <header className="pb-publish__header">
+        <h2 id={`${id}-title`}>{t('publishThisChange')}</h2>
+        <p>{pageLabel}</p>
+      </header>
+
+      <div className="pb-publish__field">
+        <label htmlFor={`${id}-note`}>{t('publishNote')}</label>
+        <textarea
+          aria-describedby={`${id}-note-help`}
+          id={`${id}-note`}
           maxLength={NOTE_MAX_LENGTH}
           onChange={(event) => setNote(event.target.value)}
           placeholder={t('publishNotePlaceholder')}
-          type="text"
+          rows={3}
           value={note}
         />
-        <small>{t('publishNoteHelp')}</small>
-      </label>
+        <div className="pb-publish__help">
+          <span id={`${id}-note-help`}>{t('publishNoteHelp')}</span>
+          <span aria-hidden="true">{`${note.length}/${NOTE_MAX_LENGTH}`}</span>
+        </div>
+      </div>
+
       {canSchedule && (
-        <label className="pb-schedule__field">
-          {t('publishAt')}
+        <fieldset className="pb-publish__timing">
+          <legend>{t('publishTiming')}</legend>
+          {timings.map(({ help, label, value }) => (
+            <label className="pb-publish__option" key={value}>
+              <input
+                aria-describedby={`${id}-${value}-help`}
+                aria-label={label}
+                checked={timing === value}
+                name={`${id}-timing`}
+                onChange={() => setTiming(value)}
+                type="radio"
+                value={value}
+              />
+              <span>
+                <strong>{label}</strong>
+                <small id={`${id}-${value}-help`}>{help}</small>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+
+      {canSchedule && later && (
+        <div className="pb-publish__field">
+          <label htmlFor={`${id}-when`}>{t('publishAt')}</label>
           <input
-            aria-label={t('publishAt')}
+            aria-describedby={`${id}-when-help`}
+            id={`${id}-when`}
             min={earliest}
             onChange={(event) => setWhen(event.target.value)}
             type="datetime-local"
             value={when}
           />
-        </label>
+          <div className="pb-publish__help" id={`${id}-when-help`}>
+            {t('publishAtHelp', { zone: new Intl.DateTimeFormat().resolvedOptions().timeZone })}
+          </div>
+        </div>
       )}
+
       {error && (
-        <p className="pb-schedule__error" role="alert">
+        <p className="pb-publish__error" role="alert">
           {error}
         </p>
       )}
-      <div className="pb-schedule__actions">
-        <Button
-          buttonStyle="secondary"
-          margin={false}
-          onClick={() => ref.current?.close()}
-          size="small"
-        >
+
+      <footer className="pb-publish__actions">
+        <Button buttonStyle="secondary" margin={false} onClick={() => ref.current?.close()}>
           {t('cancel')}
         </Button>
-        {canSchedule && (
-          <Button
-            buttonStyle="secondary"
-            disabled={!when || busy}
-            margin={false}
-            onClick={() => onSchedule(note, when)}
-            size="small"
-          >
+        {later ? (
+          <Button disabled={!when || busy} margin={false} onClick={() => onSchedule(note, when)}>
             {t('schedule')}
           </Button>
+        ) : (
+          <Button disabled={busy} margin={false} onClick={() => onPublish(note)}>
+            {t('publishNow')}
+          </Button>
         )}
-        <Button disabled={busy} margin={false} onClick={() => onPublish(note)} size="small">
-          {t('publishNow')}
-        </Button>
-      </div>
+      </footer>
     </dialog>
   )
 }

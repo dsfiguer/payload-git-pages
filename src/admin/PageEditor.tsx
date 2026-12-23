@@ -343,6 +343,7 @@ function EditorBody({
           }}
           onPublish={(note) => requestPublish({ kind: 'publish', note })}
           onSchedule={(note, when) => requestPublish({ kind: 'schedule', note, when })}
+          pageLabel={page.label}
         />
       )}
 
