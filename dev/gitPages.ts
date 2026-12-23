@@ -1,18 +1,18 @@
 import path from 'node:path'
 
 import {
+  defineSection,
   type GlobalDefinition,
   imageField,
   linkField,
   type PageDefinition,
-  type SectionDefinition,
 } from '@dsfiguer/payload-git-pages'
 
 import { temporaryDirectory } from './helpers/temporaryDirectory.js'
 
 export const siteRoot = path.join(temporaryDirectory, 'site')
 
-const hero: SectionDefinition = {
+const hero = defineSection({
   slug: 'hero',
   fields: [
     { name: 'heading', type: 'text', localized: true, maxLength: 80, required: true },
@@ -22,9 +22,9 @@ const hero: SectionDefinition = {
   ],
   label: 'Hero',
   summaryField: 'heading',
-}
+})
 
-const servicesList: SectionDefinition = {
+const servicesList = defineSection({
   slug: 'services-list',
   fields: [
     { name: 'heading', type: 'text', localized: true },
@@ -49,9 +49,9 @@ const servicesList: SectionDefinition = {
   ],
   label: 'Services list',
   summaryField: 'heading',
-}
+})
 
-const callout: SectionDefinition = {
+const callout = defineSection({
   slug: 'callout',
   fields: [
     { name: 'body', type: 'richText', localized: true },
@@ -59,9 +59,9 @@ const callout: SectionDefinition = {
     { name: 'showBorder', type: 'checkbox', defaultValue: true },
   ],
   label: 'Callout',
-}
+})
 
-const menu: SectionDefinition = {
+const menu = defineSection({
   slug: 'menu',
   fields: [
     {
@@ -71,7 +71,7 @@ const menu: SectionDefinition = {
     },
   ],
   label: 'Menu',
-}
+})
 
 const home: PageDefinition = {
   slug: 'home',
@@ -115,7 +115,8 @@ export const mediaDir = 'public/content-media'
 /** Every page has a light/dark setting; the site renders it as the page's colours. */
 export const theme = true
 
-export const sections: SectionDefinition[] = [hero, servicesList, callout, menu]
+/** The site's `createSite<typeof sections>` asks for one component per slug listed here. */
+export const sections = [hero, servicesList, callout, menu]
 
 export const pages: PageDefinition[] = [home, aboutUs]
 

@@ -10,6 +10,7 @@ import { componentPath } from './shared/componentPaths.js'
 import { adminViewPaths } from './shared/routes.js'
 import { gitPagesEn } from './translations.js'
 
+export { defineSection } from './defineSection.js'
 export { imageField, linkField } from './fields/helpers.js'
 export type {
   AccessAction,

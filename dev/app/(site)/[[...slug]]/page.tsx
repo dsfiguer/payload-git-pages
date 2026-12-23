@@ -1,8 +1,5 @@
-import { readFile } from 'node:fs/promises'
-import path from 'node:path'
-
-import { loadDraft } from '@dsfiguer/payload-git-pages/server'
-import { getGlobal, getPage, seoMetadata } from '@dsfiguer/payload-git-pages/site'
+import { GitGlobal, GitPage, loadGlobal, loadPage } from '@dsfiguer/payload-git-pages/server'
+import { seoMetadata } from '@dsfiguer/payload-git-pages/site'
 import config from '@payload-config'
 import type { Metadata } from 'next'
 import { headers } from 'next/headers.js'
@@ -10,16 +7,8 @@ import { notFound } from 'next/navigation.js'
 import { getPayload } from 'payload'
 import React, { cache } from 'react'
 
-import {
-  contentDir,
-  globalsDir,
-  header,
-  pages,
-  sections,
-  siteRoot,
-  theme,
-} from '../../../gitPages.js'
-import { Sections } from '../Sections.js'
+import { header } from '../../../gitPages.js'
+import { SiteGlobal, SitePage } from '../site.js'
 
 export const dynamic = 'force-dynamic'
 
@@ -28,54 +17,29 @@ type Props = {
   searchParams: Promise<{ draft?: string | string[]; locale?: string | string[] }>
 }
 
-const readJson = async (file: string): Promise<unknown> => {
-  try {
-    return JSON.parse(await readFile(file, 'utf8'))
-  } catch {
-    return undefined
-  }
-}
-
 // `?locale=` picks the language; real sites usually route by path (`/es/...`) instead.
 // `?draft=1` shows the saved drafts of the page and the header, but only to a logged-in admin.
 const load = cache(async (slug: string, requestedLocale: string | undefined, draft: boolean) => {
-  const payloadConfig = await config
-  const { localization } = payloadConfig
-  const page = pages.find((candidate) => candidate.slug === slug)
-  if (!page) {
-    notFound()
-  }
+  const payload = await getPayload({ config })
+  const { localization } = payload.config
   const locale = localization ? (requestedLocale ?? localization.defaultLocale) : undefined
   if (localization && locale && !localization.localeCodes.includes(locale)) {
     notFound()
   }
-  // Read per request: the files change while the server runs, and a static import would bundle
-  // the content of the day the server started.
-  const liveRaw = await readJson(path.join(siteRoot, contentDir, `${page.slug}.json`))
-  const liveHeader = await readJson(path.join(siteRoot, globalsDir, `${header.slug}.json`))
-  let raw = liveRaw
-  let rawHeader = liveHeader
-  let draftShown = false
-  if (draft) {
-    const payload = await getPayload({ config })
-    const requestHeaders = await headers()
-    const [pageDraft, headerDraft] = await Promise.all([
-      loadDraft({ headers: requestHeaders, payload, slug: page.slug }),
-      loadDraft({ headers: requestHeaders, payload, slug: header.slug }),
-    ])
-    raw = pageDraft ?? liveRaw
-    rawHeader = headerDraft ?? liveHeader
-    draftShown = pageDraft != null || headerDraft != null
+  const args = { draftHeaders: draft ? await headers() : undefined, locale, payload }
+  const [page, headerDocument] = await Promise.all([
+    loadPage({ ...args, slug }),
+    loadGlobal({ ...args, slug: header.slug }),
+  ])
+  if (!page) {
+    notFound()
   }
-  const localeOptions = localization && locale ? { locale, localization } : {}
   return {
-    content: getPage(page, sections, raw, { ...localeOptions, theme }),
+    args,
+    content: page.content,
     draft,
-    draftShown,
-    headerContent: getGlobal(header, sections, rawHeader, localeOptions),
-    locale,
+    draftShown: page.draftShown || (headerDocument?.draftShown ?? false),
     locales: localization ? localization.localeCodes : [],
-    page,
     slug,
   }
 })
@@ -95,9 +59,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 }
 
 export default async function Page(props: Props) {
-  const { content, draft, draftShown, headerContent, locale, locales, page, slug } = await load(
-    ...(await parseProps(props)),
-  )
+  const { args, draft, draftShown, locales, slug } = await load(...(await parseProps(props)))
   return (
     <>
       {draftShown && (
@@ -117,7 +79,7 @@ export default async function Page(props: Props) {
         <nav style={{ display: 'flex', gap: 8, padding: '0 16px' }}>
           {locales.map((code) => (
             <a
-              aria-current={code === locale ? 'true' : undefined}
+              aria-current={code === args.locale ? 'true' : undefined}
               href={`/${slug === 'home' ? '' : slug}?locale=${code}${draft ? '&draft=1' : ''}`}
               key={code}
             >
@@ -126,7 +88,9 @@ export default async function Page(props: Props) {
           ))}
         </nav>
       )}
-      <Sections header={headerContent} initial={content} sections={page.sections} />
+      <GitPage {...args} render={SitePage} slug={slug}>
+        <GitGlobal {...args} render={SiteGlobal} slug={header.slug} />
+      </GitPage>
     </>
   )
 }

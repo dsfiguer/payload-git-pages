@@ -197,7 +197,11 @@ export type GitPagesOptions = {
   pages: PageDefinition[]
   /** Live preview. Defaults to no preview URL and the standard breakpoints. */
   preview?: PreviewOptions
-  /** Base for `contentDir` and `media.dir` on local storage; absolute. Defaults to `process.cwd()` at request time. */
+  /**
+   * The site's folder, absolute: the base for `contentDir` and `media.dir` on local storage, and
+   * where `loadPage` and `loadGlobal` read live files, also with `github`. Defaults to
+   * `process.cwd()` at request time.
+   */
   rootDir?: string
   /** Lets editors schedule changes. Defaults to scheduling off. */
   schedule?: ScheduleOptions

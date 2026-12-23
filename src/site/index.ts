@@ -13,6 +13,7 @@ import type {
   Seo,
 } from '../types.js'
 
+export { sectionAttrs } from '../shared/sectionAttrs.js'
 export type { LocaleOptions, ThemeOption }
 
 export type GetPageOptions = {
@@ -70,18 +71,6 @@ export const getGlobal = (
       ? { locale: options.locale, localization: options.localization }
       : undefined,
   )
-
-/**
- * Spread on a section's root element so clicking it in the preview opens its fields. For a
- * section of a global, pass the global's slug: `sectionAttrs(id, { global: 'header' })`.
- */
-export const sectionAttrs = (
-  id: string,
-  options?: { global?: string },
-): { 'data-global'?: string; 'data-section': string } => ({
-  'data-section': id,
-  ...(options?.global === undefined ? {} : { 'data-global': options.global }),
-})
 
 /** Next.js metadata for a page's SEO tab. Empty fields are left out so your layout's defaults apply. */
 export const seoMetadata = (seo: Seo): Metadata => ({
