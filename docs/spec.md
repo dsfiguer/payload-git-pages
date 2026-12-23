@@ -133,6 +133,43 @@ Owner, walkthrough round 2: the preview toolbar's open-in-new-window button show
 - Item 11: a manual CI workflow `github-live.yml` (workflow_dispatch only) runs `test/github-live/*.spec.ts` against `vars.GIT_PAGES_LIVE_REPO` with `secrets.GIT_PAGES_LIVE_TOKEN` (fine-grained, Contents and Administration write on that repo only). It creates and deletes its own branches, protection and ruleset; checks branch-protected and ruleset refusals, a file over 1 MB, a slash branch name, the token function and `.gitattributes` LFS refusal. Skipped when the secret is missing. Never runs on push.
 - Docs only (README recipes or troubleshooting): item 2 `content` branch for repos that require pull requests on main (merge by hand or an auto-merge workflow); item 6 gitignore `_drafts/` folders on local; item 8 renaming a section id or field (a one-off script over the JSON files); item 9 `loadDraft` needs Payload and its cookie on the site's host, split hosts show the live page; item 10 LFS refusal and how to exclude the media folder.
 
+## 3d. Sections are connected to the site (owner, 2026-12-22)
+
+Problem: the editor was built from the config alone, so an editor could fill in and publish a section that no page of the site shows, with nothing saying so. Rule: the admin offers a section for editing only when the site can show it.
+
+### Part 1: typed components
+
+- Root export `defineSection(section)`: returns the section unchanged, typed `SectionDefinition & { slug: '<literal>' }`. An array of such sections keeps the slugs in its type. A plain `SectionDefinition[]` keeps working for the plugin option.
+- `/site-client` export `createSite<typeof sections>({ components, layout?, allowedOrigins? })`, called in the site's own `'use client'` file with a type-only import of the sections. Returns `{ Page, Global }`, client components the developer exports as separate constants. Payload's config never imports site components (they may import CSS and browser code, which breaks Payload's CLI).
+- `components` has exactly one key per section slug. A missing key is a TypeScript error naming the slug; an unknown key is one too. If the slugs were widened to `string`, `components` does not type-check and the expected type spells out "Define each section with defineSection()".
+- Each component gets `SectionComponentProps<Values>`: `{ attributes, id, section }`. `attributes` is `sectionAttrs(id)` (with the global's slug in a global), to spread on the root element; `section` is typed by the component itself with the generated section interface.
+- `layout`, optional: a component given `{ children, content }` that wraps a page's sections, for the theme. `content` is the live content.
+
+### Part 2: one renderer
+
+- `Page` takes `{ children?, content, page }`, `Global` takes `{ content, global }`. They call `useLivePage` / `useLiveGlobal`, render the document's sections in order with their components, and skip a section with no component. `children` of `Page` go above the sections, inside `layout`.
+- `/server` exports `loadPage({ payload, slug, locale?, draftHeaders? })` and `loadGlobal(...)`: `{ content, draftShown, page | global }`, or `null` for an unknown slug, so a route can answer `notFound()`. Pages, sections, folders, theme and localization come from the plugin's options on `payload.config`. The live file is read from disk under `rootDir`, else `process.cwd()`, also with `github` set: a public request never calls GitHub. No file: the defaults. A file that is not JSON: an error naming the file. `locale` defaults to the default locale; an unknown one throws, listing the codes. With `draftHeaders` (the request's headers) the saved draft is shown to whoever `loadDraft` allows.
+- `/server` exports the server components `<GitPage payload slug render={SitePage} locale? draftHeaders?>` (with `children`) and `<GitGlobal ... render={SiteGlobal}>`: load, then render. An unknown slug throws, listing the slugs.
+- `getPage`, `getGlobal`, `useLivePage`, `useLiveGlobal`, `sectionAttrs` stay, for sites that render on their own.
+
+### Part 3: the check in the admin
+
+- New preview message, site to admin: `git-pages:connected` with `{ target: { kind, slug }, sectionIds }`. `Page` and `Global` send it for the sections they have a component for, also when a section is empty. It goes over the existing connection, with its origin checks, once connected and again on reconnect or change. Sites that render on their own call the `/site-client` hook `useConnectedSections({ kind, slug, sectionIds })`.
+- The editor shows the form only once it knows. States:
+
+| State | When | Editor |
+|---|---|---|
+| checking | from opening until an answer | "Checking the connection to the site…"; no fields; Save draft and Publish… off |
+| connected | a message for this document | reported sections editable; the others hidden, with a banner naming them |
+| not connected | the page loaded and did not report within 5 s, or no `preview.url` | notice with the cause and what to add; no fields; Save draft and Publish… off |
+| unreachable | the page did not load in 15 s, or the probe failed | editable, with a warning banner |
+
+- A late message moves any state to connected. Both notices have a "Check again" button that reloads the preview frame. The preview frame stays mounted while checking, also with the preview hidden.
+- Probe, run when the page loaded without a report: same origin, the browser fetches the preview URL; another origin, the server does, at `GET /api/git-pages/{pages,globals}/:slug/reachable?locale=`, using only the URL `preview.url` returns, never one sent by the client. It needs `read` access and has a 5 s timeout. Not reachable: a network error, a status of 400 or more, or a redirect to another origin (a login page). It answers `{ reachable }` only.
+- Versions, Discard draft and Unschedule work in every state. Hidden sections keep their stored content, and are still validated on publish, as the config still defines them.
+- The rule is an editor rule: the save endpoints do not check it, as only the browser sees the site.
+- Not covered: a component that ignores a field, and whether the site uses the SEO tab or the theme.
+
 ## 4. Error messages
 
 Option errors, form `[@dsfiguer/payload-git-pages] <option>: <problem>. <fix>`:
