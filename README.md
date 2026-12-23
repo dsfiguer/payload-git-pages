@@ -144,7 +144,7 @@ export default async function HomePage(props: Props) {
 }
 ```
 
-`GitPage` loads the page and renders it with your components. `seoMetadata` turns the page's SEO values into Next.js metadata.
+`GitPage` loads the page and renders it with your components. `seoMetadata` turns the page's SEO values into Next.js metadata. It also marks the page, so the editor offers the SEO tab.
 
 ### 5. Edit the page
 
@@ -184,7 +184,7 @@ To add a section type, add it to `sections`, to a page's `sections` and to `comp
 | `preview.url`         | `({ locale, slug }) => string`                                 | no preview                                          | Where the live preview loads the page. May be relative. Needed for editing: without it the editor offers no fields.                                                                                                                                                                                                      |
 | `rootDir`             | `string`                                                       | `process.cwd()` at request time                     | The site's folder, as an absolute path. Base for `contentDir`, `globalsDir` and `media.dir` on local storage. `loadPage` and `loadGlobal` read live files there, also with `github`.                                                                                                                                     |
 | `schedule.secret`     | `string`                                                       | scheduling off                                      | Lets editors schedule changes. Bearer token for `/api/git-pages/publish-due`, 16 or more characters.                                                                                                                                                                                                                     |
-| `sections`            | `SectionDefinition[]`                                          | required                                            | Section types, each made with `defineSection()`: `{ slug, label, fields, interfaceName?, summaryField? }`. `upload`, `relationship` and `join` fields are refused; use `imageField()`.                                                                                                                                   |
+| `sections`            | `SectionDefinition[]`                                          | required                                            | Section types, each made with `defineSection()`: `{ slug, label, fields, interfaceName?, summaryField? }`. Upload and relationship fields work; `join` fields are refused.                                                                                                                                               |
 | `theme`               | `boolean \| { defaultValue?: 'light' \| 'dark' }`              | `false`                                             | Gives every page a light/dark setting. `true` means light by default. Set `theme: false` on a page to leave it out.                                                                                                                                                                                                      |
 
 ## Compatibility
@@ -218,9 +218,11 @@ A global is checked on its `previewPage`, by default the first page. Render the 
 The check has limits:
 
 - It does not notice a component that ignores one of its fields.
-- It does not check whether the site uses the SEO tab or the theme.
+- It does not check whether the site uses the theme.
 - It runs in the editor only. The save endpoints do not repeat it.
 - A hidden section keeps its stored content and is still validated on publish.
+
+The SEO tab follows the same check. A connected page offers it only when the site uses the SEO values: `seoMetadata()` marks the page by itself. If you build the metadata from `content.seo` by hand, pass `seo: true` to `createSite`, or to `useConnectedSections` next to `sectionIds`. Hidden SEO values stay in the file. An unreachable site shows the tab, as it shows all fields.
 
 ### Add a menu or footer
 
@@ -281,6 +283,88 @@ Render the global as a child of `GitPage`. Children go above the sections. `args
 ```
 
 For a footer, put `GitGlobal` after `GitPage` instead.
+
+### Use collections in a section
+
+A section can hold `relationship` and `upload` fields, so it can show documents of any Payload collection. This example shows a form of the official `@payloadcms/plugin-form-builder` and a photo from a `media` upload collection.
+
+Install the form builder in the same version as `payload`:
+
+```sh
+pnpm add @payloadcms/plugin-form-builder
+```
+
+Import `formBuilderPlugin` from it in `payload.config.ts`, and add it to `plugins`. This one leaves out the form field types that the site does not render:
+
+```ts
+formBuilderPlugin({ fields: { country: false, message: false, number: false, state: false } }),
+```
+
+Define the section in `content.ts`:
+
+```ts
+const contact = defineSection({
+  slug: 'contact',
+  fields: [
+    { name: 'heading', type: 'text', localized: true },
+    { name: 'form', type: 'relationship', relationTo: 'forms' },
+    { name: 'photo', type: 'upload', relationTo: 'media' },
+  ],
+  label: 'Contact',
+  summaryField: 'heading',
+})
+```
+
+Add `contact` to `sections` and to a page's `sections`, generate the types and the import map again, and write the component. Import `ContactSection` from `payload-types.ts`:
+
+```tsx
+// `form` and `photo` are the documents, or null when one was deleted or is not public.
+const Contact = ({
+  attributes,
+  section: { form, heading, photo },
+}: SectionComponentProps<ContactSection>) => (
+  <section {...attributes} style={{ padding: 24 }}>
+    <h2>{heading}</h2>
+    {typeof photo === 'object' && photo?.url && (
+      <img alt={photo.alt ?? ''} src={photo.url} style={{ height: 'auto', maxWidth: '100%' }} />
+    )}
+    {typeof form === 'object' && form && <ContactForm form={form} key={form.id} />}
+  </section>
+)
+```
+
+Add `contact: Contact` to `components`. `ContactForm` is your own component: the form builder stores the form's fields, and your site renders them. On submit it posts the answers to the form builder's `form-submissions` collection. Here `fields` is `form.fields`, and `submittedValue` reads one answer from the submitted `FormData`:
+
+```ts
+const response = await fetch('/api/form-submissions', {
+  body: JSON.stringify({
+    form: form.id,
+    submissionData: fields.map((field) => ({
+      field: field.name,
+      value: submittedValue(field, data),
+    })),
+  }),
+  headers: { 'Content-Type': 'application/json' },
+  method: 'POST',
+})
+```
+
+The file stores ids, not documents. The site reads the documents from the database when it renders:
+
+- `loadPage`, `loadGlobal`, `GitPage` and `GitGlobal` return the documents. `getPage`, `getGlobal` and `loadDraft` return the ids as stored.
+- Payload collections are private by default. Set `access.read` on the collection, or visitors get nothing. The site reads documents as a visitor who is not signed in, or as the signed-in user when you pass `draftHeaders`. The form builder's `forms` collection is public already. For `media`, set:
+
+  ```ts
+  access: { read: () => true },
+  ```
+
+- The editor warns above the fields when visitors cannot see a chosen document.
+- A document that is deleted or not readable becomes `null`, and a `hasMany` list leaves it out. The component must handle that. The server log has one warning per document.
+- Ids belong to one database. Content published against one database can point at another document, or none, in another. Publish from an admin that uses the site's production database.
+- A static page keeps the old document until you revalidate it. `hooks.afterPublish` does not run when a document changes, so revalidate in an `afterChange` hook of the collection.
+- Documents are populated to Payload's `defaultDepth`. A field with `maxDepth: 0` keeps its ids. Any other `maxDepth` is ignored.
+
+For images, choose by where the file should live. `imageField()` keeps the image as a file in git, next to the content, and needs no database. An `upload` field points at a document in a collection such as Media. Use it for images that Payload already manages or that other collections share.
 
 ### Serve several pages from one route
 
@@ -394,7 +478,7 @@ Use this instead of `createSite` and `GitPage` when the site has its own rendere
 import { getPage } from '@dsfiguer/payload-git-pages/site'
 ```
 
-With localization, pass `{ locale, localization }` as the fourth argument. With the `theme` option, add `theme` to it.
+With localization, pass `{ locale, localization }` as the fourth argument. With the `theme` option, add `theme` to it. Relationship and upload values stay ids here, while the live preview sends documents. Use `loadPage` or `loadGlobal` to get documents in both.
 
 Render the result in a client component:
 
@@ -423,7 +507,7 @@ export const Home = ({ initial }: { initial: PageContent }) => {
 The component does three things:
 
 1. It passes the content through `useLivePage(initial)`, or `useLiveGlobal(slug, initial)` for a global. Outside the editor they return what you gave them.
-2. It calls `useConnectedSections({ kind, slug, sectionIds })` with the ids of the sections the component renders. `kind` is `'page'` or `'global'`. Without this call the editor stays "Not connected" and offers no fields.
+2. It calls `useConnectedSections({ kind, slug, sectionIds })` with the ids of the sections the component renders. `kind` is `'page'` or `'global'`. Without this call the editor stays "Not connected" and offers no fields. Add `seo: true` if you build the page's metadata from `content.seo` without `seoMetadata()`.
 3. It spreads `sectionAttrs(id)` on each section's root element, or `sectionAttrs(id, { global: slug })` in a global.
 
 List a section in `sectionIds` also when it is empty, or an editor cannot fill it in. The three hooks take `{ allowedOrigins }` as their last argument. They come from `@dsfiguer/payload-git-pages/site-client`, and `sectionAttrs` from `@dsfiguer/payload-git-pages/site`.
@@ -455,6 +539,8 @@ schedule: { secret },
 ```
 
 Have a scheduler call `/api/git-pages/publish-due` with GET or POST and the header `Authorization: Bearer <secret>`. Each call publishes every draft that is due.
+
+To schedule a change, an editor chooses "Publish…", then "Later" and a time.
 
 ### Use a GitHub App installation token
 
@@ -585,7 +671,25 @@ The page answered, but it has no component for these sections. Add one for each 
 
 ### `These errors are in sections the site does not show: <sections>.`
 
-A hidden section is still validated on publish, so an empty required field in it stops the publish. Add the section's component to edit the field, or remove the section from the page's `sections`.
+A hidden section is still validated on publish, so an empty required field in it stops the publish. Add the section's component to edit the field, or remove the section from the page's `sections`. If the message names SEO, see the entry on the missing SEO tab.
+
+### `Visitors cannot see these documents, so the site leaves them out: <documents>. Publish them or check the read access of their collection.`
+
+You can read these documents, but a visitor who is not signed in cannot. Set `access.read` on their collection so that it allows visitors. If the collection has drafts and shows visitors only published documents, publish the document.
+
+### `A section points at document "<id>" of "<collection>", which is deleted or not readable by the visitor, so the site leaves it out.`
+
+This warning is in the server log. Pick another document in the editor, or check the collection's `access.read`. If the content was published against another database, the id may not exist in this one.
+
+### The editor has no SEO tab
+
+The page in the preview did not say that it uses the SEO values. Check these causes, then choose "Check again":
+
+- The page's `generateMetadata` does not return `seoMetadata(content.seo)`. Add it, as in step 4 of the configuration.
+- The metadata overrides `other`. `seoMetadata()` marks the page with a `git-pages:seo` entry there. If you spread its result and set your own `other`, spread the `other` it returns into yours.
+- You build the metadata by hand. Pass `seo: true` to `createSite` or `useConnectedSections`.
+
+Globals have no SEO tab. SEO values that were saved before stay in the file.
 
 ### The site shows default content after a deploy
 
