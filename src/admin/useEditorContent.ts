@@ -13,10 +13,12 @@ import { useLocalization, usePageContent, useSectionShapes } from './clientSecti
 import { pageFormValues } from './formValues.js'
 import { useMediaUrl, withMediaUrls } from './media.js'
 import type { SectionMeta } from './sectionMetas.js'
+import { type LoadedDocuments, useContentWithDocuments } from './useDocuments.js'
 
 /**
  * This locale's form values (`values`, for summaries), and the stored page with them merged in
- * as the site reads it, images through the admin (`previewContent`, for the preview).
+ * as the site reads it, with its documents and images through the admin (`previewContent`, for the
+ * preview; null while the first documents load). `documents` are the ones it points at.
  */
 export const useEditorContent = ({
   locale,
@@ -34,7 +36,12 @@ export const useEditorContent = ({
   stored: StoredContent
   /** A page with a light/dark setting: its default and the value the editor shows. */
   theme: { defaultValue: Theme; value: Theme } | undefined
-}): { previewContent: DocumentContent; sectionShapes: SectionShape[]; values: StoredContent } => {
+}): {
+  documents: LoadedDocuments
+  previewContent: DocumentContent | null
+  sectionShapes: SectionShape[]
+  values: StoredContent
+} => {
   const sectionShapes = useSectionShapes(page, metas)
   const localization = useLocalization()
   const [formFields] = useAllFormFields()
@@ -76,6 +83,11 @@ export const useEditorContent = ({
   // admin, which has them before the site.
   const mediaUrl = useMediaUrl(mediaPublicPath, { absolute: true })
   const content = usePageContent(page, metas, merged, theme?.defaultValue)
-  const previewContent = useMemo(() => withMediaUrls(content, mediaUrl), [content, mediaUrl])
-  return { previewContent, sectionShapes, values }
+  const withImages = useMemo(() => withMediaUrls(content, mediaUrl), [content, mediaUrl])
+  const { content: previewContent, documents } = useContentWithDocuments(
+    page,
+    sectionShapes,
+    withImages,
+  )
+  return { documents, previewContent, sectionShapes, values }
 }

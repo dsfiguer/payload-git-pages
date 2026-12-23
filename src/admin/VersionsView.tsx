@@ -16,7 +16,7 @@ import { formatDate } from '@payloadcms/ui/shared'
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import type { VersionItem } from '../pages/queries.js'
-import { diffPage } from '../shared/diff.js'
+import { changedReferences, diffPage } from '../shared/diff.js'
 import { defaultComparison } from '../shared/versionComparison.js'
 import type { PreviewBreakpoint, SiteDocument, StoredContent, Theme } from '../types.js'
 import { getJson, useApiUrls } from './api.js'
@@ -25,6 +25,7 @@ import { ContentPreview } from './ContentPreview.js'
 import { DiffView } from './DiffView.js'
 import { useT } from './editorText.js'
 import type { SectionMeta } from './sectionMetas.js'
+import { useDocuments, useDocumentTitle } from './useDocuments.js'
 
 const CURRENT = 'current'
 const RESTORE_MODAL = 'git-pages-restore-version'
@@ -124,12 +125,21 @@ export function VersionsView({
 
   const after = selected ? contents[selected] : undefined
   const before = compare === CURRENT ? (listing?.current ?? NO_CONTENT) : contents[compare]
+  const diffOptions = useMemo(() => ({ language: i18n, localization, t }), [i18n, localization, t])
+  const references = useMemo(
+    () =>
+      after && before ? changedReferences(page, sectionShapes, before, after, diffOptions) : {},
+    [after, before, diffOptions, page, sectionShapes],
+  )
+  // Shown with ids at once; the titles come in when they are loaded.
+  const { resolve } = useDocuments(references)
+  const documentTitle = useDocumentTitle(resolve)
   const diffs = useMemo(
     () =>
       after && before
-        ? diffPage(page, sectionShapes, before, after, { language: i18n, localization, t })
+        ? diffPage(page, sectionShapes, before, after, { ...diffOptions, documentTitle })
         : null,
-    [after, before, i18n, page, sectionShapes, localization, t],
+    [after, before, diffOptions, documentTitle, page, sectionShapes],
   )
 
   const dateOf = (date: string): string =>

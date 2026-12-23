@@ -4,6 +4,12 @@ import { GitPagesError } from '../errors.js'
 import type { SaveInput } from '../pages/commands.js'
 import { localeCodes } from '../shared/locales.js'
 import { asObject, isObject, type JsonObject } from '../shared/objects.js'
+import {
+  createReferenceCollector,
+  isDocumentId,
+  MAX_REFERENCES_PER_REQUEST,
+  type References,
+} from '../shared/references.js'
 import { isTheme } from '../shared/theme.js'
 import type { DocumentKind } from '../types.js'
 
@@ -31,21 +37,53 @@ export const hasUploadContentType = (req: PayloadRequest): boolean => {
 
 const badRequest = (): GitPagesError => new GitPagesError('bad-request')
 
-/** `?locale=`: a locale code; the default locale when missing; null without localization. */
-export const parseLocale = (req: PayloadRequest): null | string => {
+/** A locale code; the default locale when `requested` is null; null without localization. */
+const localeOf = (req: PayloadRequest, requested: unknown): null | string => {
   const { localization } = req.payload.config
   const codes = localeCodes(localization)
   if (!localization || codes.length === 0) {
     return null
   }
-  const requested = req.searchParams.get('locale')
   if (requested === null) {
     return localization.defaultLocale
   }
-  if (!codes.includes(requested)) {
+  if (typeof requested !== 'string' || !codes.includes(requested)) {
     throw badRequest()
   }
   return requested
+}
+
+/** `?locale=`, read as `localeOf` does. */
+export const parseLocale = (req: PayloadRequest): null | string =>
+  localeOf(req, req.searchParams.get('locale'))
+
+/** `locale` in a JSON body, read as `localeOf` does. */
+export const parseBodyLocale = (req: PayloadRequest, body: JsonObject): null | string =>
+  localeOf(req, body.locale ?? null)
+
+/** `references`: lists of ids by collection slug, only of `collections`, with a cap on the ids. */
+export const parseReferences = (body: JsonObject, collections: readonly string[]): References => {
+  if (!isObject(body.references)) {
+    throw badRequest()
+  }
+  const { add, references } = createReferenceCollector()
+  let count = 0
+  for (const [collection, ids] of Object.entries(body.references)) {
+    if (!collections.includes(collection) || !Array.isArray(ids)) {
+      throw badRequest()
+    }
+    count += ids.length
+    if (count > MAX_REFERENCES_PER_REQUEST) {
+      throw badRequest()
+    }
+    for (const id of ids as unknown[]) {
+      if (!isDocumentId(id)) {
+        throw badRequest()
+      }
+      add({ collection, id })
+    }
+  }
+  return references
 }
 
 /** The request body, or null once it is longer than `maxBytes` (the rest is not read). */

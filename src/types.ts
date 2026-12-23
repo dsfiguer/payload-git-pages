@@ -1,7 +1,10 @@
 import type { Field } from 'payload'
 
 export type SectionDefinition = {
-  /** Payload fields. `upload`, `relationship` and `join` are refused; use `imageField()` for images. */
+  /**
+   * Payload fields. `relationship` and `upload` store ids; the site gets the documents. `join` is
+   * refused. `imageField()` keeps an image in git instead of in a collection.
+   */
   fields: Field[]
   /**
    * Name of the generated TypeScript interface; defaults to PascalCase slug + `Section`. Unique

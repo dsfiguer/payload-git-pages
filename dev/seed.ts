@@ -20,15 +20,15 @@ const paragraph = (text: string) => ({
         children: [
           { type: 'text', detail: 0, format: 0, mode: 'normal', style: '', text, version: 1 },
         ],
-        direction: 'ltr',
-        format: '',
+        direction: 'ltr' as const,
+        format: '' as const,
         indent: 0,
         textFormat: 0,
         version: 1,
       },
     ],
-    direction: 'ltr',
-    format: '',
+    direction: 'ltr' as const,
+    format: '' as const,
     indent: 0,
     version: 1,
   },
@@ -45,7 +45,7 @@ const heroImage = {
   width: 1200,
 }
 
-const pageFiles: Record<string, unknown> = {
+const pageFiles = (contactFormId: number | string): Record<string, unknown> => ({
   'about-us': {
     sections: {
       intro: {
@@ -59,6 +59,10 @@ const pageFiles: Record<string, unknown> = {
         body: { en: paragraph('Click this block in the preview to edit it.') },
         link: { en: { label: 'Read more', url: '/' }, es: { label: 'Leer más', url: '/' } },
         showBorder: true,
+      },
+      contact: {
+        form: contactFormId,
+        heading: localized('Contact us', 'Contáctanos'),
       },
     },
     seo: {
@@ -107,7 +111,7 @@ const pageFiles: Record<string, unknown> = {
     },
     theme: 'light',
   },
-}
+})
 
 const globalFiles: Record<string, unknown> = {
   header: {
@@ -140,6 +144,47 @@ const exists = (file: string): Promise<boolean> =>
     () => false,
   )
 
+const contactFormTitle = 'Contact form'
+
+/** The id of the seeded form, created when the database has none yet. */
+const seedContactForm = async (payload: Payload): Promise<number | string> => {
+  const { docs } = await payload.find({
+    collection: 'forms',
+    limit: 1,
+    overrideAccess: true,
+    where: { title: { equals: contactFormTitle } },
+  })
+  if (docs[0]) {
+    return docs[0].id
+  }
+  const form = await payload.create({
+    collection: 'forms',
+    data: {
+      confirmationMessage: paragraph('Thank you. We will answer soon.'),
+      confirmationType: 'message',
+      fields: [
+        { name: 'name', blockType: 'text', label: 'Name', required: true },
+        { name: 'email', blockType: 'email', label: 'Email', required: true },
+        {
+          name: 'topic',
+          blockType: 'select',
+          label: 'Topic',
+          options: [
+            { label: 'A new site', value: 'new-site' },
+            { label: 'Support', value: 'support' },
+          ],
+        },
+        { name: 'message', blockType: 'textarea', label: 'Message', required: true },
+        { name: 'copy', blockType: 'checkbox', label: 'Send me a copy' },
+      ],
+      submitButtonLabel: 'Send',
+      title: contactFormTitle,
+    },
+    overrideAccess: true,
+  })
+  return form.id
+}
+
 const seedSiteFiles = async (payload: Payload, siteRoot: string): Promise<void> => {
   const pagesDir = path.join(siteRoot, contentDir)
   const globalsPath = path.join(siteRoot, globalsDir)
@@ -163,7 +208,7 @@ const seedSiteFiles = async (payload: Payload, siteRoot: string): Promise<void> 
     await fs.writeFile(imagePath, image)
   }
 
-  for (const [slug, content] of Object.entries(pageFiles)) {
+  for (const [slug, content] of Object.entries(pageFiles(await seedContactForm(payload)))) {
     const file = path.join(pagesDir, `${slug}.json`)
     const page = pages.find((candidate) => candidate.slug === slug)
     if (page && !(await exists(file))) {

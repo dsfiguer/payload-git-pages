@@ -7,6 +7,7 @@ import type { DocumentKind } from '../types.js'
 
 /** Endpoint paths relative to Payload's API route, with `:param` placeholders. */
 export const endpointPaths = {
+  documents: '/git-pages/documents',
   linkTargets: '/git-pages/link-targets',
   media: '/git-pages/media',
   mediaFile: '/git-pages/media/:file',
@@ -76,6 +77,7 @@ export const createApiUrls = (apiRoute: string) => {
     params: Record<string, string> = {},
   ): string => at(documentPaths(kind)[name], { slug, ...params })
   return {
+    documents: (): string => at(endpointPaths.documents),
     draft: (page: DocumentRef): string => ofDocument('draft', page),
     draftDiscard: (page: DocumentRef): string => ofDocument('draftDiscard', page),
     linkTargets: (locale?: null | string): string =>

@@ -14,8 +14,10 @@ export type FieldShape = {
   hasMany?: boolean
   label?: unknown
   localized?: boolean
+  maxDepth?: number
   name?: string
   options?: readonly unknown[]
+  relationTo?: string | readonly string[]
   tabs?: readonly TabShape[]
   type: string
 }
@@ -96,6 +98,8 @@ export const emptyValue = (field: DataField): unknown => {
         dataFields(field.fields ?? []).map((child) => [child.name, emptyValue(child)]),
       )
     default:
+      // A `hasMany` relationship or upload too: `[]` would be saved as this locale's value, and stop
+      // the fallback to another one.
       return null
   }
 }

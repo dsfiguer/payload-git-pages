@@ -18,6 +18,7 @@ import type {
   PageContent,
   PageDefinition,
 } from '../types.js'
+import { withDocuments } from './documents.js'
 import { loadDraft } from './index.js'
 
 type LoadArgs = {
@@ -150,7 +151,8 @@ const loadDocument = async <Definition extends { slug: string }>(
 
 /**
  * One locale of a page, ready to render; null for an unknown slug. Reads the live file under
- * `rootDir`, else `process.cwd()`; without one, every field has its default. For dynamic
+ * `rootDir`, else `process.cwd()`; without one, every field has its default. `relationship` and
+ * `upload` values are the documents the visitor may read, read from the database. For dynamic
  * rendering only when `draftHeaders` is passed.
  */
 export const loadPage = async (args: LoadPageArgs): Promise<LoadedPage | null> => {
@@ -161,13 +163,20 @@ export const loadPage = async (args: LoadPageArgs): Promise<LoadedPage | null> =
   }
   const { definition, draftShown, localeOptions, raw } = loaded
   return {
-    content: flattenPage(
-      definition,
-      options.sections,
-      raw,
-      localeOptions,
-      pageTheme(definition, options.theme),
-    ),
+    content: await withDocuments({
+      content: flattenPage(
+        definition,
+        options.sections,
+        raw,
+        localeOptions,
+        pageTheme(definition, options.theme),
+      ),
+      headers: args.draftHeaders,
+      locale: localeOptions?.locale ?? null,
+      page: definition,
+      payload: args.payload,
+      sections: options.sections,
+    }),
     draftShown,
     page: definition,
   }
@@ -182,7 +191,14 @@ export const loadGlobal = async (args: LoadGlobalArgs): Promise<LoadedGlobal | n
   }
   const { definition, draftShown, localeOptions, raw } = loaded
   return {
-    content: flattenGlobal(definition, options.sections, raw, localeOptions),
+    content: await withDocuments({
+      content: flattenGlobal(definition, options.sections, raw, localeOptions),
+      headers: args.draftHeaders,
+      locale: localeOptions?.locale ?? null,
+      page: definition,
+      payload: args.payload,
+      sections: options.sections,
+    }),
     draftShown,
     global: definition,
   }

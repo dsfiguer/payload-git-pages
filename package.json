@@ -105,6 +105,7 @@
     "@payloadcms/db-sqlite": "3.96.0",
     "@payloadcms/email-nodemailer": "3.96.0",
     "@payloadcms/next": "3.96.0",
+    "@payloadcms/plugin-form-builder": "3.96.0",
     "@payloadcms/richtext-lexical": "3.96.0",
     "@payloadcms/ui": "3.96.0",
     "@playwright/test": "1.63.0",

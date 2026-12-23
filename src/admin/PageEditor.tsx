@@ -31,6 +31,7 @@ import { PreviewPane } from './PreviewPane.js'
 import { PublishDialog } from './PublishDialog.js'
 import type { SectionMeta } from './sectionMetas.js'
 import { isEditable, showsSeo, unreportedSections } from './siteConnection.js'
+import { useNotPublicTitles } from './useDocuments.js'
 import { useEditorContent } from './useEditorContent.js'
 import { usePageActions } from './usePageActions.js'
 import { useRefresh } from './useRefresh.js'
@@ -152,7 +153,7 @@ function EditorBody({
     setModified(true)
   }
 
-  const { previewContent, sectionShapes, values } = useEditorContent({
+  const { documents, previewContent, sectionShapes, values } = useEditorContent({
     locale,
     mediaPublicPath,
     metas,
@@ -202,6 +203,13 @@ function EditorBody({
       const label = sectionShapes.find(({ slug }) => slug === type)?.label ?? id
       return [id, `${position} · ${label}`]
     }),
+  )
+  // A hidden section's documents are not offered either.
+  const notPublicDocuments = useNotPublicTitles(
+    { sections: page.sections.filter(({ id }) => !hiddenSections.has(id)) },
+    sectionShapes,
+    { sections: values.sections },
+    documents,
   )
   // One toast however many links are clicked.
   const notifyNavigationBlocked = useCallback((): void => {
@@ -398,6 +406,7 @@ function EditorBody({
               connection={site.connection}
               hiddenSections={[...hiddenSections.values()]}
               kind={page.kind}
+              notPublicDocuments={notPublicDocuments}
               onCheckAgain={site.checkAgain}
             />
           }

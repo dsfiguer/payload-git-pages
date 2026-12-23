@@ -24,7 +24,8 @@ const originOf = (previewUrl: string): string => new URL(previewUrl, window.loca
 const ignore = (): void => {}
 
 type PreviewBridge = {
-  content: DocumentContent
+  /** Null while it is still loading: nothing is sent. */
+  content: DocumentContent | null
   frame: RefObject<HTMLIFrameElement | null>
   /** A section was clicked in the preview. */
   onFocus?: (sectionId: string, target: FocusTarget) => void
@@ -52,7 +53,7 @@ export const usePreviewBridge = ({
   target: { kind, slug },
 }: PreviewBridge): void => {
   const send = useCallback((): void => {
-    if (previewUrl) {
+    if (previewUrl && content) {
       const message: ToPreview = { type: PREVIEW_CONTENT, content, target: { kind, slug } }
       frame.current?.contentWindow?.postMessage(message, originOf(previewUrl))
     }

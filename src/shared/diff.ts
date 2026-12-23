@@ -13,7 +13,14 @@ import {
 } from './fields.js'
 import { toImageValue } from './images.js'
 import { flattenData, isLocaleObject, localeCodes } from './locales.js'
-import { asObject, type JsonObject } from './objects.js'
+import { asObject, isEmptyValue, type JsonObject } from './objects.js'
+import {
+  createReferenceCollector,
+  isReferenceField,
+  readReference,
+  type Reference,
+  type References,
+} from './references.js'
 import { richTextPlain } from './richText.js'
 import { seoFieldsOf } from './seo.js'
 
@@ -51,7 +58,15 @@ const asText = (value: unknown): string => {
 const imageKey = (value: ImageValue | null): null | string =>
   value && JSON.stringify([value.src, value.alt, value.focalX, value.focalY])
 
-type DiffContext = { codes: readonly string[]; language: LabelLanguage; t: GitPagesT }
+/** A document's title, when it is known. */
+export type DocumentTitle = (reference: Reference) => string | undefined
+
+type DiffContext = {
+  codes: readonly string[]
+  documentTitle: DocumentTitle
+  language: LabelLanguage
+  t: GitPagesT
+}
 
 const TEXT_TYPES = new Set(['code', 'email', 'text', 'textarea'])
 
@@ -84,6 +99,25 @@ const asDisplayValue = (field: DataField, value: unknown, context: DiffContext):
     (typeof value === 'string' ? value : JSON.stringify(value))
   )
 }
+
+const referenceEntries = (value: unknown): unknown[] =>
+  (Array.isArray(value) ? value : [value]).filter((entry) => !isEmptyValue(entry))
+
+const referenceKey = (field: DataField, value: unknown): string =>
+  JSON.stringify(
+    referenceEntries(value).map((entry) => {
+      const reference = readReference(field, entry)
+      return reference ? [reference.collection, String(reference.id)] : entry
+    }),
+  )
+
+const referenceText = (field: DataField, value: unknown, documentTitle: DocumentTitle): string =>
+  referenceEntries(value)
+    .map((entry) => {
+      const reference = readReference(field, entry)
+      return reference ? (documentTitle(reference) ?? String(reference.id)) : JSON.stringify(entry)
+    })
+    .join(', ')
 
 const diffValue = (
   field: DataField,
@@ -135,6 +169,20 @@ const diffValue = (
     return imageKey(toImageValue(before)) === imageKey(toImageValue(after))
       ? []
       : [{ after: toImageValue(after), before: toImageValue(before), kind: 'image', label, path }]
+  }
+  if (isReferenceField(field)) {
+    // By id: two documents may share a title, and one document's title may change.
+    return referenceKey(field, before) === referenceKey(field, after)
+      ? []
+      : [
+          {
+            after: referenceText(field, after, context.documentTitle),
+            before: referenceText(field, before, context.documentTitle),
+            kind: 'value',
+            label,
+            path,
+          },
+        ]
   }
   if (field.type === 'richText' || TEXT_TYPES.has(field.type)) {
     const [from, to] =
@@ -196,21 +244,29 @@ const diffFields = (
   return changes
 }
 
+export type DiffOptions = {
+  documentTitle?: DocumentTitle
+  language: LabelLanguage
+  locale?: string
+  localization: Localization
+  t: GitPagesT
+}
+
 /**
  * Changes from `before` to `after` (stored, all locales). With `options.locale`, both are read in
  * that locale (no fallback) and labels carry no locale; without, localized fields compare per
  * locale, labelled `Heading (es)`. A change of the page's `theme` is a last entry labelled `Theme`;
  * a page that stored none shows as `Default`. `t` and `language` word
- * the labels and values.
+ * the labels and values. A changed `relationship` or `upload` shows `documentTitle`, else the id.
  */
 export const diffPage = (
   page: SiteDocument,
   sections: readonly SectionShape[],
   before: StoredContent,
   after: StoredContent,
-  options: { language: LabelLanguage; locale?: string; localization: Localization; t: GitPagesT },
+  options: DiffOptions,
 ): SectionDiff[] => {
-  const { language, localization, locale, t } = options
+  const { documentTitle = () => undefined, language, localization, locale, t } = options
   const read = (fields: readonly FieldShape[], value: unknown): JsonObject =>
     locale && localization
       ? flattenData(fields, asObject(value), {
@@ -220,6 +276,7 @@ export const diffPage = (
       : asObject(value)
   const context: DiffContext = {
     codes: locale ? [] : localeCodes(localization),
+    documentTitle,
     language,
     t,
   }
@@ -260,6 +317,23 @@ export const diffPage = (
   }
   diffs.push(...diffTheme(before, after, t))
   return diffs
+}
+
+/** The documents whose titles `diffPage` shows for the same arguments. */
+export const changedReferences = (
+  page: SiteDocument,
+  sections: readonly SectionShape[],
+  before: StoredContent,
+  after: StoredContent,
+  options: Omit<DiffOptions, 'documentTitle'>,
+): References => {
+  const { add, references } = createReferenceCollector()
+  const documentTitle: DocumentTitle = (reference) => {
+    add(reference)
+    return undefined
+  }
+  diffPage(page, sections, before, after, { ...options, documentTitle })
+  return references
 }
 
 const themeText = (theme: StoredContent['theme'], t: GitPagesT): string => {

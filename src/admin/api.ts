@@ -66,8 +66,13 @@ export const request = async <Data>(url: string, init: RequestInit): Promise<Api
 export const getJson = <Data>(url: string, init: RequestInit = {}): Promise<ApiResult<Data>> =>
   request<Data>(url, init)
 
-export const postJson = <Data>(url: string, body: unknown): Promise<ApiResult<Data>> =>
+export const postJson = <Data>(
+  url: string,
+  body: unknown,
+  init: RequestInit = {},
+): Promise<ApiResult<Data>> =>
   request<Data>(url, {
+    ...init,
     body: JSON.stringify(body),
     headers: { 'Content-Type': 'application/json' },
     method: 'POST',

@@ -3,8 +3,6 @@ import { isObject, kindOf } from './shared/objects.js'
 
 export type FieldRuleViolation = { fix: string; path: string; problem: string }
 
-const DATABASE_ID_TYPES = new Set(['join', 'relationship', 'upload'])
-
 const NOT_A_FIELD_FIX = 'Pass Payload fields: objects with a `type`.'
 
 const notAnArray = (path: string, what: string, value: unknown): FieldRuleViolation => ({
@@ -15,8 +13,8 @@ const notAnArray = (path: string, what: string, value: unknown): FieldRuleViolat
 
 /**
  * The first field a section cannot use, or the first entry that is not a field (an object with
- * a string `type`; nested `fields`, `blocks` and `tabs` arrays of such objects): `upload`, `relationship` and `join` store database ids,
- * and `blocks` with `blockReferences` point at blocks defined elsewhere in the config. `path`
+ * a string `type`; nested `fields`, `blocks` and `tabs` arrays of such objects): `join` lists
+ * documents that point back at a saved one, which a section is not, and `blocks` with `blockReferences` point at blocks defined elsewhere in the config. `path`
  * is the field names from the section's top, joined with `.` (blocks add the block slug).
  */
 export const findFieldRuleViolation = (
@@ -55,11 +53,11 @@ export const findFieldRuleViolation = (
         problem: `${malformedBlock === -1 ? 'tabs' : 'blocks'} entries must be objects with a fields array`,
       }
     }
-    if (DATABASE_ID_TYPES.has(field.type)) {
+    if (field.type === 'join') {
       return {
-        fix: 'Use imageField() for images, or a text field.',
+        fix: 'Use a relationship field.',
         path,
-        problem: `${field.type} fields store database ids`,
+        problem: 'join fields need a saved document',
       }
     }
     if (field.type === 'blocks' && field.blockReferences?.length) {

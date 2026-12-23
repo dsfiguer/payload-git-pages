@@ -5,21 +5,46 @@ import React from 'react'
 
 import type { DocumentKind } from '../types.js'
 import { useT } from './editorText.js'
-import type { SiteConnection } from './siteConnection.js'
+import { isEditable, type SiteConnection } from './siteConnection.js'
 
-/** Above the fields: how the check of the site stands, and which sections it leaves out. */
-export function ConnectionNotices({
-  connection,
-  hiddenSections,
-  kind,
-  onCheckAgain,
-}: {
+type ConnectionNoticeProps = {
   connection: SiteConnection
   /** The names of the sections the site does not show. */
   hiddenSections: readonly string[]
   kind: DocumentKind
   onCheckAgain: () => void
-}): null | React.JSX.Element {
+}
+
+/**
+ * Above the fields: how the check of the site stands, and which sections and documents it leaves
+ * out.
+ */
+export function ConnectionNotices({
+  notPublicDocuments,
+  ...connectionProps
+}: ConnectionNoticeProps & {
+  /** The titles of the documents in the fields that visitors may not see. */
+  notPublicDocuments: readonly string[]
+}): React.JSX.Element {
+  const t = useT()
+  return (
+    <>
+      <ConnectionNotice {...connectionProps} />
+      {isEditable(connectionProps.connection) && notPublicDocuments.length > 0 && (
+        <Banner className="pb-banner">
+          <span>{t('notPublicDocuments', { documents: notPublicDocuments.join(', ') })}</span>
+        </Banner>
+      )}
+    </>
+  )
+}
+
+function ConnectionNotice({
+  connection,
+  hiddenSections,
+  kind,
+  onCheckAgain,
+}: ConnectionNoticeProps): null | React.JSX.Element {
   const t = useT()
   const checkAgain = (
     <span className="pb-banner__actions">

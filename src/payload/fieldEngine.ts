@@ -11,10 +11,12 @@ import {
   type FieldShape,
   type LabelLanguage,
   labelOf,
+  rowFields,
 } from '../shared/fields.js'
 import { checkImages } from '../shared/images.js'
 import { flattenData, keepRemovedLocales, localeCodes } from '../shared/locales.js'
 import { asObject, isObject, type JsonObject } from '../shared/objects.js'
+import { isReferenceField } from '../shared/references.js'
 import { seoFields } from '../shared/seo.js'
 import { documentTheme } from '../shared/theme.js'
 import { checkValueShape, emptyRowCounts } from '../shared/valueShape.js'
@@ -97,6 +99,42 @@ const pageFieldsOf = (payload: Payload, page: SiteDocument): Field[] => {
 
 const clone = (value: object): JsonObject => asObject(JSON.parse(JSON.stringify(value)))
 
+/**
+ * `data` after Payload's beforeValidate, with each `hasMany` relationship and upload that was
+ * `sent` as null back to null. Payload makes it `[]`, which is a value of its own in a localized
+ * field, so the locale would no longer fall back to another one.
+ */
+const keepUnsetLists = (
+  fields: readonly FieldShape[],
+  sent: JsonObject,
+  data: JsonObject,
+): JsonObject => {
+  const out: JsonObject = { ...data }
+  for (const field of dataFields(fields)) {
+    const sentValue = sent[field.name]
+    const value = data[field.name]
+    if (isReferenceField(field)) {
+      if (field.hasMany && sentValue === null) {
+        out[field.name] = null
+      }
+    } else if (field.type === 'group' && isObject(value)) {
+      out[field.name] = keepUnsetLists(field.fields ?? [], asObject(sentValue), value)
+    } else if (
+      (field.type === 'array' || field.type === 'blocks') &&
+      Array.isArray(value) &&
+      Array.isArray(sentValue)
+    ) {
+      const sentRows: unknown[] = sentValue
+      out[field.name] = value.map((row: unknown, index) => {
+        const rowData = asObject(row)
+        const childFields = rowFields(field, rowData)
+        return childFields ? keepUnsetLists(childFields, asObject(sentRows[index]), rowData) : row
+      })
+    }
+  }
+  return out
+}
+
 const withoutPagePrefix = (errors: FieldError[], page: SiteDocument): FieldError[] => {
   const prefix = `${page.slug}.`
   return errors.map(({ message, path }) => ({
@@ -136,7 +174,7 @@ const traverse = async (
     clone(stored),
     localization && locale ? { locale, localization: { ...localization, fallback: false } } : null,
   )
-  const data = clone(incoming)
+  const validated = clone(incoming)
   const common = {
     collection: collectionOf(payload),
     context: {},
@@ -152,11 +190,12 @@ const traverse = async (
   }
   await beforeValidateTraverseFields({
     ...common,
-    data,
+    data: validated,
     doc,
-    siblingData: data,
+    siblingData: validated,
     siblingDoc: doc,
   })
+  const data = keepUnsetLists(fields, asObject(incoming), validated)
   const errors: FieldError[] = []
   const mergeLocaleActions: (() => Promise<void> | void)[] = []
   const withLocales = clone(stored)

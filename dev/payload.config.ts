@@ -3,8 +3,9 @@ import { fileURLToPath } from 'node:url'
 
 import { type GitPagesOptions, gitPages } from '@dsfiguer/payload-git-pages'
 import { nodemailerAdapter } from '@payloadcms/email-nodemailer'
+import { formBuilderPlugin } from '@payloadcms/plugin-form-builder'
 import { lexicalEditor } from '@payloadcms/richtext-lexical'
-import { buildConfig } from 'payload'
+import { buildConfig, type CollectionConfig } from 'payload'
 import { en } from 'payload/i18n/en'
 import { es } from 'payload/i18n/es'
 import sharp from 'sharp'
@@ -22,6 +23,7 @@ import {
   theme,
 } from './gitPages.js'
 import { databaseAdapter } from './helpers/databaseAdapter.js'
+import { temporaryDirectory } from './helpers/temporaryDirectory.js'
 import { testEmailAdapter } from './helpers/testEmailAdapter.js'
 import { seed } from './seed.js'
 
@@ -66,13 +68,21 @@ const gitPagesOptions: GitPagesOptions = {
   theme,
 }
 
+/** Uploads kept by Payload, next to the images the plugin keeps in git. */
+const media: CollectionConfig = {
+  slug: 'media',
+  access: { read: () => true },
+  fields: [{ name: 'alt', type: 'text' }],
+  upload: { mimeTypes: ['image/*'], staticDir: path.join(temporaryDirectory, 'media') },
+}
+
 export default buildConfig({
   admin: {
     importMap: {
       baseDir: path.resolve(dirname),
     },
   },
-  collections: [],
+  collections: [media],
   db: databaseAdapter(),
   editor: lexicalEditor(),
   email: process.env.PPW_MAILPIT === '1' ? mailpitAdapter() : testEmailAdapter,
@@ -96,7 +106,11 @@ export default buildConfig({
   onInit: async (payload) => {
     await seed(payload, { siteRoot })
   },
-  plugins: [gitPages(gitPagesOptions)],
+  plugins: [
+    // Only the field types the dev site's form renders.
+    formBuilderPlugin({ fields: { country: false, message: false, number: false, state: false } }),
+    gitPages(gitPagesOptions),
+  ],
   secret: process.env.PAYLOAD_SECRET || 'test-secret_key',
   sharp,
   typescript: {

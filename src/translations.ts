@@ -125,6 +125,8 @@ export const gitPagesEn = {
   notConnectedPage: 'Render the page with GitPage, or call useConnectedSections.',
   noteTooLong: 'Keep the note under {{max}} characters.',
   nothingToSchedule: 'Nothing to schedule: this is already the live page.',
+  notPublicDocuments:
+    'Visitors cannot see these documents, so the site leaves them out: {{documents}}. Publish them or check the read access of their collection.',
   notScheduling: 'Scheduling is not enabled.',
   noVersions: 'No committed versions yet.',
   openNewWindow: 'Open the saved draft in a new window',

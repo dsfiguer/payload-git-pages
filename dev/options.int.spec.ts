@@ -51,9 +51,9 @@ test.each([
     '[@dsfiguer/payload-git-pages] sections.hero1.interfaceName: "Hero1Section" is also the interface name of section type "hero-1". Set a different interfaceName on one of them.',
   ],
   [
-    'fields that store database ids',
-    hero({ name: 'photo', type: 'upload', relationTo: 'media' }),
-    '[@dsfiguer/payload-git-pages] sections.hero.fields.photo: upload fields store database ids. Use imageField() for images, or a text field.',
+    'join fields',
+    hero({ name: 'posts', type: 'join', collection: 'posts', on: 'hero' }),
+    '[@dsfiguer/payload-git-pages] sections.hero.fields.posts: join fields need a saved document. Use a relationship field.',
   ],
   [
     'a content folder outside the site',

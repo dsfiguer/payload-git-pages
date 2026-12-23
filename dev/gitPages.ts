@@ -73,6 +73,18 @@ const menu = defineSection({
   label: 'Menu',
 })
 
+/** Documents of Payload collections: a form of the form builder plugin and an uploaded photo. */
+const contact = defineSection({
+  slug: 'contact',
+  fields: [
+    { name: 'heading', type: 'text', localized: true },
+    { name: 'form', type: 'relationship', relationTo: 'forms' },
+    { name: 'photo', type: 'upload', relationTo: 'media' },
+  ],
+  label: 'Contact',
+  summaryField: 'heading',
+})
+
 const home: PageDefinition = {
   slug: 'home',
   label: 'Home',
@@ -88,6 +100,7 @@ const aboutUs: PageDefinition = {
   sections: [
     { id: 'intro', type: 'hero' },
     { id: 'note', type: 'callout' },
+    { id: 'contact', type: 'contact' },
   ],
 }
 
@@ -116,7 +129,7 @@ export const mediaDir = 'public/content-media'
 export const theme = true
 
 /** The site's `createSite<typeof sections>` asks for one component per slug listed here. */
-export const sections = [hero, servicesList, callout, menu]
+export const sections = [hero, servicesList, callout, menu, contact]
 
 export const pages: PageDefinition[] = [home, aboutUs]
 

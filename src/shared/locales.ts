@@ -56,6 +56,11 @@ const hasRemovedLocales = (
   if (field.type === 'richText') {
     return !('root' in value) && (hasConfigured || allLookLikeLocales)
   }
+  if (field.type === 'relationship' || field.type === 'upload') {
+    // A field that points at several collections stores `{ relationTo, value }`.
+    const isReference = 'relationTo' in value && 'value' in value
+    return !isReference && (hasConfigured || allLookLikeLocales)
+  }
   if (field.type === 'group' || field.type === 'json') {
     const childNames = dataFields(field.fields ?? []).map(({ name }) => name)
     return (
@@ -135,7 +140,7 @@ const rowIds = (rows: readonly unknown[]): unknown[] => {
 type EachNested = (fields: readonly FieldShape[], data: JsonObject) => JsonObject
 
 /** Applies `each` to the nested data of a group, array or blocks value; other values unchanged. */
-const mapNested = (
+export const mapNested = (
   field: DataField,
   value: unknown,
   each: EachNested,
