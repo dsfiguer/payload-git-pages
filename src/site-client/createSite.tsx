@@ -6,6 +6,7 @@ import { asObject } from '../shared/objects.js'
 import { sectionAttrs } from '../shared/sectionAttrs.js'
 import type { SiteGlobalProps, SitePageProps } from '../shared/siteProps.js'
 import type { PageContent } from '../types.js'
+import { useConnectedSections } from './useConnectedSections.js'
 import { useLiveGlobal } from './useLiveGlobal.js'
 import { useLivePage } from './useLivePage.js'
 
@@ -27,7 +28,7 @@ export type SiteLayoutProps = {
 
 type SlugsOf<Sections extends readonly { slug: string }[]> = Sections[number]['slug']
 
-/** One component per section slug. */
+/** One function component per section slug. */
 export type SectionComponents<Sections extends readonly { slug: string }[]> =
   string extends SlugsOf<Sections>
     ? 'Define each section with defineSection()'
@@ -85,8 +86,15 @@ export const createSite = <Sections extends readonly { slug: string }[]>({
       ) : null
     })
 
+  const shownIds = (sections: readonly { id: string; type: string }[]): string[] =>
+    shownSections(sections).map(({ id }) => id)
+
   const Page = ({ children, content, page }: SitePageProps): ReactNode => {
     const live = useLivePage(content, { allowedOrigins })
+    useConnectedSections(
+      { kind: 'page', sectionIds: shownIds(page.sections), slug: page.slug },
+      { allowedOrigins },
+    )
     const body = (
       <>
         {children}
@@ -98,6 +106,10 @@ export const createSite = <Sections extends readonly { slug: string }[]>({
 
   const Global = ({ content, global }: SiteGlobalProps): ReactNode => {
     const live = useLiveGlobal(global.slug, content, { allowedOrigins })
+    useConnectedSections(
+      { kind: 'global', sectionIds: shownIds(global.sections), slug: global.slug },
+      { allowedOrigins },
+    )
     return <>{renderSections(global.sections, live.sections, global.slug)}</>
   }
 

@@ -49,6 +49,8 @@ export const gitPagesEn = {
     'The editor goes back to the saved page. What you changed since you restored this version is lost.',
   cancelRestoreHeading: 'Stop restoring this version?',
   changes: 'Changes',
+  checkAgain: 'Check again',
+  checkingConnection: 'Checking the connection to the site…',
   chooseFile: 'Choose {{file}}',
   chooseFromMedia: 'Choose from media',
   close: 'Close',
@@ -86,6 +88,9 @@ export const gitPagesEn = {
     'Set the focal point: click the part of the image to keep in view, or use the arrow keys',
   focalPointTitle: 'Click or use the arrow keys to set the focal point',
   height: 'Height',
+  hiddenSectionErrors: 'These errors are in sections the site does not show: {{sections}}.',
+  hiddenSections:
+    'The site does not show these sections, so they are hidden: {{sections}}. Their saved content is kept.',
   hidePreview: 'Hide live preview',
   imageNotFound: 'Image not found',
   imageTooLarge: 'The image is larger than {{mb}} MB.',
@@ -111,6 +116,13 @@ export const gitPagesEn = {
   noPreviewURL: 'No preview URL is configured.',
   notAllowed: 'You are not allowed to do this.',
   notCommitted: 'Not committed',
+  notConnected:
+    'Not connected to the site. The page in the preview did not say which sections it shows.',
+  notConnectedGlobal: 'Render it with GitGlobal on its preview page, or call useConnectedSections.',
+  notConnectedNoPreview:
+    'Not connected to the site, as there is no preview URL. Set preview.url in the plugin options.',
+  notConnectedOrigin: 'A site on another origin must list this admin in allowedOrigins.',
+  notConnectedPage: 'Render the page with GitPage, or call useConnectedSections.',
   noteTooLong: 'Keep the note under {{max}} characters.',
   nothingToSchedule: 'Nothing to schedule: this is already the live page.',
   notScheduling: 'Scheduling is not enabled.',
@@ -161,6 +173,8 @@ export const gitPagesEn = {
   showingVersion: 'Showing the version from {{date}}. Save draft or publish to restore it.',
   showingVersionUndated: 'Showing an older version. Save draft or publish to restore it.',
   showPreview: 'Show live preview',
+  siteUnreachable:
+    'The site did not load, so the editor cannot tell which sections it shows. All sections are shown.',
   someone: 'someone',
   stale: 'The live page was changed outside the editor after this draft was started.',
   status: 'Status',

@@ -15,13 +15,15 @@ export type Runtime = {
   clock: () => Date
   /** The field engine of `payload`, built on first use and then reused. */
   engineFor: (payload: Payload) => FieldEngine
+  /** What the server asks the site with, when it checks that a preview URL answers. */
+  fetch: typeof globalThis.fetch
   options: ResolvedOptions
   storage: StoragePort
 }
 
 export type RuntimeOverrides = {
   clock?: () => Date
-  /** Replaces the global `fetch` for GitHub requests, for tests. */
+  /** Replaces the global `fetch` for GitHub requests and the preview URL check, for tests. */
   fetch?: typeof globalThis.fetch
 }
 
@@ -40,6 +42,7 @@ export const createRuntime = (
       }
       return engine
     },
+    fetch: overrides.fetch ?? ((input, init) => globalThis.fetch(input, init)),
     options,
     storage: createStorage(options, { fetch: overrides.fetch }),
   }

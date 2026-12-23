@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { access, readFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import type { Payload } from 'payload'
@@ -50,11 +50,32 @@ export type LoadedGlobal = {
   global: GlobalDefinition
 }
 
+const warnedFolders = new Set<string>()
+
+/**
+ * Warns once when the folder of a missing file is missing too: normal before the first publish,
+ * but on a serverless host it means the content was left out of the deployed function.
+ */
+const warnWithoutFolder = async (payload: Payload, folder: string): Promise<void> => {
+  if (warnedFolders.has(folder)) {
+    return
+  }
+  try {
+    await access(folder)
+  } catch {
+    warnedFolders.add(folder)
+    payload.logger.warn(
+      `[@dsfiguer/payload-git-pages] ${folder} does not exist, so the site shows default content. If content was published, include the folder in the deploy (outputFileTracingIncludes in Next.js).`,
+    )
+  }
+}
+
 /**
  * Read from the disk of the running site, never through the plugin's storage, so a public request
  * never calls GitHub. `github.dir` is left out: it is where the root folder sits in the repo.
  */
 const readLiveFile = async (
+  payload: Payload,
   options: ResolvedOptions,
   kind: DocumentKind,
   slug: string,
@@ -70,6 +91,7 @@ const readLiveFile = async (
     bytes = await readFile(file)
   } catch (error) {
     if (asObject(error).code === 'ENOENT') {
+      await warnWithoutFolder(payload, path.dirname(file))
       return undefined
     }
     throw error
@@ -120,7 +142,9 @@ const loadDocument = async <Definition extends { slug: string }>(
     definition,
     draftShown,
     localeOptions,
-    raw: draftShown ? draft : await readLiveFile(getRuntime(payload.config).options, kind, slug),
+    raw: draftShown
+      ? draft
+      : await readLiveFile(payload, getRuntime(payload.config).options, kind, slug),
   }
 }
 

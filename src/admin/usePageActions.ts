@@ -17,8 +17,14 @@ import { addFieldErrors, type ServerErrors } from './payloadAdapter.js'
 import type { Refresh } from './useRefresh.js'
 
 type PageActionsInput = {
+  /** Whether the draft can be saved: the editor offers fields, or has unsaved input from when it did. */
+  canSave: boolean
+  /** Whether the editor offers fields; without them nothing is published. */
+  editable: boolean
   /** Saves go to GitHub, so a save is live once the host rebuilds. */
   gitHosted: boolean
+  /** The names of the sections the site does not show, by id. */
+  hiddenSections: ReadonlyMap<string, string>
   /** The admin's locale; null without localization. */
   locale: null | string
   page: SiteDocument
@@ -57,9 +63,18 @@ const isAboutDialog = ({ code, errors }: ApiFailure): boolean =>
 
 const isFieldPath = (path: string): boolean => /^(?:sections|seo)\./.test(path)
 
+/** The section a content path is in; '' outside sections. */
+const sectionIdOf = (path: string): string => {
+  const [root, id] = path.split('.')
+  return root === 'sections' ? (id ?? '') : ''
+}
+
 /** Save draft, publish, schedule, unschedule and discard, with their toasts and field errors. */
 export const usePageActions = ({
+  canSave,
+  editable,
   gitHosted,
+  hiddenSections,
   locale,
   page,
   refresh,
@@ -91,8 +106,17 @@ export const usePageActions = ({
       // Payload shows field errors once a form is submitted.
       setSubmitted(true)
     }
-    toast.error(message || errors.data || t('fixFields'))
-    reveal(onFields[0]?.[0])
+    const reason = message || errors.data || t('fixFields')
+    const unseen = new Set(
+      onFields.flatMap(([path]) => hiddenSections.get(sectionIdOf(path)) ?? []),
+    )
+    toast.error(
+      unseen.size > 0
+        ? `${reason} ${t('hiddenSectionErrors', { sections: [...unseen].join(', ') })}`
+        : reason,
+    )
+    const visible = onFields.find(([path]) => !hiddenSections.has(sectionIdOf(path)))
+    reveal(visible?.[0])
   }
 
   const reopenDialog = ({ errors, message }: ApiFailure): void => {
@@ -114,6 +138,10 @@ export const usePageActions = ({
     action: GitPagesKey,
     extra: Record<string, unknown>,
   ): Promise<Data | null> => {
+    // Held here too, for a confirmation or dialog opened while the fields were offered.
+    if (!(action === 'actionSave' ? canSave : editable)) {
+      return null
+    }
     setSaving(true)
     // Fields lock while the request runs, so nothing typed meanwhile is lost to setModified(false).
     setProcessing(true)

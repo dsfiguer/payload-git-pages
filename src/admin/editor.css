@@ -466,6 +466,20 @@
   height: 18px;
   width: 18px;
 }
+/* Off screen rather than `display: none`, so the site lays out as usual. */
+.pb-preview.pb-preview--concealed {
+  height: 40rem;
+  left: -100vw;
+  overflow: hidden;
+  position: absolute;
+  top: 0;
+  visibility: hidden;
+  width: 40rem;
+}
+.pb-connection {
+  display: block;
+  padding: var(--base) 0;
+}
 /* Block, not flex: auto margins center the device yet drop to 0 when it overflows, so it scrolls. */
 .pb-preview__area {
   background: var(--theme-elevation-50);

@@ -5,7 +5,7 @@ import React from 'react'
 
 import { accessArgs, canAccess } from '../access.js'
 import { isCommitSha } from '../endpoints/parse.js'
-import { findDocument } from '../pages/deps.js'
+import { findDocument, previewSlugOf } from '../pages/deps.js'
 import { getVersion, listVersions, loadPage } from '../pages/queries.js'
 import { buildPageFormState } from '../payload/formState.js'
 import { flattenDocument } from '../shared/content.js'
@@ -54,7 +54,7 @@ const loadEditorProps = async ({
       : undefined,
     state.themeEnabled ? { defaultValue: state.themeDefault } : null,
   )
-  const previewSlug = page.kind === 'global' ? (page.previewPage ?? page.slug) : page.slug
+  const previewSlug = previewSlugOf(page)
   return {
     breakpoints: options.preview.breakpoints,
     gitHosted: options.github !== null,

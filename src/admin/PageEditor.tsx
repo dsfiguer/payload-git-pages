@@ -13,6 +13,7 @@ import {
   EditorConfirmations,
   STALE_MODAL,
 } from './ConfirmModals.js'
+import { ConnectionNotices } from './ConnectionNotices.js'
 import { EditorBanners, type RestoredVersion } from './EditorBanners.js'
 import { EditorControls } from './EditorControls.js'
 import { LocaleSwitch, ThemeSwitch } from './EditorSwitches.js'
@@ -29,9 +30,11 @@ import { usePreviewBridge } from './previewBridge.js'
 import { PreviewPane } from './PreviewPane.js'
 import { PublishDialog } from './PublishDialog.js'
 import type { SectionMeta } from './sectionMetas.js'
+import { isEditable, unreportedSections } from './siteConnection.js'
 import { useEditorContent } from './useEditorContent.js'
 import { usePageActions } from './usePageActions.js'
 import { useRefresh } from './useRefresh.js'
+import { useSiteConnection } from './useSiteConnection.js'
 import { VersionsView } from './VersionsView.js'
 
 import './editor.css'
@@ -184,19 +187,34 @@ function EditorBody({
   )
   // The preview gets unsaved content.
   const frame = useRef<HTMLIFrameElement>(null)
-  const shownPreviewUrl = showPreview ? previewUrl : null
+  const site = useSiteConnection({ locale, page, previewUrl })
+  const editable = isEditable(site.connection)
+  // Typed while the page was editable, then a new check found it not connected: still savable.
+  const canSave = editable || modified
+  const previewShown = showPreview && previewUrl !== null
+  // Switched off, the frame stays while the site is not connected, as only it can connect.
+  const frameUrl = previewShown || site.connection.status !== 'connected' ? previewUrl : null
+  // The sections the site does not show, by id, named as their headings are.
+  const hiddenSections = new Map(
+    unreportedSections(site.connection, page.sections).map(({ id, type }) => {
+      const position = page.sections.findIndex((section) => section.id === id) + 1
+      const label = sectionShapes.find(({ slug }) => slug === type)?.label ?? id
+      return [id, `${position} · ${label}`]
+    }),
+  )
   // One toast however many links are clicked.
   const notifyNavigationBlocked = useCallback((): void => {
     toast.info(t('previewStaysOnPage'), { id: 'git-pages-navigation-blocked' })
   }, [t])
-  usePreviewBridge(
+  usePreviewBridge({
+    content: previewContent,
     frame,
-    shownPreviewUrl,
-    page,
-    previewContent,
-    focusSection,
-    notifyNavigationBlocked,
-  )
+    onFocus: focusSection,
+    onNavigationBlocked: notifyNavigationBlocked,
+    onReport: site.onReport,
+    previewUrl: frameUrl,
+    target: page,
+  })
   useEffect(() => {
     if (scrollTarget) {
       document
@@ -206,7 +224,10 @@ function EditorBody({
   }, [scrollTarget])
 
   const actions = usePageActions({
+    canSave,
+    editable,
     gitHosted,
+    hiddenSections,
     locale,
     page,
     refresh,
@@ -256,7 +277,11 @@ function EditorBody({
         <div className="pb-doc-header__tools">
           <LocaleSwitch />
           {theme && (
-            <ThemeSwitch disabled={busy || !canEdit} onChange={changeTheme} theme={theme} />
+            <ThemeSwitch
+              disabled={busy || !canEdit || !editable}
+              onChange={changeTheme}
+              theme={theme}
+            />
           )}
           <nav className="pb-doc-tabs">
             <button aria-current={view === 'edit'} onClick={() => setView('edit')} type="button">
@@ -287,9 +312,12 @@ function EditorBody({
 
       <EditorControls
         canSaveDraft={
+          canSave &&
           !(busy || unchanged || !canEdit || (Boolean(state.draft?.publishAt) && !canPublish))
         }
-        canStartPublish={!(busy || (unchanged && !state.draftSha) || !canEdit || !canPublish)}
+        canStartPublish={
+          editable && !(busy || (unchanged && !state.draftSha) || !canEdit || !canPublish)
+        }
         onPublish={actions.openDialog}
         onSaveDraft={() => void actions.saveDraft()}
         onTogglePreview={() => setShowPreview((shown) => !shown)}
@@ -300,7 +328,7 @@ function EditorBody({
         state={state}
       />
 
-      {actions.publishing && (
+      {actions.publishing && editable && (
         <PublishDialog
           busy={busy}
           canSchedule={scheduleEnabled}
@@ -356,10 +384,20 @@ function EditorBody({
       {/* Hidden, not unmounted, so the form and preview survive a look at Versions. */}
       {/* With a preview: form left, site right, like Payload's live preview. */}
       <div
-        className={shownPreviewUrl ? 'pb-layout pb-layout--preview' : 'pb-layout'}
+        className={previewShown ? 'pb-layout pb-layout--preview' : 'pb-layout'}
         hidden={view !== 'edit'}
       >
         <PageForm
+          editable={editable}
+          hiddenIds={new Set(hiddenSections.keys())}
+          notice={
+            <ConnectionNotices
+              connection={site.connection}
+              hiddenSections={[...hiddenSections.values()]}
+              kind={page.kind}
+              onCheckAgain={site.checkAgain}
+            />
+          }
           open={open}
           page={page}
           sectionShapes={sectionShapes}
@@ -368,12 +406,15 @@ function EditorBody({
           tab={tab}
           values={values}
         />
-        {shownPreviewUrl && (
+        {frameUrl && (
           <PreviewPane
             breakpoints={breakpoints}
+            concealed={!previewShown}
             draftUrl={draftUrl}
             frame={frame}
-            url={shownPreviewUrl}
+            frameKey={site.frameKey}
+            onFrameLoad={site.onFrameLoad}
+            url={frameUrl}
           />
         )}
       </div>

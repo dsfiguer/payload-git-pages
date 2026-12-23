@@ -4,7 +4,7 @@ import { ChevronIcon, ExternalLinkIcon, Popup, PopupList } from '@payloadcms/ui'
 import React, { type RefObject, useEffect, useRef, useState } from 'react'
 
 import type { PreviewBreakpoint } from '../types.js'
-import { useT } from './editorText.js'
+import { useHydrated, useT } from './editorText.js'
 import { frameSize, type Zoom, ZOOMS } from './frameSize.js'
 
 type MenuItem = { active: boolean; label: string; select: () => void }
@@ -44,17 +44,27 @@ function ToolbarMenu({ items, label }: { items: MenuItem[]; label: string }) {
 /** The preview iframe with its toolbar: device, size, zoom and open in a new window. */
 export function PreviewPane({
   breakpoints,
+  concealed = false,
   draftUrl,
   frame,
+  frameKey,
+  onFrameLoad,
   url,
 }: {
   breakpoints: PreviewBreakpoint[]
+  /** Off screen: the preview is switched off, but the site in the frame still has to answer. */
+  concealed?: boolean
   /** What the new-window button opens: the saved draft. Without it, the button is left out. */
   draftUrl: null | string
   frame: RefObject<HTMLIFrameElement | null>
+  /** A new key loads the page again. */
+  frameKey?: number
+  onFrameLoad?: () => void
   url: string
 }): React.JSX.Element {
   const t = useT()
+  // Added after hydration only, so its `load` event and messages are never missed.
+  const hydrated = useHydrated()
   const zoomLabel = (zoom: Zoom): string => (zoom === 'fit' ? t('fit') : `${zoom * 100}%`)
   // null: Responsive (fills the pane). Typing a size makes a 'Custom' device.
   const [device, setDevice] = useState<null | PreviewBreakpoint>(null)
@@ -109,7 +119,7 @@ export function PreviewPane({
   }
 
   return (
-    <div className="pb-preview">
+    <div className={concealed ? 'pb-preview pb-preview--concealed' : 'pb-preview'}>
       <div className="pb-preview__toolbar">
         <ToolbarMenu
           items={[
@@ -158,22 +168,26 @@ export function PreviewPane({
               : { height: '100%', width: '100%' }
           }
         >
-          {/* oxlint-disable-next-line react/iframe-missing-sandbox -- the developer's own site */}
-          <iframe
-            ref={frame}
-            src={url}
-            style={
-              size
-                ? {
-                    height: size.height,
-                    transform: `scale(${size.scale})`,
-                    transformOrigin: '0 0',
-                    width: size.width,
-                  }
-                : { height: '100%', width: '100%' }
-            }
-            title={t('livePreview')}
-          />
+          {hydrated && (
+            // oxlint-disable-next-line react/iframe-missing-sandbox -- the developer's own site
+            <iframe
+              key={frameKey}
+              onLoad={onFrameLoad}
+              ref={frame}
+              src={url}
+              style={
+                size
+                  ? {
+                      height: size.height,
+                      transform: `scale(${size.scale})`,
+                      transformOrigin: '0 0',
+                      width: size.width,
+                    }
+                  : { height: '100%', width: '100%' }
+              }
+              title={t('livePreview')}
+            />
+          )}
         </div>
       </div>
     </div>

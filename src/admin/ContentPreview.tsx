@@ -9,8 +9,6 @@ import { usePreviewBridge } from './previewBridge.js'
 import { PreviewPane } from './PreviewPane.js'
 import type { SectionMeta } from './sectionMetas.js'
 
-const ignore = (): void => {}
-
 /** Read-only preview of stored content (a version) over the preview bridge. */
 export function ContentPreview({
   breakpoints,
@@ -36,7 +34,7 @@ export function ContentPreview({
   const mediaUrl = useMediaUrl(mediaPublicPath, { absolute: true })
   const shown = usePageContent(page, sections, content, themeDefault)
   const withUrls = useMemo(() => withMediaUrls(shown, mediaUrl), [shown, mediaUrl])
-  usePreviewBridge(frame, previewUrl, page, withUrls, ignore, ignore)
+  usePreviewBridge({ content: withUrls, frame, previewUrl, target: page })
   return (
     <PreviewPane breakpoints={breakpoints} draftUrl={draftUrl} frame={frame} url={previewUrl} />
   )

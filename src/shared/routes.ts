@@ -21,6 +21,7 @@ export type DocumentPaths = Record<
   | 'draftDiscard'
   | 'list'
   | 'publish'
+  | 'reachable'
   | 'schedule'
   | 'unschedule'
   | 'version'
@@ -38,6 +39,7 @@ export const documentPaths = (kind: DocumentKind): DocumentPaths => {
     draftDiscard: `${document}/draft/discard`,
     list,
     publish: `${document}/publish`,
+    reachable: `${document}/reachable`,
     schedule: `${document}/schedule`,
     unschedule: `${document}/unschedule`,
     version: `${document}/versions/:sha`,
@@ -55,6 +57,9 @@ const withoutTrailingSlash = (url: string): string => url.replace(/\/+$/, '')
 
 const fill = (pattern: string, params: Record<string, string>): string =>
   pattern.replace(/:(\w+)/g, (_, name: string) => encodeURIComponent(params[name] ?? ''))
+
+const withLocale = (url: string, locale: null | string | undefined): string =>
+  locale ? `${url}?locale=${encodeURIComponent(locale)}` : url
 
 type DocumentRef = { kind: DocumentKind; slug: string }
 
@@ -74,13 +79,15 @@ export const createApiUrls = (apiRoute: string) => {
     draft: (page: DocumentRef): string => ofDocument('draft', page),
     draftDiscard: (page: DocumentRef): string => ofDocument('draftDiscard', page),
     linkTargets: (locale?: null | string): string =>
-      `${at(endpointPaths.linkTargets)}${locale ? `?locale=${encodeURIComponent(locale)}` : ''}`,
+      withLocale(at(endpointPaths.linkTargets), locale),
     media: (): string => at(endpointPaths.media),
     mediaFile: (file: string): string => at(endpointPaths.mediaFile, { file }),
     page: (page: DocumentRef): string => ofDocument('document', page),
     pages: (kind: DocumentKind): string => at(documentPaths(kind).list),
     publish: (page: DocumentRef): string => ofDocument('publish', page),
     publishDue: (): string => at(endpointPaths.publishDue),
+    reachable: (page: DocumentRef, locale?: null | string): string =>
+      withLocale(ofDocument('reachable', page), locale),
     schedule: (page: DocumentRef): string => ofDocument('schedule', page),
     unschedule: (page: DocumentRef): string => ofDocument('unschedule', page),
     version: (page: DocumentRef, sha: string): string => ofDocument('version', page, { sha }),

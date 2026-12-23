@@ -1,7 +1,7 @@
 'use client'
 
 import { Collapsible } from '@payloadcms/ui'
-import React, { useId, useRef } from 'react'
+import React, { useId, useRef, useState } from 'react'
 
 import type { SectionShape } from '../shared/fields.js'
 import { sectionSummary } from '../shared/summary.js'
@@ -16,9 +16,13 @@ const TABS: readonly EditorTab[] = ['content', 'seo']
 
 /**
  * The Content and SEO tabs: a collapsible per section, headed by its summary, then SEO. A global
- * has the sections only, with no tabs.
+ * has the sections only, with no tabs. Fields appear once offered and then stay mounted, hidden
+ * while not offered, so nothing typed in them is lost.
  */
 export function PageForm({
+  editable,
+  hiddenIds,
+  notice,
   open,
   page,
   sectionShapes,
@@ -27,6 +31,12 @@ export function PageForm({
   tab,
   values,
 }: {
+  /** Whether fields are offered at all. */
+  editable: boolean
+  /** Sections not offered. */
+  hiddenIds: ReadonlySet<string>
+  /** Shown above the fields. */
+  notice: React.ReactNode
   /** Expanded sections by id. */
   open: Record<string, boolean>
   page: SiteDocument
@@ -42,6 +52,16 @@ export function PageForm({
   const clientFields = usePageFields(page.slug)
   const isPage = page.kind === 'page'
   const tabList = useRef<HTMLDivElement>(null)
+  const offeredIds = editable
+    ? page.sections.flatMap(({ id }) => (hiddenIds.has(id) ? [] : [id]))
+    : []
+  const [mounted, setMounted] = useState<{ form: boolean; ids: ReadonlySet<string> }>(() => ({
+    form: editable,
+    ids: new Set(offeredIds),
+  }))
+  if ((editable && !mounted.form) || offeredIds.some((id) => !mounted.ids.has(id))) {
+    setMounted({ form: true, ids: new Set([...mounted.ids, ...offeredIds]) })
+  }
 
   const moveTab = (event: React.KeyboardEvent): void => {
     // With a modifier the key is the browser's, such as Alt+Left for Back.
@@ -68,72 +88,80 @@ export function PageForm({
 
   return (
     <div className="git-pages-editor">
-      {isPage && (
-        <div className="pb-tabs" ref={tabList} role="tablist">
-          {TABS.map((name) => (
-            <button
-              aria-controls={`${idPrefix}-panel-${name}`}
-              aria-selected={tab === name}
-              id={`${idPrefix}-tab-${name}`}
-              key={name}
-              onClick={() => setTab(name)}
-              onKeyDown={moveTab}
-              role="tab"
-              tabIndex={tab === name ? 0 : -1}
-              type="button"
-            >
-              {t(name)}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Hidden, not unmounted, so collapsible state survives tab switches. */}
-      <div
-        aria-labelledby={isPage ? `${idPrefix}-tab-content` : undefined}
-        hidden={tab !== 'content'}
-        id={`${idPrefix}-panel-content`}
-        role={isPage ? 'tabpanel' : undefined}
-      >
-        {page.sections.map(({ id, type }, index) => {
-          const shape = sectionShapes.find(({ slug }) => slug === type)
-          if (!shape) {
-            return null
-          }
-          const summary = sectionSummary(shape, values.sections[id] ?? {})
-          return (
-            <div
-              data-section-panel={id}
-              key={id}
-              // Clear the sticky header when scrolled to from the preview.
-              style={{ marginBottom: 'var(--base)', scrollMarginTop: 'calc(var(--base) * 5)' }}
-            >
-              <Collapsible
-                header={
-                  <span>{`${index + 1} · ${shape.label}${summary ? ` · ${summary}` : ''}`}</span>
-                }
-                isCollapsed={!open[id]}
-                onToggle={(collapsed) => setOpen((current) => ({ ...current, [id]: !collapsed }))}
-              >
-                <PageFields
-                  fields={groupFields(clientFields.sections, id)}
-                  pageSlug={page.slug}
-                  path={`sections.${id}`}
-                />
-              </Collapsible>
+      {notice}
+      {mounted.form && (
+        <div hidden={!editable}>
+          {isPage && (
+            <div className="pb-tabs" ref={tabList} role="tablist">
+              {TABS.map((name) => (
+                <button
+                  aria-controls={`${idPrefix}-panel-${name}`}
+                  aria-selected={tab === name}
+                  id={`${idPrefix}-tab-${name}`}
+                  key={name}
+                  onClick={() => setTab(name)}
+                  onKeyDown={moveTab}
+                  role="tab"
+                  tabIndex={tab === name ? 0 : -1}
+                  type="button"
+                >
+                  {t(name)}
+                </button>
+              ))}
             </div>
-          )
-        })}
-      </div>
+          )}
 
-      {isPage && (
-        <div
-          aria-labelledby={`${idPrefix}-tab-seo`}
-          hidden={tab !== 'seo'}
-          id={`${idPrefix}-panel-seo`}
-          role="tabpanel"
-        >
-          <PageFields fields={clientFields.seo} pageSlug={page.slug} path="seo" />
+          {/* Hidden, not unmounted, so collapsible state survives tab switches. */}
+          <div
+            aria-labelledby={isPage ? `${idPrefix}-tab-content` : undefined}
+            hidden={tab !== 'content'}
+            id={`${idPrefix}-panel-content`}
+            role={isPage ? 'tabpanel' : undefined}
+          >
+            {page.sections.map(({ id, type }, index) => {
+              const shape = sectionShapes.find(({ slug }) => slug === type)
+              if (!shape || !mounted.ids.has(id)) {
+                return null
+              }
+              const summary = sectionSummary(shape, values.sections[id] ?? {})
+              return (
+                <div
+                  data-section-panel={id}
+                  hidden={!offeredIds.includes(id)}
+                  key={id}
+                  // Clear the sticky header when scrolled to from the preview.
+                  style={{ marginBottom: 'var(--base)', scrollMarginTop: 'calc(var(--base) * 5)' }}
+                >
+                  <Collapsible
+                    header={
+                      <span>{`${index + 1} · ${shape.label}${summary ? ` · ${summary}` : ''}`}</span>
+                    }
+                    isCollapsed={!open[id]}
+                    onToggle={(collapsed) =>
+                      setOpen((current) => ({ ...current, [id]: !collapsed }))
+                    }
+                  >
+                    <PageFields
+                      fields={groupFields(clientFields.sections, id)}
+                      pageSlug={page.slug}
+                      path={`sections.${id}`}
+                    />
+                  </Collapsible>
+                </div>
+              )
+            })}
+          </div>
+
+          {isPage && (
+            <div
+              aria-labelledby={`${idPrefix}-tab-seo`}
+              hidden={tab !== 'seo'}
+              id={`${idPrefix}-panel-seo`}
+              role="tabpanel"
+            >
+              <PageFields fields={clientFields.seo} pageSlug={page.slug} path="seo" />
+            </div>
+          )}
         </div>
       )}
     </div>

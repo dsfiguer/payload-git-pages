@@ -49,6 +49,10 @@ export const documentsOf = (options: ResolvedOptions): SiteDocument[] => [
 export const findDocument = (options: ResolvedOptions, slug: unknown): SiteDocument | undefined =>
   documentsOf(options).find((candidate) => candidate.slug === slug)
 
+/** The page slug the preview shows: the page's own, or a global's preview page. */
+export const previewSlugOf = (document: SiteDocument): string =>
+  document.kind === 'global' ? (document.previewPage ?? document.slug) : document.slug
+
 /** The requests a `PageDeps` is made for. */
 export type PageDepsRequests = {
   /** The request the action runs in, which `hooks.afterPublish` receives; without it the hook does not run. */

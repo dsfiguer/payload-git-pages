@@ -2,9 +2,12 @@ import {
   type FocusTarget,
   type FromPreview,
   isToPreview,
+  PREVIEW_CONNECTED,
   PREVIEW_FOCUS,
   PREVIEW_NAVIGATION_BLOCKED,
   PREVIEW_READY,
+  type PreviewTarget,
+  type SiteReport,
   type ToPreview,
 } from '../shared/previewProtocol.js'
 
@@ -39,17 +42,23 @@ const staysInFrame = (event: MouseEvent, link: Element): boolean =>
   link.getAttribute('target')?.toLowerCase() === '_blank' ||
   link.hasAttribute('download')
 
+/** This window's side of its connection to the editor that framed it. */
+export type PreviewEditor = {
+  disconnect: () => void
+  post: (message: FromPreview) => void
+}
+
 /**
  * Wires this window to the editor that framed it: hands on the editor's unsaved content and turns
  * clicks on `[data-section]` elements into "open this section" requests. Once the editor has
  * answered, link clicks and form submissions that would leave this page are stopped and
- * reported, so the preview stays on the page. Returns a cleanup, or undefined when it stayed
+ * reported, so the preview stays on the page. Returns the connection, or undefined when it stayed
  * inert (not framed, no referrer, or an origin that is not allowed).
  */
 export const connectPreview = (
   onContent: (message: ToPreview) => void,
   allowedOrigins: readonly string[] = [window.location.origin],
-): (() => void) | undefined => {
+): PreviewEditor | undefined => {
   if (window.parent === window) {
     return undefined
   }
@@ -136,11 +145,12 @@ export const connectPreview = (
   document.addEventListener('click', onClick, true)
   window.addEventListener('submit', onSubmit)
   post({ type: PREVIEW_READY })
-  return () => {
+  const disconnect = (): void => {
     window.removeEventListener('message', onMessage)
     document.removeEventListener('click', onClick, true)
     window.removeEventListener('submit', onSubmit)
   }
+  return { disconnect, post }
 }
 
 type Listener = (message: ToPreview) => void
@@ -148,18 +158,70 @@ type Listener = (message: ToPreview) => void
 const listeners = new Map<Listener, readonly string[]>()
 // The newest content message per page or global, replayed to a listener that joins late.
 const latest = new Map<string, ToPreview>()
-let connection: { disconnect: (() => void) | undefined; origins: readonly string[] } | undefined
+let connection: { editor: PreviewEditor | undefined; origins: readonly string[] } | undefined
+
+const documentKey = ({ kind, slug }: PreviewTarget): string => `${kind}:${slug}`
+
+// What this page says it can show, per page or global: one entry per part that said so.
+const reports = new Map<string, Set<SiteReport>>()
+
+/** Tells the editor what all parts of this page together show of one page or global. */
+const postReport = (registered: ReadonlySet<SiteReport>): void => {
+  const [first] = registered
+  if (first) {
+    const sectionIds = [...new Set([...registered].flatMap((report) => report.sectionIds))]
+    connection?.editor?.post({ sectionIds, target: first.target, type: PREVIEW_CONNECTED })
+  }
+}
+
+const postAllReports = (): void => {
+  for (const registered of reports.values()) {
+    postReport(registered)
+  }
+}
+
+/**
+ * Records that this page shows the report's sections, and tells the editor now and after every
+ * reconnection. Returns a function that forgets the report.
+ */
+export const reportSections = (report: SiteReport): (() => void) => {
+  const key = documentKey(report.target)
+  const registered = reports.get(key) ?? new Set<SiteReport>()
+  reports.set(key, registered.add(report))
+  postReport(registered)
+  return () => {
+    registered.delete(report)
+    if (registered.size === 0) {
+      reports.delete(key)
+    }
+    // Later, so an effect that runs again does not first report its sections as gone.
+    queueMicrotask(() => {
+      const remaining = reports.get(key)
+      if (remaining) {
+        postReport(remaining)
+      } else {
+        connection?.editor?.post({ sectionIds: [], target: report.target, type: PREVIEW_CONNECTED })
+      }
+    })
+  }
+}
 
 const connectAll = (origins: readonly string[]): void => {
-  connection = {
-    disconnect: connectPreview((message) => {
-      latest.set(`${message.target.kind}:${message.target.slug}`, message)
-      for (const each of listeners.keys()) {
-        each(message)
-      }
-    }, origins),
-    origins,
-  }
+  let editorAnswered = false
+  const editor = connectPreview((message) => {
+    // The editor may not have been listening yet when the reports were posted; its first
+    // content message shows that it is now.
+    if (!editorAnswered) {
+      editorAnswered = true
+      postAllReports()
+    }
+    latest.set(documentKey(message.target), message)
+    for (const each of listeners.keys()) {
+      each(message)
+    }
+  }, origins)
+  connection = { editor, origins }
+  postAllReports()
 }
 
 const sameOrigins = (first: readonly string[], second: readonly string[]): boolean =>
@@ -174,7 +236,7 @@ const syncConnection = (): void => {
   if (connection && sameOrigins(connection.origins, origins)) {
     return
   }
-  connection?.disconnect?.()
+  connection?.editor?.disconnect()
   connection = undefined
   if (origins.length > 0) {
     connectAll(origins)

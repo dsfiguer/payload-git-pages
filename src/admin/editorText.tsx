@@ -35,7 +35,7 @@ export const formatWhen = (iso: string): string =>
 const subscribeNever = (): (() => void) => () => {}
 
 /** False while rendering on the server and during hydration, so viewer-local text can wait. */
-const useHydrated = (): boolean =>
+export const useHydrated = (): boolean =>
   useSyncExternalStore(
     subscribeNever,
     () => true,

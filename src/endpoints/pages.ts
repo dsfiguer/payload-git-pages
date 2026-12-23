@@ -8,14 +8,16 @@ import {
   schedulePage,
   unschedulePage,
 } from '../pages/commands.js'
-import { documentsOf } from '../pages/deps.js'
+import { documentsOf, previewSlugOf } from '../pages/deps.js'
 import { getVersion, listDocuments, listVersions, loadPage } from '../pages/queries.js'
+import { isPreviewReachable } from '../pages/reachable.js'
 import { documentPaths } from '../shared/routes.js'
 import type { DocumentKind } from '../types.js'
 import { pageRoute, siteRoute } from './guard.js'
 import {
   isCommitSha,
   parseExpectedDraftSha,
+  parseLocale,
   parseNote,
   parsePublishAt,
   parseSaveInput,
@@ -61,6 +63,20 @@ const documentEndpoints = (kind: DocumentKind): Endpoint[] => {
       handler: route(['read'], async ({ deps, page }) => Response.json(await loadPage(deps, page))),
       method: 'get',
       path: endpointPaths.document,
+    },
+    {
+      // ?locale= -> { reachable }: whether this server gets the page the preview shows.
+      handler: route(['read'], async ({ page, req, runtime }) => {
+        const url = runtime.options.preview.url?.({
+          locale: parseLocale(req),
+          slug: previewSlugOf(page),
+        })
+        return Response.json({
+          reachable: await isPreviewReachable(url ?? null, runtime.fetch),
+        })
+      }),
+      method: 'get',
+      path: endpointPaths.reachable,
     },
     {
       // { expectedSha, expectedDraftSha?, data: { sections, seo, theme? }, locale, from? } -> { draft, saved }

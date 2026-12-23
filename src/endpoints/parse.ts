@@ -31,6 +31,23 @@ export const hasUploadContentType = (req: PayloadRequest): boolean => {
 
 const badRequest = (): GitPagesError => new GitPagesError('bad-request')
 
+/** `?locale=`: a locale code; the default locale when missing; null without localization. */
+export const parseLocale = (req: PayloadRequest): null | string => {
+  const { localization } = req.payload.config
+  const codes = localeCodes(localization)
+  if (!localization || codes.length === 0) {
+    return null
+  }
+  const requested = req.searchParams.get('locale')
+  if (requested === null) {
+    return localization.defaultLocale
+  }
+  if (!codes.includes(requested)) {
+    throw badRequest()
+  }
+  return requested
+}
+
 /** The request body, or null once it is longer than `maxBytes` (the rest is not read). */
 export const readBody = async (
   req: PayloadRequest,

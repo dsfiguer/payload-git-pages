@@ -63,7 +63,8 @@ export const request = async <Data>(url: string, init: RequestInit): Promise<Api
   }
 }
 
-export const getJson = <Data>(url: string): Promise<ApiResult<Data>> => request<Data>(url, {})
+export const getJson = <Data>(url: string, init: RequestInit = {}): Promise<ApiResult<Data>> =>
+  request<Data>(url, init)
 
 export const postJson = <Data>(url: string, body: unknown): Promise<ApiResult<Data>> =>
   request<Data>(url, {
