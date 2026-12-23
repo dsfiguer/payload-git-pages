@@ -1,4 +1,4 @@
-import { getPage } from '@dsfiguer/payload-git-pages/site'
+import { getPage, seoMetadata } from '@dsfiguer/payload-git-pages/site'
 import { createElement } from 'react'
 import { expect, test } from 'vitest'
 
@@ -37,6 +37,14 @@ const page = { slug: 'home', label: 'Home', sections: [{ id: 'hero', type: 'hero
 
 test('a text list without a value reads as an empty list', () => {
   expect(getPage(page, sections, { sections: {} }).sections.hero?.tags).toEqual([])
+})
+
+test('empty SEO fields keep the defaults of the layout', () => {
+  const empty = { canonical: '', description: '', image: null, noIndex: false, title: '' }
+
+  // Next.js drops the layout's value for every key that is present, also when it is undefined.
+  expect(Object.keys(seoMetadata(empty))).toEqual(['other'])
+  expect(seoMetadata({ ...empty, title: 'About us' })).toMatchObject({ title: 'About us' })
 })
 
 test('a version comparison is worded in the language of the admin', () => {

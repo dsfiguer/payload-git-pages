@@ -192,6 +192,7 @@ Problem: `relationship` and `upload` fields were refused, so a section could not
 ## 3f. SEO only when the site uses it (owner, 2026-12-22)
 
 - `seoMetadata()` adds `other: { 'git-pages:seo': 'on' }`, which Next.js renders as a `<meta>` tag. The site's side of the preview looks for that tag, also when it arrives later (streamed metadata), and adds `seo: boolean` to its `git-pages:connected` message for a page.
+- `seoMetadata()` leaves out the keys of empty SEO fields, so the layout's title, description and other defaults apply.
 - A site that builds its metadata from `content.seo` by hand says so with `createSite({ seo: true })` or `useConnectedSections({ ..., seo: true })`.
 - The editor offers the SEO tab only when the site reported it. Without it there is no tab bar, as on a global. Stored SEO values are kept in the file. A publish error in a hidden SEO field is reported as one in a hidden section is.
 - When the site is unreachable nothing is known, so SEO shows as all sections do, under the same warning.

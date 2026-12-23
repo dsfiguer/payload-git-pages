@@ -78,21 +78,22 @@ export const getGlobal = (
  * It also marks the page, so the editor offers that tab.
  */
 export const seoMetadata = (seo: Seo): Metadata => ({
-  alternates: seo.canonical ? { canonical: seo.canonical } : undefined,
-  description: seo.description || undefined,
-  openGraph: seo.image
-    ? {
-        images: [
-          {
-            url: seo.image.src,
-            ...(seo.image.alt && { alt: seo.image.alt }),
-            ...(seo.image.width !== null && { width: seo.image.width }),
-            ...(seo.image.height !== null && { height: seo.image.height }),
-          },
-        ],
-      }
-    : undefined,
   other: { [SEO_MARKER]: 'on' },
-  robots: seo.noIndex ? { index: false } : undefined,
-  title: seo.title || undefined,
+  // Next.js drops the layout's value for every key that is present, also when it is undefined.
+  ...(seo.canonical && { alternates: { canonical: seo.canonical } }),
+  ...(seo.description && { description: seo.description }),
+  ...(seo.image && {
+    openGraph: {
+      images: [
+        {
+          url: seo.image.src,
+          ...(seo.image.alt && { alt: seo.image.alt }),
+          ...(seo.image.width !== null && { width: seo.image.width }),
+          ...(seo.image.height !== null && { height: seo.image.height }),
+        },
+      ],
+    },
+  }),
+  ...(seo.noIndex && { robots: { index: false } }),
+  ...(seo.title && { title: seo.title }),
 })
