@@ -158,6 +158,7 @@ test('a refused schedule keeps the note and the time', async ({ page }) => {
   const openDialog = page.getByRole('button', { name: 'Publish…' })
   await openDialog.click()
   await page.getByLabel('What did you change?').fill('Summer hours')
+  await page.getByRole('radio', { name: 'Later' }).check()
   await page.getByLabel('Publish at').fill('2020-01-01T09:00')
   await page.getByRole('button', { name: 'Schedule', exact: true }).click()
 
@@ -296,6 +297,7 @@ test.describe('in another time zone than the server', () => {
     await openEditor(page, 'about-us')
     await headingField(page).fill(`Scheduled ${Date.now()}`)
     await page.getByRole('button', { name: 'Publish…' }).click()
+    await page.getByRole('radio', { name: 'Later' }).check()
     await page.getByLabel('Publish at').fill('2990-01-01T09:00')
     await page.getByRole('button', { name: 'Schedule', exact: true }).click()
     await expect(page.getByText(/^Scheduled for /).first()).toBeVisible({ timeout: 60_000 })
@@ -418,4 +420,121 @@ test('a global is connected only when its preview page renders it', async ({ pag
   await page.evaluate(() => Object.assign(window, { siteRendersGlobal: true }))
   await page.getByRole('button', { name: 'Check again' }).click()
   await expect(menu).toBeVisible({ timeout: 60_000 })
+})
+
+/** Removes a draft an earlier test may have left, so the editor starts from the live page. */
+const discardLeftoverDraft = async (page: Page, slug: string): Promise<void> => {
+  const { draftSha } = await (await page.request.get(`/api/git-pages/pages/${slug}`)).json()
+  if (draftSha) {
+    await removeDraft(page, slug)
+  }
+}
+
+/** Picks a form in the About page's contact section, or none, and publishes the page. */
+const publishContactForm = async (page: Page, title: null | string): Promise<void> => {
+  await page.goto('/admin/site-pages/about-us')
+  const section = page.locator('[data-section-panel="contact"]')
+  await section.locator('.collapsible__toggle').first().click()
+  const field = section.locator('.field-type.relationship')
+  if (title) {
+    await field.locator('.rs__control').click()
+    await page.getByRole('option', { name: title }).click()
+  } else {
+    await field.locator('.clear-indicator').click()
+  }
+  const send = page.frameLocator('iframe').getByRole('button', { name: 'Send' })
+  await expect(send).toHaveCount(title ? 1 : 0, { timeout: 60_000 })
+  await page.getByRole('button', { name: 'Publish…' }).click()
+  await page.getByRole('button', { name: 'Publish now' }).click()
+  await expect(page.getByText(/^Published\b.*\.$/).first()).toBeVisible({ timeout: 60_000 })
+}
+
+test('picking a form shows it in the preview and on the published page', async ({ page }) => {
+  await openEditor(page, 'about-us')
+  await discardLeftoverDraft(page, 'about-us')
+  const send = page.getByRole('button', { name: 'Send' })
+
+  // The seeded page has the form already, so it is taken off first.
+  await publishContactForm(page, null)
+  let restored = false
+  try {
+    await page.goto('/about-us')
+    await expect(page.getByRole('heading', { name: 'Contact us' })).toBeVisible()
+    await expect(send).toHaveCount(0)
+
+    await publishContactForm(page, 'Contact form')
+    restored = true
+    await page.goto('/about-us')
+    await expect(send).toBeVisible({ timeout: 60_000 })
+  } finally {
+    if (!restored) {
+      await publishContactForm(page, 'Contact form')
+    }
+  }
+})
+
+test('a document visitors cannot see is named in a warning', async ({ page }) => {
+  // The dev site has no private collection, so the answer says visitors cannot see the form.
+  await page.route('**/api/git-pages/documents', async (route) => {
+    const response = await route.fetch()
+    const answer = await response.json()
+    await route.fulfill({
+      json: { ...answer, notPublic: { forms: Object.keys(answer.documents.forms ?? {}) } },
+      response,
+    })
+  })
+
+  await openEditor(page, 'about-us')
+
+  await expect(
+    page.getByText(/^Visitors cannot see these documents.*: Contact form\./),
+  ).toBeVisible({ timeout: 60_000 })
+})
+
+test('the SEO tab shows only when the site uses SEO', async ({ page }) => {
+  await openEditor(page, 'home')
+  const seoTab = page.getByRole('tab', { name: 'SEO' })
+  await expect(seoTab).toBeVisible({ timeout: 60_000 })
+
+  // From here on the site's report reaches the editor as if it did not use SEO.
+  await page.addInitScript(() => {
+    window.addEventListener(
+      'message',
+      (event) => {
+        const { data, origin, source } = event
+        if (data?.type === 'git-pages:connected' && data.seo === true) {
+          event.stopImmediatePropagation()
+          window.dispatchEvent(
+            new MessageEvent('message', { data: { ...data, seo: false }, origin, source }),
+          )
+        }
+      },
+      true,
+    )
+  })
+  await page.reload()
+
+  await expect(headingField(page)).toBeVisible({ timeout: 60_000 })
+  await expect(seoTab).toHaveCount(0)
+  await expect(page.getByRole('tablist')).toHaveCount(0)
+})
+
+test('the publish dialog offers a time only after Later is chosen', async ({ page }) => {
+  await openEditor(page, 'about-us')
+  await headingField(page).fill(`Draft ${Date.now()}`)
+  await page.getByRole('button', { name: 'Publish…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Publish this change' })
+  const time = dialog.getByLabel('Publish at')
+
+  await expect(dialog.getByRole('radio', { name: 'Now' })).toBeChecked()
+  await expect(time).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: 'Publish now' })).toBeVisible()
+
+  await dialog.getByRole('radio', { name: 'Later' }).check()
+  await expect(time).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Schedule', exact: true })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Publish now' })).toHaveCount(0)
+
+  await dialog.getByRole('radio', { name: 'Now' }).check()
+  await expect(time).toHaveCount(0)
 })
