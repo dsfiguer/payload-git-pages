@@ -5,6 +5,9 @@ import { seoFields } from '../shared/seo.js'
 import type { SiteDocument, StoredContent } from '../types.js'
 
 const rowsOf = (field: DataField, value: unknown): unknown => {
+  if (value === null) {
+    return null
+  }
   if (!Array.isArray(value)) {
     // Payload's form holds an array or blocks field without rows as its row count, `0`.
     return []
@@ -17,7 +20,7 @@ const rowsOf = (field: DataField, value: unknown): unknown => {
 
 /**
  * Payload form values as page data: an empty array or blocks field is held as its row count,
- * `0`, and becomes `[]`. Other values are unchanged.
+ * `0`, and becomes `[]`. Null, for a locale that inherits the rows, and other values are unchanged.
  */
 export const formValues = (fields: readonly FieldShape[], data: JsonObject): JsonObject => {
   const out: JsonObject = { ...data }

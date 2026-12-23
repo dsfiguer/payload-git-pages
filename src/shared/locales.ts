@@ -1,15 +1,28 @@
 import type { Localization } from '../types.js'
 import {
+  blankValue,
   type DataField,
   dataFields,
   emptyValue,
   type FieldShape,
+  initialValue,
   isImageField,
   rowFields,
+  unsetValue,
 } from './fields.js'
 import { asObject, isObject, type JsonObject } from './objects.js'
 
-export type LocaleOptions = { locale: string; localization: Localization }
+export type LocaleOptions = {
+  locale: string
+  localization: Localization
+  /**
+   * Reads the locale's own values, for a form that saves them again. A value it would inherit is
+   * null: an empty one of the field's type would be saved as its own and stop the fallback.
+   */
+  ownValues?: boolean
+  /** Keeps a null array or blocks value, which Payload's validation accepts where `[]` may not be. */
+  keepNullRows?: boolean
+}
 
 type LocaleEntry = { code: string; fallbackLocale?: string | string[] }
 
@@ -96,25 +109,121 @@ export const isLocaleObject = (
 }
 
 /**
+ * Whether a localized field's value is no value: null, undefined, or `''` on a text or textarea
+ * field. A group is an object even when nothing in it is set.
+ */
+const isUnset = (field: DataField | undefined, value: unknown): boolean => {
+  if (value === null || value === undefined) {
+    return true
+  }
+  if (value === '') {
+    return field?.type === 'text' || field?.type === 'textarea'
+  }
+  if (field?.type !== 'group' || !isObject(value)) {
+    return false
+  }
+  const children = dataFields(field.fields ?? [])
+  return Object.entries(value).every(([key, entry]) =>
+    isUnset(
+      children.find(({ name }) => name === key),
+      entry,
+    ),
+  )
+}
+
+/**
  * One locale of a localized field's stored value, by Payload's afterRead rule (promise.js:57-88):
  * the value is replaced only when it is null or undefined, or `''` on a text or textarea field,
- * and only by the first of the other locales in `chain` that is not null, undefined or `''`,
- * when that is truthy.
+ * and only by the first of the other locales in `chain` that is not null, undefined or `''`.
+ * Unlike in Payload, `false` and `0` are inherited too, and a group with nothing set counts as null.
  */
 const readLocale = (field: DataField, byLocale: JsonObject, chain: readonly string[]): unknown => {
   const [locale = '', ...fallbacks] = chain
   const own = byLocale[locale]
-  const replaceable =
-    own === null ||
-    own === undefined ||
-    (own === '' && (field.type === 'text' || field.type === 'textarea'))
-  if (!replaceable) {
+  if (!isUnset(field, own)) {
     return own
   }
-  const fallback = fallbacks
+  const inherited = fallbacks
     .map((code) => byLocale[code])
-    .find((entry) => entry !== undefined && entry !== null && entry !== '')
-  return fallback ? fallback : own
+    .find((entry) => !isUnset(field, entry) && entry !== '')
+  if (inherited !== undefined) {
+    return inherited
+  }
+  // A group emptied in another locale is empty here too, not back at its defaults.
+  const emptied = field.type === 'group' && fallbacks.map((code) => byLocale[code]).find(isObject)
+  return own === undefined && emptied ? emptied : own
+}
+
+/** `stored`, a localized field's value, as the form for `chain`'s first locale starts with it. */
+const readOwn = (
+  field: DataField,
+  stored: unknown,
+  codes: readonly string[],
+  chain: readonly string[],
+): unknown => {
+  const byLocale = isLocaleObject(stored, codes, field) ? stored : {}
+  const own = byLocale === stored ? byLocale[chain[0] ?? ''] : stored
+  if (chain.length < 2 || own === '' || !isUnset(field, own)) {
+    return own
+  }
+  return readLocale(field, byLocale, chain) === undefined ? initialValue(field) : unsetValue(field)
+}
+
+/** `value`, a group, with the `defaultValue` of each field that is null. */
+const fillDefaults = (group: DataField, value: JsonObject): JsonObject => {
+  const out: JsonObject = { ...value }
+  for (const field of dataFields(group.fields ?? [])) {
+    const child = out[field.name]
+    if (child === null) {
+      out[field.name] = initialValue(field)
+    } else if (field.type === 'group' && isObject(child)) {
+      out[field.name] = fillDefaults(field, child)
+    }
+  }
+  return out
+}
+
+/**
+ * A localized group's new `value`. The form shows an inherited group with every field null; the
+ * first edit makes the group the locale's own, so its other fields then need their defaults.
+ */
+const startGroup = (field: DataField, before: unknown, value: unknown): unknown =>
+  field.type === 'group' && isObject(value) && isUnset(field, before) && !isUnset(field, value)
+    ? fillDefaults(field, value)
+    : value
+
+/**
+ * `data`, one locale as posted, with `startGroup` on each localized group. `before` is the same
+ * locale as the form started with it. Rows are matched by id; new ones are left alone.
+ */
+export const startGroups = (
+  fields: readonly FieldShape[],
+  before: JsonObject,
+  data: JsonObject,
+): JsonObject => {
+  const out: JsonObject = { ...data }
+  for (const field of dataFields(fields)) {
+    const value = data[field.name]
+    const beforeValue = before[field.name]
+    if (field.localized) {
+      out[field.name] = startGroup(field, beforeValue, value)
+    } else if (field.type === 'group' && isObject(value)) {
+      out[field.name] = startGroups(field.fields ?? [], asObject(beforeValue), value)
+    } else if (
+      (field.type === 'array' || field.type === 'blocks') &&
+      Array.isArray(value) &&
+      Array.isArray(beforeValue)
+    ) {
+      const beforeRows = beforeValue.map(asObject)
+      out[field.name] = value.map((row: unknown) => {
+        const rowData = asObject(row)
+        const childFields = rowFields(field, rowData)
+        const beforeRow = beforeRows.find(({ id }) => id !== undefined && id === rowData.id)
+        return childFields && beforeRow ? startGroups(childFields, beforeRow, rowData) : row
+      })
+    }
+  }
+  return out
 }
 
 /**
@@ -163,8 +272,8 @@ export const mapNested = (
 /**
  * `stored` in one locale. A localized field falls back along `fallbackChain` by Payload's rule
  * (see `readLocale`); fields inside a localized field are read
- * as plain, as Payload does. Missing values get `emptyValue`. `options` null: no locale handling.
- * Unknown keys are kept.
+ * as plain, as Payload does. Missing values get `emptyValue`, and a null that no locale replaces
+ * the field type's empty value. `options` null: no locale handling. Unknown keys are kept.
  */
 export const flattenData = (
   fields: readonly FieldShape[],
@@ -182,8 +291,16 @@ export const flattenData = (
     for (const field of dataFields(fieldList)) {
       let value = data[field.name]
       const localized = options !== null && !!field.localized && !insideLocalized
-      if (localized && isLocaleObject(value, codes, field)) {
+      if (localized && options.ownValues) {
+        value = readOwn(field, value, codes, chain)
+      } else if (localized && isLocaleObject(value, codes, field)) {
         value = readLocale(field, value, chain)
+      }
+      const keepsNull =
+        options?.ownValues ||
+        (options?.keepNullRows && (field.type === 'array' || field.type === 'blocks'))
+      if (value === null && (localized || insideLocalized) && !keepsNull) {
+        value = blankValue(field)
       }
       out[field.name] =
         value === undefined
@@ -228,12 +345,14 @@ export const convertLocalized = (
         out[field.name] = Object.fromEntries(
           Object.entries(byLocale).map(([code, entry]) => [
             code,
-            mapNested(
-              field,
-              entry,
-              (childFields, childData) => walk(childFields, childData, true),
-              true,
-            ),
+            entry === null
+              ? null
+              : mapNested(
+                  field,
+                  entry,
+                  (childFields, childData) => walk(childFields, childData, true),
+                  true,
+                ),
           ]),
         )
       } else {
@@ -287,7 +406,11 @@ export const setLocaleData = (
         } else if (storedValue !== undefined) {
           base = { [defaultLocale]: storedValue }
         }
-        out[field.name] = { ...base, [locale]: incomingValue }
+        const inherits = fallbackChain(localization, locale).length > 1
+        out[field.name] = {
+          ...base,
+          [locale]: inherits ? startGroup(field, base[locale], incomingValue) : incomingValue,
+        }
       } else if (field.type === 'group') {
         out[field.name] = walk(field.fields ?? [], asObject(storedValue), asObject(incomingValue))
       } else if (

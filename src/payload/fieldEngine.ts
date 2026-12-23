@@ -14,7 +14,13 @@ import {
   rowFields,
 } from '../shared/fields.js'
 import { checkImages } from '../shared/images.js'
-import { flattenData, keepRemovedLocales, localeCodes } from '../shared/locales.js'
+import {
+  fallbackChain,
+  flattenData,
+  keepRemovedLocales,
+  localeCodes,
+  startGroups,
+} from '../shared/locales.js'
 import { asObject, isObject, type JsonObject } from '../shared/objects.js'
 import { isReferenceField } from '../shared/references.js'
 import { seoFields } from '../shared/seo.js'
@@ -168,13 +174,15 @@ const traverse = async (
     },
     payload,
   )
-  // The stored page in this locale, without fallback: what Payload's form would show.
+  // The stored page in this locale, as the editor's form shows it.
   const doc = flattenData(
     fields,
     clone(stored),
-    localization && locale ? { locale, localization: { ...localization, fallback: false } } : null,
+    localization && locale ? { locale, localization, ownValues: true } : null,
   )
-  const validated = clone(incoming)
+  const inherits = locale !== null && fallbackChain(localization, locale).length > 1
+  const sent = inherits ? startGroups(fields, doc, asObject(incoming)) : asObject(incoming)
+  const validated = clone(sent)
   const common = {
     collection: collectionOf(payload),
     context: {},
@@ -195,7 +203,7 @@ const traverse = async (
     siblingData: validated,
     siblingDoc: doc,
   })
-  const data = keepUnsetLists(fields, asObject(incoming), validated)
+  const data = keepUnsetLists(fields, sent, validated)
   const errors: FieldError[] = []
   const mergeLocaleActions: (() => Promise<void> | void)[] = []
   const withLocales = clone(stored)
@@ -390,7 +398,7 @@ export const createFieldEngine = (payload: Payload, options: ResolvedOptions): F
         page,
         options.sections,
         content,
-        code && localization ? { locale: code, localization } : undefined,
+        code && localization ? { keepNullRows: true, locale: code, localization } : undefined,
       )
       const definitionOf = (id: string) =>
         options.sections.find(

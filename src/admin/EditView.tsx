@@ -44,14 +44,12 @@ const loadEditorProps = async ({
       ? { date: listing?.versions.find(({ id }) => id === versionId)?.date ?? null, id: versionId }
       : null
   const state = restored ? { ...loaded, content: restored.content } : loaded
-  // This locale's values without fallback, as Payload's own edit view shows them.
+  // This locale's own values, as Payload's edit view shows them.
   const data = flattenDocument(
     page,
     options.sections,
     state.content,
-    localization && locale
-      ? { locale, localization: { ...localization, fallback: false } }
-      : undefined,
+    localization && locale ? { locale, localization, ownValues: true } : undefined,
     state.themeEnabled ? { defaultValue: state.themeDefault } : null,
   )
   const previewSlug = previewSlugOf(page)

@@ -76,11 +76,11 @@ export const dataFields = (fields: readonly FieldShape[]): DataField[] =>
     return [{ ...field, name: field.name }]
   })
 
-/** A missing value's default: a static `defaultValue`, else an empty value of the field's type. */
-export const emptyValue = (field: DataField): unknown => {
-  if (field.defaultValue !== undefined && typeof field.defaultValue !== 'function') {
-    return field.defaultValue
-  }
+const mapChildren = (group: DataField, each: (field: DataField) => unknown): JsonObject =>
+  Object.fromEntries(dataFields(group.fields ?? []).map((child) => [child.name, each(child)]))
+
+/** An empty value of the field's type, null where the type has none. */
+export const blankValue = (field: DataField): unknown => {
   switch (field.type) {
     case 'array':
     case 'blocks':
@@ -94,15 +94,34 @@ export const emptyValue = (field: DataField): unknown => {
     case 'text':
       return field.hasMany ? [] : ''
     case 'group':
-      return Object.fromEntries(
-        dataFields(field.fields ?? []).map((child) => [child.name, emptyValue(child)]),
-      )
+      return mapChildren(field, blankValue)
     default:
-      // A `hasMany` relationship or upload too: `[]` would be saved as this locale's value, and stop
-      // the fallback to another one.
       return null
   }
 }
+
+const hasStaticDefault = (field: DataField): boolean =>
+  field.defaultValue !== undefined && typeof field.defaultValue !== 'function'
+
+/** A missing value's default: a static `defaultValue`, else an empty value of the field's type. */
+export const emptyValue = (field: DataField): unknown => {
+  if (hasStaticDefault(field)) {
+    return field.defaultValue
+  }
+  return field.type === 'group' ? mapChildren(field, emptyValue) : blankValue(field)
+}
+
+/** What a form starts with where nothing is stored: `defaultValue`s, and null for the rest. */
+export const initialValue = (field: DataField): unknown => {
+  if (hasStaticDefault(field)) {
+    return field.defaultValue
+  }
+  return field.type === 'group' ? mapChildren(field, initialValue) : null
+}
+
+/** Null for a field, and for each field of a group: a locale that has no value of its own. */
+export const unsetValue = (field: DataField): unknown =>
+  field.type === 'group' ? mapChildren(field, unsetValue) : null
 
 export const isImageField = (field: FieldShape): boolean =>
   asObject(field.admin?.custom).gitPages === IMAGE_FIELD_MARK
