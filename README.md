@@ -537,6 +537,19 @@ hooks: {
 
 `locales` lists every configured locale, not only the ones that changed. `sha` is the publish commit on GitHub, or `null` on local files. The plugin waits for the hook before it answers, so a serverless host does not stop it halfway. A throw is logged with `payload.logger.error`, and the publish still succeeds.
 
+### See and restore earlier versions
+
+A version is a git commit that changed the page's file. The Versions tab lists the newest 50. "Restore this version" loads one into the editor, and nothing changes until you save.
+
+| Storage       | When a version appears                                                                                                    |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Local files   | When you commit the page's file, such as `content/pages/home.json`. Several publishes before one commit make one version. |
+| With `github` | On each publish that changes the page. The server needs no git and no copy of the repo.                                   |
+
+On local files the plugin never commits. The site must be in a git repo, and the server must be able to run `git`. Until you commit a published change, the editor shows "Not committed" and the Versions tab asks you to commit the file.
+
+The publish dialog asks what you changed only with `github`. The answer becomes the commit message, which the Versions tab shows as the description. On local files, your own commit message is the description.
+
 ### Save to GitHub and schedule changes
 
 Read `token` and `secret` from environment variables.
@@ -732,6 +745,10 @@ Someone else saved or published the page after you opened it. Reload the editor,
 ### `This server can't write files. Edit locally, or set the github option.`
 
 The host's disk is read-only. Set `github` so pages are saved as commits.
+
+### `This server can't use Git, so it can't list versions. Install Git, and check that the server's user owns the repo.`
+
+On local files the plugin reads versions with the `git` command. Either the server has no `git`, or git refuses the repo because another user owns it. In a container, install `git` and make the user that runs the site the owner of the repo folder. Pages load and publish without it.
 
 ### `The repo stores <path> with Git LFS, which this plugin can't write. Remove the LFS rule for <folder> in .gitattributes.`
 
