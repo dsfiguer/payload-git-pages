@@ -145,7 +145,7 @@ const documentEndpoints = (kind: DocumentKind): Endpoint[] => {
       path: endpointPaths.unschedule,
     },
     {
-      // { current: StoredContent | null, versions: [{ id, author, date, message }] }, newest first
+      // VersionListing
       handler: route(['read'], async ({ deps, page }) =>
         Response.json(await listVersions(deps, page)),
       ),

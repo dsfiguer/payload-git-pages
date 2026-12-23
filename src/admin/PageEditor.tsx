@@ -365,6 +365,7 @@ function EditorBody({
           onPublish={(note) => requestPublish({ kind: 'publish', note })}
           onSchedule={(note, when) => requestPublish({ kind: 'schedule', note, when })}
           pageLabel={page.label}
+          showNote={gitHosted}
         />
       )}
 
@@ -387,6 +388,8 @@ function EditorBody({
           breakpoints={breakpoints}
           busy={busy}
           dirty={!unchanged}
+          // A publish changes the file, so the versions are loaded again.
+          key={state.sha}
           mediaPublicPath={mediaPublicPath}
           onRestore={(id) => {
             // The navigation loads the version into the form; nothing is saved yet.

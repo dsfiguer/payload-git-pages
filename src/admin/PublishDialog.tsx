@@ -16,7 +16,7 @@ const localInputValue = (date: Date): string => {
 type Timing = 'later' | 'now'
 
 /**
- * Publish…'s dialog: an optional change note, then publishing now or, with scheduling on, later
+ * Publish…'s dialog: an optional change note where one is kept, then publishing now or, with scheduling on, later
  * at a picked time. Mounted on open, so the note starts from the draft's and the earliest time is
  * the viewer's now.
  */
@@ -30,6 +30,7 @@ export function PublishDialog({
   onPublish,
   onSchedule,
   pageLabel,
+  showNote,
 }: {
   busy: boolean
   canSchedule: boolean
@@ -44,6 +45,8 @@ export function PublishDialog({
   /** `when`: a datetime-local value. */
   onSchedule: (note: string, when: string) => void
   pageLabel: string
+  /** Off for local files: the note is a commit message, and the plugin does not commit those. */
+  showNote: boolean
 }): React.JSX.Element {
   const t = useT()
   const id = useId()
@@ -65,22 +68,24 @@ export function PublishDialog({
         <p>{pageLabel}</p>
       </header>
 
-      <div className="pb-publish__field">
-        <label htmlFor={`${id}-note`}>{t('publishNote')}</label>
-        <textarea
-          aria-describedby={`${id}-note-help`}
-          id={`${id}-note`}
-          maxLength={NOTE_MAX_LENGTH}
-          onChange={(event) => setNote(event.target.value)}
-          placeholder={t('publishNotePlaceholder')}
-          rows={3}
-          value={note}
-        />
-        <div className="pb-publish__help">
-          <span id={`${id}-note-help`}>{t('publishNoteHelp')}</span>
-          <span aria-hidden="true">{`${note.length}/${NOTE_MAX_LENGTH}`}</span>
+      {showNote && (
+        <div className="pb-publish__field">
+          <label htmlFor={`${id}-note`}>{t('publishNote')}</label>
+          <textarea
+            aria-describedby={`${id}-note-help`}
+            id={`${id}-note`}
+            maxLength={NOTE_MAX_LENGTH}
+            onChange={(event) => setNote(event.target.value)}
+            placeholder={t('publishNotePlaceholder')}
+            rows={3}
+            value={note}
+          />
+          <div className="pb-publish__help">
+            <span id={`${id}-note-help`}>{t('publishNoteHelp')}</span>
+            <span aria-hidden="true">{`${note.length}/${NOTE_MAX_LENGTH}`}</span>
+          </div>
         </div>
-      </div>
+      )}
 
       {canSchedule && (
         <fieldset className="pb-publish__timing">

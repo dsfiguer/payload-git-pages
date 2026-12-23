@@ -129,7 +129,6 @@ export const gitPagesEn = {
   notPublicDocuments:
     'Visitors cannot see these documents, so the site leaves them out: {{documents}}. Publish them or check the read access of their collection.',
   notScheduling: 'Scheduling is not enabled.',
-  noVersions: 'No committed versions yet.',
   openNewWindow: 'Open the saved draft in a new window',
   openNewWindowTitle: 'Open the saved draft in a new window. Unsaved changes are not shown.',
   openPage: 'Open the published page in a new window',
@@ -215,6 +214,15 @@ export const gitPagesEn = {
   versionNotInHistory: 'This version is not in the page history.',
   versions: 'Versions',
   versionSaved: 'Saved',
+  versionsNoGit:
+    "This server can't use Git, so it can't list versions. Install Git, and check that the server's user owns the repo.",
+  versionsNoRepo:
+    'This site is not in a Git repo, so it has no versions. Create a repo, then commit {{file}}. Each commit of that file is a version.',
+  versionsNotCommitted:
+    'No versions yet. Each commit of {{file}} is a version. After you publish, commit that file.',
+  versionsNotPublished: 'No versions yet. Publishing creates the first one.',
+  versionsUncommitted:
+    'The latest changes are not committed, so they are not a version yet. Commit {{file}} to add them.',
   width: 'Width',
   yes: 'Yes',
 }

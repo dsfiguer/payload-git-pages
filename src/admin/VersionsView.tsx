@@ -1,6 +1,7 @@
 'use client'
 
 import {
+  Banner,
   Button,
   ChevronIcon,
   ConfirmationModal,
@@ -15,15 +16,16 @@ import {
 import { formatDate } from '@payloadcms/ui/shared'
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 
-import type { VersionItem } from '../pages/queries.js'
+import type { VersionListing } from '../pages/queries.js'
 import { changedReferences, diffPage } from '../shared/diff.js'
 import { defaultComparison } from '../shared/versionComparison.js'
+import type { GitPagesKey } from '../translations.js'
 import type { PreviewBreakpoint, SiteDocument, StoredContent, Theme } from '../types.js'
 import { getJson, useApiUrls } from './api.js'
 import { useLocalization, useSectionShapes } from './clientSections.js'
 import { ContentPreview } from './ContentPreview.js'
 import { DiffView } from './DiffView.js'
-import { useT } from './editorText.js'
+import { useT, withNodes } from './editorText.js'
 import type { SectionMeta } from './sectionMetas.js'
 import { useDocuments, useDocumentTitle } from './useDocuments.js'
 
@@ -31,7 +33,12 @@ const CURRENT = 'current'
 const RESTORE_MODAL = 'git-pages-restore-version'
 const NO_CONTENT: StoredContent = { sections: {} }
 
-type Listing = { current: null | StoredContent; versions: VersionItem[] }
+const EMPTY_KEYS: Record<NonNullable<VersionListing['emptyReason']>, GitPagesKey> = {
+  'git-unavailable': 'versionsNoGit',
+  'no-repository': 'versionsNoRepo',
+  'not-committed': 'versionsNotCommitted',
+  'not-published': 'versionsNotPublished',
+}
 
 /**
  * The commits that changed the document's file, newest first, in Payload's versions table. Picking
@@ -72,7 +79,7 @@ export function VersionsView({
   const { kind, slug } = page
   const documentRef = useMemo(() => ({ kind, slug }), [kind, slug])
   const localization = useLocalization()
-  const [listing, setListing] = useState<Listing | null>(null)
+  const [listing, setListing] = useState<VersionListing | null>(null)
   const [failed, setFailed] = useState(false)
   const [selected, setSelected] = useState<null | string>(null)
   const [compare, setCompare] = useState<string>(CURRENT)
@@ -84,7 +91,7 @@ export function VersionsView({
 
   useEffect(() => {
     let cancelled = false
-    getJson<Listing>(urls.versions(documentRef))
+    getJson<VersionListing>(urls.versions(documentRef))
       .then((result) => {
         if (cancelled) {
           return
@@ -165,17 +172,25 @@ export function VersionsView({
   if (!listing) {
     return <p className="pb-versions__empty">{t('loading')}</p>
   }
-  if (listing.versions.length === 0) {
-    return <p className="pb-versions__empty">{t('noVersions')}</p>
+
+  const { current, emptyReason, uncommitted, versions } = listing
+  const file = <code>{listing.file}</code>
+  if (emptyReason) {
+    return <p className="pb-versions__empty">{withNodes(t(EMPTY_KEYS[emptyReason]), { file })}</p>
   }
 
-  const { versions } = listing
-  const newestId = versions[0]?.id
+  // With uncommitted changes, or once the file is deleted, no version is the page as it is now.
+  const currentId = uncommitted || current === null ? undefined : versions[0]?.id
   const shown = versions.find((version) => version.id === selected)
 
   if (!shown) {
     return (
       <div className="versions pb-versions">
+        {uncommitted && (
+          <Banner className="pb-banner">
+            <span>{withNodes(t('versionsUncommitted'), { file })}</span>
+          </Banner>
+        )}
         <div className="table-wrap">
           <div className="table">
             <table cellPadding="0" cellSpacing="0">
@@ -204,7 +219,7 @@ export function VersionsView({
                     <td className="cell-author">{version.author}</td>
                     <td className="cell-id">{version.id.slice(0, 7)}</td>
                     <td className="cell-status">
-                      {version.id === newestId && (
+                      {version.id === currentId && (
                         <Pill pillStyle="success" size="small">
                           {t('currentVersion')}
                         </Pill>
@@ -294,7 +309,7 @@ export function VersionsView({
             <div className="view-version__version-to-version">
               <div className="pb-versions__shown">
                 <span>{dateOf(shown.date)}</span>
-                {shown.id === newestId && (
+                {shown.id === currentId && (
                   <Pill pillStyle="success" size="small">
                     {t('currentVersion')}
                   </Pill>

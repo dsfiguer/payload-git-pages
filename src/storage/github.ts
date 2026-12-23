@@ -440,6 +440,8 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
 
       read: (relative, ref = branch) => readFile(relative, ref),
 
+      historyProblem: () => Promise.resolve(null),
+
       uncommitted: () => Promise.resolve(null),
     }
   }

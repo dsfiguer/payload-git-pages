@@ -31,6 +31,9 @@ export type CommitInput = {
   quiet?: boolean
 }
 
+/** Why there is no history to read: git cannot be used, or the site is in no repository. */
+export type HistoryProblem = 'git-unavailable' | 'no-repository'
+
 /**
  * Where page files and images live. Paths are relative to the site root and come from
  * `createLayout`; the adapter adds its own base (the local root folder, or the repo and
@@ -42,6 +45,8 @@ export type StoragePort = {
    * the answers cache with this storage. Local storage has none.
    */
   forRequest?: () => StoragePort
+  /** What keeps `log` from finding any commits; null when history can be read. GitHub: always null. */
+  historyProblem: () => Promise<HistoryProblem | null>
   /** Local files are saved for the developer to commit; GitHub writes real commits. */
   readonly kind: 'github' | 'local'
   /**

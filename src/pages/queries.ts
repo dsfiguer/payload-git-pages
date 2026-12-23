@@ -3,6 +3,7 @@ import { dataFields } from '../shared/fields.js'
 import { parseJsonBytes } from '../shared/json.js'
 import { slugOfFile } from '../shared/layout.js'
 import { type DraftState, type PageStatus, pageStatus } from '../shared/status.js'
+import type { HistoryProblem, StoragePort } from '../storage/port.js'
 import type {
   DocumentKind,
   SectionDefinition,
@@ -61,6 +62,19 @@ export type PageListItem = {
 }
 
 export type VersionItem = { author: string; date: string; id: string; message: string }
+
+export type VersionListing = {
+  /** The page's saved content; null when it has no file. */
+  current: null | StoredContent
+  /** Why `versions` is empty; null when it is not. */
+  emptyReason: 'not-committed' | 'not-published' | HistoryProblem | null
+  /** The page's file, relative to the site root. */
+  file: string
+  /** Local storage: the file has saved changes that are not committed, so no version holds them. */
+  uncommitted: boolean
+  /** The commits that changed the page's file, newest first. */
+  versions: VersionItem[]
+}
 
 export const orphanedPaths = (
   page: SiteDocument,
@@ -162,19 +176,25 @@ export const listDocuments = async (
   })
 }
 
-/** The page's saved content and the commits that changed its file, newest first. */
-export const listVersions = async (
-  deps: PageDeps,
-  page: SiteDocument,
-): Promise<{ current: null | StoredContent; versions: VersionItem[] }> => {
+const emptyReasonOf = async (
+  storage: StoragePort,
+): Promise<NonNullable<VersionListing['emptyReason']>> =>
+  (await storage.historyProblem()) ?? (storage.kind === 'local' ? 'not-committed' : 'not-published')
+
+export const listVersions = async (deps: PageDeps, page: SiteDocument): Promise<VersionListing> => {
   const { layout, options, storage } = deps
-  const [live, log] = await Promise.all([
+  const file = layout.liveFile(page)
+  const [live, log, uncommitted] = await Promise.all([
     readLive(deps, page),
-    storage.log(layout.liveFile(page), VERSION_LIMIT),
+    storage.log(file, VERSION_LIMIT),
+    storage.uncommitted(file),
   ])
   return {
     current:
       live.sha === null ? null : normalizePage(page, options.sections, live.raw, deps.localization),
+    emptyReason: log.length === 0 ? await emptyReasonOf(storage) : null,
+    file,
+    uncommitted: uncommitted?.certain ?? false,
     versions: log.map((commit) => ({
       author: commit.authorName,
       date: commit.date,

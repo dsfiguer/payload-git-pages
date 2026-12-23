@@ -200,6 +200,18 @@ export const createLocalStorage = ({ rootDir }: { rootDir: null | string }): Sto
         return null
       }),
 
+    async historyProblem() {
+      try {
+        await gitTextOrNull(['rev-parse', '--git-dir'])
+        return null
+      } catch (error) {
+        if (!(error instanceof GitUnavailable)) {
+          throw error
+        }
+        return error.outsideRepository ? 'no-repository' : 'git-unavailable'
+      }
+    },
+
     kind: 'local',
 
     async list(dir) {
