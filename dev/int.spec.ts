@@ -152,6 +152,17 @@ const exists = (file: string): Promise<boolean> =>
 
 const git = (...args: string[]): Buffer => execFileSync('git', ['-C', rootDir, ...args])
 
+/** Makes git refuse the site folder, as it does when another user owns it, until the test ends. */
+const refuseSiteFolder = (): void => {
+  vi.stubEnv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1')
+  // The machine's own config may trust every folder, as GitHub's runners do.
+  vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1')
+  vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null')
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+}
+
 const writeLive = async (hero: Record<string, unknown>): Promise<void> => {
   await fs.mkdir(path.dirname(liveFile), { recursive: true })
   await fs.writeFile(liveFile, JSON.stringify({ sections: { hero }, seo: {} }))
@@ -544,11 +555,7 @@ test('pages load when git refuses the site folder, without a guess about commits
     '-m',
     'Add home',
   )
-  // Git's own switch for the "dubious ownership" refusal of a folder that another user owns.
-  vi.stubEnv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1')
-  onTestFinished(() => {
-    vi.unstubAllEnvs()
-  })
+  refuseSiteFolder()
 
   expect(await request('GET', '/pages')).toMatchObject({
     body: { pages: [{ slug: 'home', status: 'published' }] },
@@ -575,11 +582,7 @@ test('an empty version list says why: no repo, git unusable, or not committed', 
   git('init', '-q')
   expect(await versionsOfHome()).toMatchObject({ ...empty, emptyReason: 'not-committed' })
 
-  // Git's own switch for the "dubious ownership" refusal of a folder that another user owns.
-  vi.stubEnv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1')
-  onTestFinished(() => {
-    vi.unstubAllEnvs()
-  })
+  refuseSiteFolder()
   expect(await versionsOfHome()).toMatchObject({ ...empty, emptyReason: 'git-unavailable' })
   vi.unstubAllEnvs()
 
