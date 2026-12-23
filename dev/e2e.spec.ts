@@ -1,4 +1,4 @@
-import { expect, type Page, type Route, test } from '@playwright/test'
+import { expect, type Locator, type Page, type Route, test } from '@playwright/test'
 
 import { devUser } from './helpers/credentials.js'
 
@@ -6,13 +6,17 @@ import { devUser } from './helpers/credentials.js'
 test.setTimeout(180_000)
 test.use({ actionTimeout: 60_000, navigationTimeout: 90_000 })
 
-const openEditor = async (page: Page, slug: string): Promise<void> => {
+const openEditor = async (
+  page: Page,
+  slug: string,
+  { waitUntil = 'load' }: { waitUntil?: 'domcontentloaded' | 'load' } = {},
+): Promise<void> => {
   await page.goto('/admin/login')
   await page.fill('#field-email', devUser.email)
   await page.fill('#field-password', devUser.password)
   await page.click('.form-submit button')
   await page.waitForURL(/\/admin\/?$/)
-  await page.goto(`/admin/site-pages/${slug}`)
+  await page.goto(`/admin/site-pages/${slug}`, { waitUntil })
 }
 
 /** Removes the page's draft, so the next test starts from the live page. */
@@ -26,6 +30,20 @@ const removeDraft = async (page: Page, slug: string): Promise<void> => {
 }
 
 const headingField = (page: Page) => page.locator('input[name$="heading"]').first()
+
+/** Matches the preview's requests for one path of the dev site: the frame's and the probe's. */
+const sitePath = (path: string) => (url: URL) => url.pathname === path
+
+/**
+ * Moves the page's clock on until `notice` shows, past the editor's waits for the site. Needs
+ * `page.clock.install()`.
+ */
+const skipWaits = async (page: Page, notice: Locator): Promise<void> => {
+  await expect(async () => {
+    await page.clock.fastForward(5000)
+    await expect(notice).toBeVisible({ timeout: 1000 })
+  }).toPass({ timeout: 60_000 })
+}
 
 test('an editor publishes a heading and the site shows it', async ({ page }) => {
   const heading = `Published ${Date.now()}`
@@ -288,4 +306,116 @@ test.describe('in another time zone than the server', () => {
 
     await removeDraft(page, 'about-us')
   })
+})
+
+test('an editor cannot edit, save or publish a page the site does not render', async ({ page }) => {
+  await page.clock.install()
+  await page.route(sitePath('/about-us'), (route) =>
+    route.fulfill({ body: '<h1>Another site</h1>', contentType: 'text/html' }),
+  )
+  await openEditor(page, 'about-us')
+  await expect(
+    page.frameLocator('iframe').getByRole('heading', { name: 'Another site' }),
+  ).toBeVisible()
+
+  await skipWaits(page, page.getByText(/^Not connected to the site\./))
+
+  await expect(headingField(page)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Save draft' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Publish…' })).toBeDisabled()
+})
+
+test('a section without a component is hidden and named, the others stay editable', async ({
+  page,
+}) => {
+  // The site's report reaches the editor as if it had no component for the services section.
+  await page.addInitScript(() => {
+    window.addEventListener(
+      'message',
+      (event) => {
+        const { data, origin, source } = event
+        if (data?.type === 'git-pages:connected' && data.sectionIds.includes('services')) {
+          event.stopImmediatePropagation()
+          const sectionIds = data.sectionIds.filter((id: string) => id !== 'services')
+          window.dispatchEvent(
+            new MessageEvent('message', { data: { ...data, sectionIds }, origin, source }),
+          )
+        }
+      },
+      true,
+    )
+  })
+  await openEditor(page, 'home')
+
+  await expect(
+    page.getByText('The site does not show these sections, so they are hidden: 2 · Services list.'),
+  ).toBeVisible({ timeout: 60_000 })
+  await expect(page.locator('[data-section-panel="services"]')).toHaveCount(0)
+  await headingField(page).fill(`Editable ${Date.now()}`)
+  await expect(page.getByRole('button', { name: 'Publish…' })).toBeEnabled()
+})
+
+test('"Check again" connects the page and keeps unsaved input', async ({ page }) => {
+  const heading = `Kept ${Date.now()}`
+  await page.clock.install()
+  const preview = sitePath('/about-us')
+  await page.route(preview, (route) => route.abort())
+  await openEditor(page, 'about-us')
+  const warning = page.getByText(/^The site did not load/)
+  await skipWaits(page, warning)
+  await headingField(page).fill(heading)
+
+  await page.unroute(preview)
+  await page.getByRole('button', { name: 'Check again' }).click()
+
+  await expect(warning).toBeHidden()
+  await expect(page.getByText('Checking the connection to the site…')).toBeHidden({
+    timeout: 60_000,
+  })
+  await expect(headingField(page)).toBeVisible()
+  await expect(headingField(page)).toHaveValue(heading)
+  await expect(page.getByRole('button', { name: 'Check again' })).toBeHidden()
+})
+
+test('a site that cannot be reached leaves the page editable with a warning', async ({ page }) => {
+  await page.clock.install()
+  // Never answered, so the frame does not load.
+  await page.route(sitePath('/about-us'), () => {})
+  // The page's own load event waits for the frame, so it does not come either.
+  await openEditor(page, 'about-us', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('iframe')).toBeAttached({ timeout: 60_000 })
+
+  await skipWaits(page, page.getByText(/^The site did not load/))
+
+  await headingField(page).fill(`Offline ${Date.now()}`)
+  await expect(page.getByRole('button', { name: 'Save draft' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Publish…' })).toBeEnabled()
+})
+
+test('a global is connected only when its preview page renders it', async ({ page }) => {
+  await page.clock.install()
+  // Until the flag is set, the editor hears from the page on the preview but not from the header.
+  await page.addInitScript(() => {
+    window.addEventListener(
+      'message',
+      (event) => {
+        const { data } = event
+        const fromGlobal = data?.type === 'git-pages:connected' && data.target.kind === 'global'
+        if (fromGlobal && !('siteRendersGlobal' in window)) {
+          event.stopImmediatePropagation()
+        }
+      },
+      true,
+    )
+  })
+  await openEditor(page, 'header')
+  const menu = page.locator('[data-section-panel="menu"]')
+  await expect(page.frameLocator('iframe').locator('nav').first()).toBeVisible({ timeout: 60_000 })
+
+  await skipWaits(page, page.getByText(/^Not connected to the site\..*GitGlobal/))
+  await expect(menu).toHaveCount(0)
+
+  await page.evaluate(() => Object.assign(window, { siteRendersGlobal: true }))
+  await page.getByRole('button', { name: 'Check again' }).click()
+  await expect(menu).toBeVisible({ timeout: 60_000 })
 })
