@@ -172,13 +172,13 @@ To add a section type, add it to `sections`, to a page's `sections` and to `comp
 | `github.repo`         | `string`                                                       | required with `github`                              | The repo as `owner/name`. Setting `github` saves pages and images as commits instead of local files.                                                                                                                                                                                                                     |
 | `github.skipCi`       | `boolean`                                                      | `true`                                              | Starts the message of commits that change nothing on the site, such as drafts, with `[skip ci]`.                                                                                                                                                                                                                         |
 | `github.token`        | `string \| (() => string \| Promise<string>)`                  | required with `github`                              | A token with Contents read and write on the repo, or a function that returns one, such as for a GitHub App installation token. The function runs once per request to the plugin and once per publish-due run. It caches and refreshes the token itself.                                                                  |
-| `globals`             | `GlobalDefinition[]`                                           | none                                                | Site-wide content such as menus and footers: `{ slug, label, sections, previewPage? }`. `previewPage` is the page that shows the global in the preview, by default the first page. Slugs are unique across pages and globals.                                                                                            |
+| `globals`             | `GlobalDefinition[]`                                           | none                                                | Site-wide content such as menus and footers: `{ slug, label, sections, previewPage?, reorder? }`. `previewPage` is the page that shows the global in the preview, by default the first page. `reorder` works as on a page. Slugs are unique across pages and globals.                                                    |
 | `globalsDir`          | `string`                                                       | `'content/globals'`                                 | Global files, relative to the root.                                                                                                                                                                                                                                                                                      |
 | `media.dir`           | `string`                                                       | `'public/content-media'`                            | Uploaded images, relative to the root.                                                                                                                                                                                                                                                                                   |
 | `media.maxBytes`      | `number`                                                       | `10485760`                                          | Largest accepted upload in bytes.                                                                                                                                                                                                                                                                                        |
 | `media.maxWidth`      | `number`                                                       | `2400`                                              | Wider images are scaled down to this many pixels.                                                                                                                                                                                                                                                                        |
 | `media.publicPath`    | `string`                                                       | `'/content-media'`                                  | URL prefix the site serves the images from.                                                                                                                                                                                                                                                                              |
-| `pages`               | `PageDefinition[]`                                             | required                                            | Editable pages: `{ slug, label, sections, theme? }`. Each entry in `sections` is `{ id, type }`, where `type` is a section slug.                                                                                                                                                                                         |
+| `pages`               | `PageDefinition[]`                                             | required                                            | Editable pages: `{ slug, label, sections, reorder?, theme? }`. Each entry in `sections` is `{ id, type }`, where `type` is a section slug. Editors can change the order of the sections unless `reorder` is `false`.                                                                                                     |
 | `preview.breakpoints` | `{ label, width, height }[]`                                   | Desktop 1440x900, Tablet 768x1024, Mobile 375x667   | Screen sizes offered above the live preview, besides Fit.                                                                                                                                                                                                                                                                |
 | `preview.draftUrl`    | `({ locale, slug }) => string`                                 | `preview.url` with `draft=1` in its query           | Where the saved draft of a page is shown.                                                                                                                                                                                                                                                                                |
 | `preview.url`         | `({ locale, slug }) => string`                                 | no preview                                          | Where the live preview loads the page. May be relative. Needed for editing: without it the editor offers no fields.                                                                                                                                                                                                      |
@@ -223,6 +223,14 @@ The check has limits:
 - A hidden section keeps its stored content and is still validated on publish.
 
 The SEO tab follows the same check. A connected page offers it only when the site uses the SEO values: `seoMetadata()` marks the page by itself. If you build the metadata from `content.seo` by hand, pass `seo: true` to `createSite`, or to `useConnectedSections` next to `sectionIds`. Hidden SEO values stay in the file. An unreachable site shows the tab, as it shows all fields.
+
+### Reorder sections
+
+Editors can move a section with the handle on its left, or with Move Up and Move Down in its menu. The up and down arrow keys move the section while its handle has focus. The preview follows at once, and the new order goes live when the page is published. It is the same in every language.
+
+The order of `sections` in your code is the default. The page's file gets an `order` list only when an editor chose another one. A section you add in code later appears after the section it follows in code. To keep the order of a page or global fixed, set `reorder: false` on it. An order that was saved before stays in the file and is ignored.
+
+The handles appear when the site follows the order. `createSite` does. If you render the page yourself, see that recipe.
 
 ### Add a menu or footer
 
@@ -507,7 +515,7 @@ export const Home = ({ initial }: { initial: PageContent }) => {
 The component does three things:
 
 1. It passes the content through `useLivePage(initial)`, or `useLiveGlobal(slug, initial)` for a global. Outside the editor they return what you gave them.
-2. It calls `useConnectedSections({ kind, slug, sectionIds })` with the ids of the sections the component renders. `kind` is `'page'` or `'global'`. Without this call the editor stays "Not connected" and offers no fields. Add `seo: true` if you build the page's metadata from `content.seo` without `seoMetadata()`.
+2. It calls `useConnectedSections({ kind, slug, sectionIds })` with the ids of the sections the component renders. `kind` is `'page'` or `'global'`. Without this call the editor stays "Not connected" and offers no fields. Add `seo: true` if you build the page's metadata from `content.seo` without `seoMetadata()`. Add `reorder: true` if you render the sections in the order of `content.order`, which lists every section id; editors can then move them.
 3. It spreads `sectionAttrs(id)` on each section's root element, or `sectionAttrs(id, { global: slug })` in a global.
 
 List a section in `sectionIds` also when it is empty, or an editor cannot fill it in. The three hooks take `{ allowedOrigins }` as their last argument. They come from `@dsfiguer/payload-git-pages/site-client`, and `sectionAttrs` from `@dsfiguer/payload-git-pages/site`.
@@ -641,9 +649,9 @@ The plugin writes JSON with every array expanded. Prettier and similar formatter
 
 ### Rename a section id or a field
 
-Page and global files store values under each section's `id` and each field's `name`. After a rename, the editor and the site look under the new name, and the old values no longer show. The plugin has no rename option.
+Page and global files store values under each section's `id` and each field's `name`. After a rename, the editor and the site look under the new name, and the old values no longer show. A renamed section also loses its place in the file's `order` list, if there is one. The plugin has no rename option.
 
-Publish or discard open drafts first. A draft saved before the rename counts as changed since it was opened, and a scheduled one is blocked. Then run a one-off script that moves the values to the new key in every JSON file in `content/pages` and `content/globals`, and commit it together with the code change.
+Publish or discard open drafts first. A draft saved before the rename counts as changed since it was opened, and a scheduled one is blocked. Then run a one-off script that moves the values to the new key, and renames the id in `order`, in every JSON file in `content/pages` and `content/globals`, and commit it together with the code change.
 
 ### Remove a locale
 
@@ -690,6 +698,12 @@ The page in the preview did not say that it uses the SEO values. Check these cau
 - You build the metadata by hand. Pass `seo: true` to `createSite` or `useConnectedSections`.
 
 Globals have no SEO tab. SEO values that were saved before stay in the file.
+
+### Sections have no handle to move them
+
+- The page or global has `reorder: false`, or shows only one section.
+- The site renders the page itself and did not say that it follows the order. Render the sections in the order of `content.order` and pass `reorder: true` to `useConnectedSections`. If several components report the same page, each must pass it.
+- You may not edit this page. The plugin's `access` option decides that.
 
 ### The site shows default content after a deploy
 
