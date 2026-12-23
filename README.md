@@ -565,7 +565,7 @@ Have a scheduler call `/api/git-pages/publish-due` with GET or POST and the head
 
 To schedule a change, an editor chooses "Publish…", then "Later" and a time.
 
-Under `next dev` the plugin saves local files even with `github` set, so `token` may be empty and nothing is written to the live branch. `schedule.secret` is still required. Commit and push the files yourself, but leave drafts out as in [Keep local drafts out of git](#keep-local-drafts-out-of-git): production's scheduler publishes a scheduled draft that you push. To try commits to GitHub on your machine, run a production build with `next build` and `next start`.
+Under `next dev` the plugin saves local files even with `github` set, so `token` may be empty and nothing is written to the live branch. `schedule.secret` is still required. Commit and push the published files and uploaded images yourself. New drafts stay on your machine, as in [How drafts stay out of git](#how-drafts-stay-out-of-git). To try commits to GitHub on your machine, run a production build with `next build` and `next start`.
 
 ### Use a GitHub App installation token
 
@@ -652,11 +652,15 @@ Cloudflare Pages and Workers Builds: add the three folders, each ending in `/*`,
 
 Render: add them to the ignored paths of Build Filters. Coolify: set Watch Paths to `**` followed by the three folders, each starting with `!` and ending in `/**`. GitHub Actions: add them to `paths-ignore` of the `push` trigger.
 
-### Keep local drafts out of git
+### How drafts stay out of git
 
-On local files, which `next dev` always uses, drafts are files in `content/pages/_drafts/` and `content/globals/_drafts/`. They belong to the developer who saved them. Add both folders to `.gitignore`, so a draft is not committed with your code. Change the paths if you set `contentDir` or `globalsDir`.
+On local files, which `next dev` always uses, drafts are files in `content/pages/_drafts/` and `content/globals/_drafts/`. They stay on the machine of the developer who saved them. Saving a draft adds a `.gitignore` to its folder that ignores the whole folder, itself included. You have nothing to set up. A `.gitignore` that is already there is left alone.
 
-`.gitignore` does not affect files already in the repo. Drafts that a deployed site commits through GitHub still reach your clone.
+`.gitignore` does not affect files already in the repo:
+
+- If you committed a draft by mistake, run `git rm --cached` on it once.
+- Drafts that a deployed site commits through GitHub still reach your clone, and git shows your changes to them. Do not commit those changes: production's scheduler publishes a scheduled draft that you push, and removing the file deletes the editor's draft.
+- If you have a local draft of the same page, `git pull` replaces it with the deployed site's draft without asking.
 
 ### Format the repo with Prettier
 

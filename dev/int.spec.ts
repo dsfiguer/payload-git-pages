@@ -219,6 +219,31 @@ test('a draft leaves the live page alone and publishing replaces it', async () =
   expect(await exists(draftFile)).toBe(false)
 })
 
+test('git ignores a saved draft and still shows a published page as a change', async () => {
+  git('init', '-q')
+  git('add', '.')
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '-q', '-m', 'Site')
+
+  await request('POST', '/pages/home/publish', await saveBody({ heading: 'Published' }))
+  await request('POST', '/pages/home/draft', await saveBody({ heading: 'Draft' }))
+
+  expect(await exists(draftFile)).toBe(true)
+  expect(git('status', '--porcelain', '--untracked-files=all').toString()).toBe(
+    ' M content/pages/home.json\n',
+  )
+})
+
+test('saving a draft leaves a .gitignore that is already in the drafts folder alone', async () => {
+  const ignoreFile = path.join(path.dirname(draftFile), '.gitignore')
+  await fs.mkdir(path.dirname(ignoreFile), { recursive: true })
+  await fs.writeFile(ignoreFile, '!home.json\n')
+
+  await request('POST', '/pages/home/draft', await saveBody({ heading: 'Draft' }))
+
+  expect(await exists(draftFile)).toBe(true)
+  expect(await fs.readFile(ignoreFile, 'utf8')).toBe('!home.json\n')
+})
+
 test('discarding a draft removes it and keeps the live page', async () => {
   await request('POST', '/pages/home/draft', await saveBody({ heading: 'Draft' }))
   const { body } = await request('GET', '/pages/home')

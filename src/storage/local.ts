@@ -5,6 +5,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 
 import { GitPagesError } from '../errors.js'
+import { DRAFTS_FOLDER } from '../shared/layout.js'
 import { asObject, isObject } from '../shared/objects.js'
 import { blobSha } from './blobSha.js'
 import type { CommitInfo, CommitInput, StoragePort, StoredFile } from './port.js'
@@ -107,6 +108,28 @@ const writeAtomic = async (file: string, bytes: Uint8Array): Promise<void> => {
   }
 }
 
+const draftsIgnore = '# Drafts stay on this machine. Written by @dsfiguer/payload-git-pages.\n*\n'
+
+/**
+ * Keeps the drafts next to `file` out of git: nothing commits them, unlike on GitHub storage. The
+ * pattern also covers the `.gitignore` itself, so it never shows up as a change. One that is
+ * already there is left alone.
+ */
+const ignoreDrafts = async (file: string): Promise<void> => {
+  const folder = path.dirname(file)
+  if (path.basename(folder) !== DRAFTS_FOLDER) {
+    return
+  }
+  await mkdir(folder, { recursive: true })
+  try {
+    await writeFile(path.join(folder, '.gitignore'), draftsIgnore, { flag: 'wx' })
+  } catch (error) {
+    if (errorCode(error) !== 'EEXIST') {
+      throw error
+    }
+  }
+}
+
 /**
  * Writes to one root folder wait for each other, so a save cannot land between another save's
  * check and its write. The queue lives in this process only: two server processes writing the
@@ -191,11 +214,14 @@ export const createLocalStorage = ({ rootDir }: { rootDir: null | string }): Sto
           }
         }
         for (const { bytes, path: relative } of files) {
-          await writing(relative, () =>
-            bytes === null
-              ? rm(absolute(relative), { force: true })
-              : writeAtomic(absolute(relative), bytes),
-          )
+          await writing(relative, async () => {
+            if (bytes === null) {
+              await rm(absolute(relative), { force: true })
+              return
+            }
+            await ignoreDrafts(absolute(relative))
+            await writeAtomic(absolute(relative), bytes)
+          })
         }
         return null
       }),

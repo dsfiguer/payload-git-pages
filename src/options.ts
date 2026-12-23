@@ -425,6 +425,19 @@ const relativePath = (where: string, value: unknown, allowEmpty: boolean): strin
   return cleaned
 }
 
+/** A folder of live files or images. Git ignores everything in a drafts folder, so none is inside one. */
+const contentFolder = (where: string, value: unknown): string => {
+  const folder = relativePath(where, value, false)
+  if (folder.split('/').includes(DRAFTS_FOLDER)) {
+    throw optionError(
+      where,
+      `"${folder}" is in a ${DRAFTS_FOLDER} folder, which holds drafts only`,
+      'Use a folder with another name.',
+    )
+  }
+  return folder
+}
+
 /** The rules of `git check-ref-format` that matter for a branch name, plus no `refs/` prefix. */
 const isValidBranchName = (name: string): boolean =>
   name !== '' &&
@@ -920,7 +933,7 @@ const resolveMedia = (media: MediaOptions = {}): ResolvedOptions['media'] => {
     throw optionError('media.publicPath', problem, "Example: '/content-media'.")
   }
   return {
-    dir: relativePath('media.dir', dir, false),
+    dir: contentFolder('media.dir', dir),
     maxBytes: expectPositiveInteger('media.maxBytes', maxBytes, 'Example: 10485760 for 10 MB.'),
     maxWidth: expectPositiveInteger('media.maxWidth', maxWidth, 'Example: 2400.'),
     publicPath,
@@ -1027,16 +1040,12 @@ export const resolveOptions = (input: GitPagesOptions | undefined): ResolvedOpti
   const sectionSlugs = sections.map(({ slug }) => slug)
   const theme = resolveTheme(input.theme)
   const pages = resolvePages(input.pages, sectionSlugs, theme)
-  const resolvedContentDir = relativePath('contentDir', contentDir, false)
-  const resolvedGlobalsDir = relativePath('globalsDir', globalsDir, false)
-  if (
-    resolvedGlobalsDir === resolvedContentDir ||
-    resolvedGlobalsDir === `${resolvedContentDir}/${DRAFTS_FOLDER}` ||
-    resolvedContentDir === `${resolvedGlobalsDir}/${DRAFTS_FOLDER}`
-  ) {
+  const resolvedContentDir = contentFolder('contentDir', contentDir)
+  const resolvedGlobalsDir = contentFolder('globalsDir', globalsDir)
+  if (resolvedGlobalsDir === resolvedContentDir) {
     throw optionError(
       'globalsDir',
-      `"${resolvedGlobalsDir}" overlaps contentDir "${resolvedContentDir}" (the same folder, or one is the other's ${DRAFTS_FOLDER} folder)`,
+      `"${resolvedGlobalsDir}" is also contentDir`,
       "Use separate folders, such as 'content/globals'.",
     )
   }

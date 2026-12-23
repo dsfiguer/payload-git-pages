@@ -61,6 +61,21 @@ test.each([
     '[@dsfiguer/payload-git-pages] contentDir: "../elsewhere" must be a relative path inside the repo. Remove leading / and any "..".',
   ],
   [
+    'a page folder inside a drafts folder',
+    { contentDir: 'content/_drafts' },
+    '[@dsfiguer/payload-git-pages] contentDir: "content/_drafts" is in a _drafts folder, which holds drafts only. Use a folder with another name.',
+  ],
+  [
+    'a globals folder inside a drafts folder',
+    { globalsDir: 'content/pages/_drafts/globals' },
+    '[@dsfiguer/payload-git-pages] globalsDir: "content/pages/_drafts/globals" is in a _drafts folder, which holds drafts only. Use a folder with another name.',
+  ],
+  [
+    'an image folder inside a drafts folder',
+    { media: { dir: 'public/_drafts' } },
+    '[@dsfiguer/payload-git-pages] media.dir: "public/_drafts" is in a _drafts folder, which holds drafts only. Use a folder with another name.',
+  ],
+  [
     'a short schedule secret',
     { schedule: { secret: 'short' } },
     '[@dsfiguer/payload-git-pages] schedule.secret: expected at least 16 characters, received 5. Generate one with openssl rand -hex 32.',
