@@ -189,6 +189,8 @@ const watchForSeoMarker = (onFound: () => void): (() => void) => {
 const postReport = (target: PreviewTarget, registered: ReadonlySet<SiteReport>): void => {
   const parts = [...registered]
   connection?.editor?.post({
+    // A part that does not follow the order would leave its sections where they are.
+    reorder: parts.length > 0 && parts.every((report) => report.reorder === true),
     sectionIds: [...new Set(parts.flatMap((report) => report.sectionIds))],
     ...(target.kind === 'page' && {
       seo: hasSeoMarker() || parts.some((report) => report.seo === true),

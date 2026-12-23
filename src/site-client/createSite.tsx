@@ -3,6 +3,7 @@
 import type { ComponentType, ReactNode } from 'react'
 
 import { asObject } from '../shared/objects.js'
+import { orderSections } from '../shared/order.js'
 import { sectionAttrs } from '../shared/sectionAttrs.js'
 import type { SiteGlobalProps, SitePageProps } from '../shared/siteProps.js'
 import type { PageContent } from '../types.js'
@@ -98,13 +99,19 @@ export const createSite = <Sections extends readonly { slug: string }[]>({
   const Page = ({ children, content, page }: SitePageProps): ReactNode => {
     const live = useLivePage(content, { allowedOrigins })
     useConnectedSections(
-      { kind: 'page', sectionIds: shownIds(page.sections), seo, slug: page.slug },
+      {
+        kind: 'page',
+        reorder: true,
+        sectionIds: shownIds(page.sections),
+        seo,
+        slug: page.slug,
+      },
       { allowedOrigins },
     )
     const body = (
       <>
         {children}
-        {renderSections(page.sections, live.sections)}
+        {renderSections(orderSections(page.sections, live.order), live.sections)}
       </>
     )
     return Layout ? <Layout content={live}>{body}</Layout> : body
@@ -113,10 +120,16 @@ export const createSite = <Sections extends readonly { slug: string }[]>({
   const Global = ({ content, global }: SiteGlobalProps): ReactNode => {
     const live = useLiveGlobal(global.slug, content, { allowedOrigins })
     useConnectedSections(
-      { kind: 'global', sectionIds: shownIds(global.sections), slug: global.slug },
+      {
+        kind: 'global',
+        reorder: true,
+        sectionIds: shownIds(global.sections),
+        slug: global.slug,
+      },
       { allowedOrigins },
     )
-    return <>{renderSections(global.sections, live.sections, global.slug)}</>
+    const sections = orderSections(global.sections, live.order)
+    return <>{renderSections(sections, live.sections, global.slug)}</>
   }
 
   return { Global, Page }

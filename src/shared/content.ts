@@ -12,6 +12,7 @@ import type { SectionShape } from './fields.js'
 import { stableStringify } from './json.js'
 import { convertLocalized, flattenData, type LocaleOptions } from './locales.js'
 import { asObject, objectEntries } from './objects.js'
+import { isOrder, shownOrder } from './order.js'
 import { seoFields, toSeo } from './seo.js'
 import { isTheme, type ResolvedTheme } from './theme.js'
 
@@ -19,7 +20,7 @@ import { isTheme, type ResolvedTheme } from './theme.js'
  * Stored content in its stored shape: every stored section that is an object is kept, every
  * defined section is an object, and values of fields whose `localized` changed are converted.
  * A stored `theme` that is a theme is always kept, even where the page has no theme setting, so
- * turning the setting off and on again loses nothing. A global has no `seo` and no `theme`. No
+ * turning the setting off and on again loses nothing; so is a stored `order`. A global has no `seo` and no `theme`. No
  * defaults are filled in; `flattenPage` does that for one locale.
  */
 export const normalizePage = (
@@ -37,10 +38,12 @@ export const normalizePage = (
       out[id] = convertLocalized(definition.fields, asObject(stored[id]), localization)
     }
   }
+  const order = isOrder(root.order) ? { order: root.order } : {}
   if (page.kind === 'global') {
-    return { sections: out }
+    return { ...order, sections: out }
   }
   return {
+    ...order,
     sections: out,
     seo: convertLocalized(seoFields, asObject(root.seo), localization),
     ...(isTheme(root.theme) ? { theme: root.theme } : {}),
@@ -85,6 +88,7 @@ export const flattenPage = (
     options?.localization ?? false,
   )
   return {
+    order: shownOrder(page, stored.order),
     sections: flattenSections(page, sections, stored, options),
     seo: toSeo(flattenData(seoFields, asObject(stored.seo), options ?? null)),
     ...(theme ? { theme: stored.theme ?? theme.defaultValue } : {}),
@@ -104,7 +108,10 @@ export const flattenGlobal = (
     raw,
     options?.localization ?? false,
   )
-  return { sections: flattenSections(global, sections, stored, options) }
+  return {
+    order: shownOrder(global, stored.order),
+    sections: flattenSections(global, sections, stored, options),
+  }
 }
 
 /** `flattenPage` or `flattenGlobal`, by the document's kind; a global ignores `theme`. */

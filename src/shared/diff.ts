@@ -14,6 +14,7 @@ import {
 import { toImageValue } from './images.js'
 import { flattenData, isLocaleObject, localeCodes } from './locales.js'
 import { asObject, isEmptyValue, type JsonObject } from './objects.js'
+import { sameOrder, shownOrder } from './order.js'
 import {
   createReferenceCollector,
   isReferenceField,
@@ -255,7 +256,7 @@ export type DiffOptions = {
 /**
  * Changes from `before` to `after` (stored, all locales). With `options.locale`, both are read in
  * that locale (no fallback) and labels carry no locale; without, localized fields compare per
- * locale, labelled `Heading (es)`. A change of the page's `theme` is a last entry labelled `Theme`;
+ * locale, labelled `Heading (es)`. A change of the sections' order is an entry `Section order`; one of the page's `theme` is a last entry labelled `Theme`;
  * a page that stored none shows as `Default`. `t` and `language` word
  * the labels and values. A changed `relationship` or `upload` shows `documentTitle`, else the id.
  */
@@ -315,7 +316,7 @@ export const diffPage = (
   if (seoChanges.length) {
     diffs.push({ id: 'seo', changes: seoChanges, label: t('seo') })
   }
-  diffs.push(...diffTheme(before, after, t))
+  diffs.push(...diffOrder(page, sections, before, after, t), ...diffTheme(before, after, t))
   return diffs
 }
 
@@ -335,6 +336,53 @@ export const changedReferences = (
   diffPage(page, sections, before, after, { ...options, documentTitle })
   return references
 }
+
+/** The labels of a page's sections in their shown order; sections with the same label add their id. */
+const orderText = (
+  page: SiteDocument,
+  sections: readonly SectionShape[],
+  stored: StoredContent,
+): string => {
+  const labels = new Map(
+    page.sections.map(({ id, type }) => [
+      id,
+      sections.find(({ slug }) => slug === type)?.label ?? id,
+    ]),
+  )
+  const all = [...labels.values()]
+  return shownOrder(page, stored.order)
+    .map((id) => {
+      const label = labels.get(id) ?? id
+      return all.filter((other) => other === label).length > 1 ? `${label} (${id})` : label
+    })
+    .join(', ')
+}
+
+const diffOrder = (
+  page: SiteDocument,
+  sections: readonly SectionShape[],
+  before: StoredContent,
+  after: StoredContent,
+  t: GitPagesT,
+): SectionDiff[] =>
+  sameOrder(shownOrder(page, before.order), shownOrder(page, after.order))
+    ? []
+    : [
+        {
+          // Not a valid section id, so it never is one's.
+          id: '_order',
+          changes: [
+            {
+              after: orderText(page, sections, after),
+              before: orderText(page, sections, before),
+              kind: 'value',
+              label: t('sectionOrder'),
+              path: 'order',
+            },
+          ],
+          label: t('sectionOrder'),
+        },
+      ]
 
 const themeText = (theme: StoredContent['theme'], t: GitPagesT): string => {
   if (!theme) {

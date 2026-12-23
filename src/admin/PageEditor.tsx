@@ -5,6 +5,7 @@ import type { FormState } from 'payload'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { PageState } from '../pages/queries.js'
+import { shownOrder, shownSections } from '../shared/order.js'
 import type { FocusTarget } from '../shared/previewProtocol.js'
 import type { DocumentContent, PreviewBreakpoint, SiteDocument, Theme } from '../types.js'
 import {
@@ -30,7 +31,7 @@ import { usePreviewBridge } from './previewBridge.js'
 import { PreviewPane } from './PreviewPane.js'
 import { PublishDialog } from './PublishDialog.js'
 import type { SectionMeta } from './sectionMetas.js'
-import { isEditable, showsSeo, unreportedSections } from './siteConnection.js'
+import { canReorder, isEditable, showsSeo, unreportedSections } from './siteConnection.js'
 import { useNotPublicTitles } from './useDocuments.js'
 import { useEditorContent } from './useEditorContent.js'
 import { usePageActions } from './usePageActions.js'
@@ -116,9 +117,10 @@ function EditorBody({
   const [view, setView] = useState<'edit' | 'versions'>('edit')
   const [showPreview, setShowPreview] = useState(true)
   // Expanded sections by id; the first starts open.
-  const [open, setOpen] = useState<Record<string, boolean>>(() =>
-    page.sections[0] ? { [page.sections[0].id]: true } : {},
-  )
+  const [open, setOpen] = useState<Record<string, boolean>>(() => {
+    const [first] = shownOrder(page, state.content.order)
+    return first ? { [first]: true } : {}
+  })
   const [pendingRequest, setPendingRequest] = useState<PublishRequest | null>(null)
   const publishButton = useRef<HTMLAnchorElement | HTMLButtonElement>(null)
   const { setModified } = useForm()
@@ -127,21 +129,21 @@ function EditorBody({
   // A restored version is a change until it is saved.
   const unchanged = !modified && !restoredFrom
 
-  // The theme is not a form field. The editor's change is held until the next page state lands
-  // (a save) and then dropped if the form is clean again; a reload (restore, discard, cancel
-  // restore) drops it whatever the form says.
-  const [themeChange, setThemeChange] = useState<Theme | null>(null)
-  const dropThemeChange = useCallback((): void => setThemeChange(null), [])
-  const { refresh, refreshing, urlWith } = useRefresh(initialState, dropThemeChange)
-  const [themeState, setThemeState] = useState(state)
-  if (themeState !== state) {
-    setThemeState(state)
+  // The theme and the section order are not form fields. The editor's change is held until the
+  // next page state lands (a save) and then dropped if the form is clean again; a reload
+  // (restore, discard, cancel restore) drops it whatever the form says.
+  const [pageChange, setPageChange] = useState<{ order?: string[]; theme?: Theme }>({})
+  const dropPageChange = useCallback((): void => setPageChange({}), [])
+  const { refresh, refreshing, urlWith } = useRefresh(initialState, dropPageChange)
+  const [knownState, setKnownState] = useState(state)
+  if (knownState !== state) {
+    setKnownState(state)
     if (!modified) {
-      setThemeChange(null)
+      setPageChange({})
     }
   }
   const savedTheme = state.content.theme ?? state.themeDefault
-  const theme = state.themeEnabled ? (themeChange ?? savedTheme) : undefined
+  const theme = state.themeEnabled ? (pageChange.theme ?? savedTheme) : undefined
   const { themeDefault } = state
   // The same object while nothing changed, so the preview is not sent the same content again.
   const themeSetting = useMemo(
@@ -149,7 +151,14 @@ function EditorBody({
     [theme, themeDefault],
   )
   const changeTheme = (next: Theme): void => {
-    setThemeChange(next)
+    setPageChange((current) => ({ ...current, theme: next }))
+    setModified(true)
+  }
+  const storedOrder = pageChange.order ?? state.content.order
+  const order = useMemo(() => shownOrder(page, storedOrder), [page, storedOrder])
+  const orderedSections = shownSections(page, storedOrder)
+  const changeOrder = (next: string[]): void => {
+    setPageChange((current) => ({ ...current, order: next }))
     setModified(true)
   }
 
@@ -157,6 +166,7 @@ function EditorBody({
     locale,
     mediaPublicPath,
     metas,
+    order,
     page,
     stored: state.content,
     theme: themeSetting,
@@ -198,8 +208,8 @@ function EditorBody({
   const frameUrl = previewShown || site.connection.status !== 'connected' ? previewUrl : null
   // The sections the site does not show, by id, named as their headings are.
   const hiddenSections = new Map(
-    unreportedSections(site.connection, page.sections).map(({ id, type }) => {
-      const position = page.sections.findIndex((section) => section.id === id) + 1
+    unreportedSections(site.connection, orderedSections).map(({ id, type }) => {
+      const position = order.indexOf(id) + 1
       const label = sectionShapes.find(({ slug }) => slug === type)?.label ?? id
       return [id, `${position} · ${label}`]
     }),
@@ -208,7 +218,7 @@ function EditorBody({
   const notPublicDocuments = useNotPublicTitles(
     { sections: page.sections.filter(({ id }) => !hiddenSections.has(id)) },
     sectionShapes,
-    { sections: values.sections },
+    { order, sections: values.sections },
     documents,
   )
   // One toast however many links are clicked.
@@ -238,6 +248,7 @@ function EditorBody({
     gitHosted,
     hiddenSections,
     locale,
+    order,
     page,
     refresh,
     restoredFrom,
@@ -410,8 +421,11 @@ function EditorBody({
               onCheckAgain={site.checkAgain}
             />
           }
+          onReorder={changeOrder}
           open={open}
           page={page}
+          reorderable={page.reorder !== false && canReorder(site.connection) && canEdit && !busy}
+          sections={orderedSections}
           sectionShapes={sectionShapes}
           seoOffered={seoOffered}
           setOpen={setOpen}

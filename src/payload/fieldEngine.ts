@@ -22,6 +22,7 @@ import {
   startGroups,
 } from '../shared/locales.js'
 import { asObject, isObject, type JsonObject } from '../shared/objects.js'
+import { orderToStore } from '../shared/order.js'
 import { isReferenceField } from '../shared/references.js'
 import { seoFields } from '../shared/seo.js'
 import { documentTheme } from '../shared/theme.js'
@@ -37,6 +38,8 @@ export type PageData = {
   sections: JsonObject
   /** Pages only. */
   seo?: JsonObject
+  /** Not a field: the section ids as the editor shows them. */
+  order?: string[]
   /** Not a field: the engine never validates it; it is kept when the page has a theme setting. */
   theme?: Theme
 }
@@ -371,6 +374,10 @@ export const createFieldEngine = (payload: Payload, options: ResolvedOptions): F
           localization,
         ),
       }
+    }
+    const order = orderToStore(page, data.order, stored.order)
+    if (order) {
+      result.order = order
     }
     const setting = documentTheme(page, options.theme)
     // Posting the value the page already shows stores nothing, so an untouched switch makes no draft.

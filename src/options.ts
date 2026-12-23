@@ -275,7 +275,7 @@ const validKeys = {
   admin: ['groupLabel'],
   breakpoint: ['height', 'label', 'width'],
   github: ['apiUrl', 'author', 'branch', 'dir', 'repo', 'skipCi', 'token'],
-  global: ['label', 'previewPage', 'sections', 'slug'],
+  global: ['label', 'previewPage', 'reorder', 'sections', 'slug'],
   hooks: ['afterPublish'],
   media: ['dir', 'maxBytes', 'maxWidth', 'publicPath'],
   options: [
@@ -297,7 +297,7 @@ const validKeys = {
     'theme',
   ],
   links: ['extra', 'pageUrl'],
-  page: ['label', 'sections', 'slug', 'theme'],
+  page: ['label', 'reorder', 'sections', 'slug', 'theme'],
   preview: ['breakpoints', 'draftUrl', 'url'],
   schedule: ['secret'],
   section: ['fields', 'interfaceName', 'label', 'slug', 'summaryField'],
@@ -531,6 +531,16 @@ const resolveSectionReferences = (
   })
 }
 
+const expectReorder = (where: string, reorder: unknown): void => {
+  if (reorder !== undefined && typeof reorder !== 'boolean') {
+    throw optionError(
+      `${where}.reorder`,
+      `expected a boolean, received ${kindOf(reorder)}`,
+      'Pass false to keep the order of sections, or leave it out.',
+    )
+  }
+}
+
 const resolvePages = (
   pages: GitPagesOptions['pages'],
   sectionSlugs: readonly string[],
@@ -574,6 +584,7 @@ const resolvePages = (
         )
       }
     }
+    expectReorder(where, page.reorder)
     resolveSectionReferences(where, page.sections, sectionSlugs, 'page')
   })
   return pages
@@ -615,6 +626,7 @@ const resolveGlobals = (
     slugs.push(slug)
     const where = `globals.${slug}`
     expectNonEmptyString(`${where}.label`, global.label, 'Name the global for editors.')
+    expectReorder(where, global.reorder)
     resolveSectionReferences(where, global.sections, sectionSlugs, 'global')
     if (global.previewPage !== undefined && !pageSlugs.includes(global.previewPage)) {
       throw optionError(

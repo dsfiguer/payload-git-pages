@@ -1,5 +1,6 @@
 import type { DocumentContent, DocumentKind } from '../types.js'
 import { isObject } from './objects.js'
+import { isOrder } from './order.js'
 import { isTheme } from './theme.js'
 
 export const PREVIEW_CONTENT = 'git-pages:content'
@@ -13,6 +14,8 @@ export type PreviewTarget = { kind: DocumentKind; slug: string }
 
 /** The sections of one page or global that the site has something to show with. */
 export type SiteReport = {
+  /** Whether the site shows the sections in the content's `order`. A missing value means no. */
+  reorder?: boolean
   sectionIds: string[]
   /** Whether the site uses the page's SEO fields. A missing value means no. */
   seo?: boolean
@@ -48,6 +51,7 @@ const isPreviewTarget = (value: unknown): value is PreviewTarget =>
 const isPreviewContent = (kind: DocumentKind, content: unknown): boolean =>
   isObject(content) &&
   isObject(content.sections) &&
+  (content.order === undefined || isOrder(content.order)) &&
   (kind === 'global' ||
     (isObject(content.seo) && (content.theme === undefined || isTheme(content.theme))))
 
@@ -67,6 +71,7 @@ export const isFromPreview = (data: unknown): data is FromPreview =>
       isPreviewTarget(data.target) &&
       Array.isArray(data.sectionIds) &&
       data.sectionIds.every((id) => typeof id === 'string') &&
+      (data.reorder === undefined || typeof data.reorder === 'boolean') &&
       (data.seo === undefined || typeof data.seo === 'boolean')) ||
     (data.type === PREVIEW_FOCUS &&
       typeof data.sectionId === 'string' &&

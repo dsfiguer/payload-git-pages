@@ -42,11 +42,12 @@ test('a late report connects a page from any state', () => {
     { cause: 'no-report', status: 'not-connected' },
     { cause: 'no-preview', status: 'not-connected' },
     { status: 'unreachable' },
-    { sectionIds: ['intro'], seo: false, status: 'connected' },
+    { reorder: false, sectionIds: ['intro'], seo: false, status: 'connected' },
   ]
 
   for (const state of states) {
     expect(nextConnection(state, { sectionIds: ['intro', 'note'], type: 'reported' })).toEqual({
+      reorder: false,
       sectionIds: ['intro', 'note'],
       seo: false,
       status: 'connected',

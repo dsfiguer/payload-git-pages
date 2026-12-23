@@ -4,6 +4,7 @@ import { GitPagesError } from '../errors.js'
 import type { SaveInput } from '../pages/commands.js'
 import { localeCodes } from '../shared/locales.js'
 import { asObject, isObject, type JsonObject } from '../shared/objects.js'
+import { isOrder } from '../shared/order.js'
 import {
   createReferenceCollector,
   isDocumentId,
@@ -172,7 +173,7 @@ export const parsePublishAt = (body: JsonObject): string => {
 }
 
 /**
- * The page data, shas and locale of a draft, publish or schedule body. A page's data has `seo`
+ * The page data, shas and locale of a draft, publish or schedule body. `order` is optional. A page's data has `seo`
  * and may have `theme`; a global's has neither, and they are ignored if sent.
  */
 export const parseSaveInput = (
@@ -187,6 +188,7 @@ export const parseSaveInput = (
   if (
     !isObject(data) ||
     !isObject(data.sections) ||
+    !(data.order === undefined || isOrder(data.order)) ||
     (kind === 'page' &&
       (!isObject(data.seo) || !(data.theme === undefined || isTheme(data.theme)))) ||
     !isShaOrNull(expectedSha) ||
@@ -197,6 +199,7 @@ export const parseSaveInput = (
   }
   return {
     data: {
+      ...(isOrder(data.order) ? { order: data.order } : {}),
       sections: asObject(data.sections),
       ...(kind === 'page' ? { seo: asObject(data.seo) } : {}),
       ...(kind === 'page' && isTheme(data.theme) ? { theme: data.theme } : {}),

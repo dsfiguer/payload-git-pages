@@ -76,7 +76,12 @@ export const useSiteConnection = ({
   const onReport = useCallback(
     (report: SiteReport): void => {
       if (isReportFor(report, { kind, slug })) {
-        dispatch({ sectionIds: report.sectionIds, seo: report.seo, type: 'reported' })
+        dispatch({
+          reorder: report.reorder,
+          sectionIds: report.sectionIds,
+          seo: report.seo,
+          type: 'reported',
+        })
       }
     },
     [kind, slug],

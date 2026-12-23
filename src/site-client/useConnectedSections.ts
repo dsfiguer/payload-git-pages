@@ -8,6 +8,8 @@ import { reportSections, subscribePreview } from './previewConnection.js'
 /** The sections of one page or global that the site shows. */
 export type ConnectedSections = {
   kind: DocumentKind
+  /** Set it when the sections are rendered in `content.order`, so the editor lets them be moved. */
+  reorder?: boolean
   /** Every section the site has something to show with, also one that is empty now. */
   sectionIds: readonly string[]
   /**
@@ -29,7 +31,7 @@ export type ConnectedSectionsOptions = {
  * on mount.
  */
 export const useConnectedSections = (
-  { kind, sectionIds, seo, slug }: ConnectedSections,
+  { kind, reorder, sectionIds, seo, slug }: ConnectedSections,
   options?: ConnectedSectionsOptions,
 ): void => {
   const [allowedOrigins] = useState(() => options?.allowedOrigins)
@@ -39,8 +41,8 @@ export const useConnectedSections = (
   // Declared before the subscription, so a report is on record when the connection is made.
   useEffect(() => {
     const reported: string[] = JSON.parse(ids)
-    return reportSections({ sectionIds: reported, seo, target: { kind, slug } })
-  }, [ids, kind, seo, slug])
+    return reportSections({ reorder, sectionIds: reported, seo, target: { kind, slug } })
+  }, [ids, kind, reorder, seo, slug])
 
   useEffect(() => subscribePreview(() => {}, allowedOrigins), [allowedOrigins])
 }

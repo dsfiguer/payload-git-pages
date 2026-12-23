@@ -24,6 +24,7 @@ export const useEditorContent = ({
   locale,
   mediaPublicPath,
   metas,
+  order,
   page,
   stored,
   theme,
@@ -31,6 +32,8 @@ export const useEditorContent = ({
   locale: null | string
   mediaPublicPath: string
   metas: SectionMeta[]
+  /** The section ids as the editor shows them. */
+  order: string[]
   page: SiteDocument
   /** The page as saved, every locale. */
   stored: StoredContent
@@ -65,9 +68,10 @@ export const useEditorContent = ({
       }
     }
     if (page.kind === 'global') {
-      return { sections }
+      return { order, sections }
     }
     return {
+      order,
       sections,
       seo: setLocaleData(
         seoFields,
@@ -78,7 +82,7 @@ export const useEditorContent = ({
       ),
       ...(theme ? { theme: theme.value } : {}),
     }
-  }, [localization, locale, page.kind, page.sections, sectionShapes, stored, theme, values])
+  }, [localization, locale, order, page.kind, page.sections, sectionShapes, stored, theme, values])
   // The preview gets content by message, never rendered on the server; images load through the
   // admin, which has them before the site.
   const mediaUrl = useMediaUrl(mediaPublicPath, { absolute: true })

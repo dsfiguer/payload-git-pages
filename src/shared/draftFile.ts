@@ -1,6 +1,7 @@
 import type { Author, StoredContent } from '../types.js'
 import { stableStringify } from './json.js'
 import { isObject, objectEntries } from './objects.js'
+import { isOrder } from './order.js'
 import { isTheme } from './theme.js'
 
 /** Why a scheduled draft did not go live when due. */
@@ -76,6 +77,7 @@ export const parseDraft = (raw: unknown): DraftFile | null => {
     blocked: blocked && copyBlocked(blocked),
     by,
     content: {
+      ...(isOrder(content.order) ? { order: content.order } : {}),
       sections: objectEntries(content.sections),
       ...(content.seo === undefined ? {} : { seo: content.seo }),
       ...(isTheme(content.theme) ? { theme: content.theme } : {}),

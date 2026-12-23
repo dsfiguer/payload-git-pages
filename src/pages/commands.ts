@@ -23,7 +23,7 @@ import type { Actor, PageDeps } from './deps.js'
 import { draftStateOf, encodeText, type LiveFile, liveHolds, readDraft, readLive } from './files.js'
 
 export type SaveInput = {
-  /** One locale's page data, as the form holds it, with the page's `theme` when it has one (a global has no `seo` or `theme`). */
+  /** One locale's page data, as the form holds it, with the section `order` and the page's `theme` when it has one (a global has no `seo` or `theme`). */
   data: PageData
   /** The draft file's sha the editor loaded (`PageState.draftSha`); null: no draft. */
   expectedDraftSha: null | string

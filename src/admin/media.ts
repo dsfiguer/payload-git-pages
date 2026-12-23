@@ -62,9 +62,10 @@ export const withMediaUrls = (
     ]),
   )
   if (!('seo' in content)) {
-    return { sections }
+    return { order: content.order, sections }
   }
   return {
+    order: content.order,
     sections,
     seo: {
       ...content.seo,

@@ -79,7 +79,7 @@ const documentEndpoints = (kind: DocumentKind): Endpoint[] => {
       path: endpointPaths.reachable,
     },
     {
-      // { expectedSha, expectedDraftSha?, data: { sections, seo, theme? }, locale, from? } -> { draft, saved }
+      // { expectedSha, expectedDraftSha?, data: { order?, sections, seo, theme? }, locale, from? } -> { draft, saved }
       handler: route(['edit'], async ({ actor, deps, page, req }) =>
         Response.json(
           await saveDraft(deps, page, actor, {

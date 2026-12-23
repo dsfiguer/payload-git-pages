@@ -15,13 +15,13 @@ const SERVER_PROBE_TIMEOUT_MS = 2 * PROBE_TIMEOUT_MS
 
 export type SiteConnection =
   | { cause: 'no-preview' | 'no-report'; status: 'not-connected' }
-  | { sectionIds: readonly string[]; seo: boolean; status: 'connected' }
+  | { reorder: boolean; sectionIds: readonly string[]; seo: boolean; status: 'connected' }
   | { status: 'checking' }
   | { status: 'unreachable' }
 
 export type SiteConnectionEvent =
   | { reachable: boolean; type: 'probed' }
-  | { sectionIds: readonly string[]; seo?: boolean; type: 'reported' }
+  | { reorder?: boolean; sectionIds: readonly string[]; seo?: boolean; type: 'reported' }
   | { type: 'load-timeout' }
   | { type: 'restarted' }
 
@@ -37,12 +37,14 @@ export const nextConnection = (
   event: SiteConnectionEvent,
 ): SiteConnection => {
   if (event.type === 'reported') {
+    const reorder = event.reorder === true
     const seo = event.seo === true
     return current.status === 'connected' &&
+      current.reorder === reorder &&
       current.seo === seo &&
       sameIds(current.sectionIds, event.sectionIds)
       ? current
-      : { sectionIds: event.sectionIds, seo, status: 'connected' }
+      : { reorder, sectionIds: event.sectionIds, seo, status: 'connected' }
   }
   if (event.type === 'restarted') {
     return { status: 'checking' }
@@ -66,6 +68,10 @@ export const isEditable = ({ status }: SiteConnection): boolean =>
 /** Whether the SEO tab is offered. An unreachable site says nothing, so it is, as sections are. */
 export const showsSeo = (connection: SiteConnection): boolean =>
   connection.status === 'unreachable' || (connection.status === 'connected' && connection.seo)
+
+/** Whether sections can be moved: the site shows them in the content's order, or cannot be asked. */
+export const canReorder = (connection: SiteConnection): boolean =>
+  connection.status === 'unreachable' || (connection.status === 'connected' && connection.reorder)
 
 /** The sections the site said nothing about. None before it has reported. */
 export const unreportedSections = <Section extends { id: string }>(

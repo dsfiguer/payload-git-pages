@@ -27,6 +27,8 @@ type PageActionsInput = {
   hiddenSections: ReadonlyMap<string, string>
   /** The admin's locale; null without localization. */
   locale: null | string
+  /** The section ids as the editor shows them. */
+  order: string[]
   page: SiteDocument
   refresh: Refresh
   restoredFrom: RestoredVersion | null
@@ -78,6 +80,7 @@ export const usePageActions = ({
   gitHosted,
   hiddenSections,
   locale,
+  order,
   page,
   refresh,
   restoredFrom,
@@ -159,6 +162,7 @@ export const usePageActions = ({
       const result = await postJson<Data>(url, {
         data: {
           ...pageFormValues(asObject(getData()), page, sectionShapes),
+          order,
           ...(theme ? { theme } : {}),
         },
         expectedDraftSha: state.draftSha,
