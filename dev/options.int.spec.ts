@@ -144,6 +144,19 @@ test.each([
   expect(error instanceof Error ? error.message : '').not.toMatch(/ghp_secret|hunter2/)
 })
 
+const reorderRefusal = (where: string) =>
+  `[@dsfiguer/payload-git-pages] ${where}.reorder: expected a boolean, received string. Pass false to keep the order of sections, or leave it out.`
+
+test('a reorder value that is not a boolean is refused', async () => {
+  const page = { slug: 'home', label: 'Home', sections: [{ id: 'hero', type: 'hero' }] }
+  await expect(build({ pages: [{ ...page, reorder: 'false' }] })).rejects.toThrow(
+    reorderRefusal('pages.home'),
+  )
+  await expect(build({ globals: [{ ...page, slug: 'menu', reorder: 'false' }] })).rejects.toThrow(
+    reorderRefusal('globals.menu'),
+  )
+})
+
 test('a disabled plugin registers the same collection and import map entries', async () => {
   const [enabled, disabled] = await Promise.all([build(), build({ disabled: true })])
   const registered = (config: typeof enabled) => ({

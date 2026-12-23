@@ -1,4 +1,11 @@
-import { expect, type Locator, type Page, type Route, test } from '@playwright/test'
+import {
+  expect,
+  type FrameLocator,
+  type Locator,
+  type Page,
+  type Route,
+  test,
+} from '@playwright/test'
 
 import { devUser } from './helpers/credentials.js'
 
@@ -537,4 +544,200 @@ test('the publish dialog offers a time only after Later is chosen', async ({ pag
 
   await dialog.getByRole('radio', { name: 'Now' }).check()
   await expect(time).toHaveCount(0)
+})
+
+/** The About page's sections as its code lists them. */
+const aboutOrder = ['intro', 'note', 'contact']
+
+/** The page's own sections as the site renders them; the header's menu is a global's. */
+const expectSiteOrder = async (site: FrameLocator | Page, order: string[]): Promise<void> => {
+  const rendered = site.locator('[data-section]:not([data-global])')
+  await expect
+    .poll(() => rendered.evaluateAll((all) => all.map((one) => one.getAttribute('data-section'))), {
+      timeout: 60_000,
+    })
+    .toEqual(order)
+}
+
+const editorOrder = (page: Page): Promise<(null | string)[]> =>
+  page
+    .locator('[data-section-panel]')
+    .evaluateAll((all) => all.map((one) => one.getAttribute('data-section-panel')))
+
+/** The order in the editor and in its preview. */
+const expectOrder = async (page: Page, order: string[]): Promise<void> => {
+  await expect.poll(() => editorOrder(page)).toEqual(order)
+  await expectSiteOrder(page.frameLocator('iframe'), order)
+}
+
+// An open section holds more handles and menus; the first are its own, in its header.
+const dragHandle = (page: Page, id: string) =>
+  page.locator(`[data-section-panel="${id}"] .collapsible__drag`).first()
+
+const chooseMove = async (page: Page, id: string, item: 'Move Down' | 'Move Up'): Promise<void> => {
+  await page.locator(`[data-section-panel="${id}"] .array-actions__button`).first().click()
+  // Closed menus stay in the page.
+  await page.getByRole('button', { name: item }).filter({ visible: true }).click()
+}
+
+const publishNow = async (page: Page): Promise<void> => {
+  await page.getByRole('button', { name: 'Publish…' }).click()
+  await page.getByRole('button', { name: 'Publish now' }).click()
+  await expect(page.getByText(/^Published\b.*\.$/).first()).toBeVisible({ timeout: 60_000 })
+}
+
+/** Publishes the About page in its code's order again, as other tests expect it. */
+const restoreAboutOrder = async (page: Page): Promise<void> => {
+  await page.goto('/admin/site-pages/about-us')
+  await discardLeftoverDraft(page, 'about-us')
+  await page.reload()
+  await expect(dragHandle(page, 'intro')).toBeVisible({ timeout: 60_000 })
+  let moved = false
+  for (const [index, id] of aboutOrder.entries()) {
+    for (let at = (await editorOrder(page)).indexOf(id); at > index; at -= 1) {
+      await dragHandle(page, id).press('ArrowUp')
+      await expect.poll(async () => (await editorOrder(page)).indexOf(id)).toBe(at - 1)
+      moved = true
+    }
+  }
+  if (moved) {
+    await publishNow(page)
+  }
+}
+
+test('a moved section shows in the preview and, once published, on the site in every language', async ({
+  page,
+}) => {
+  // Tall enough to drag the open section without scrolling.
+  await page.setViewportSize({ height: 2400, width: 1600 })
+  await openEditor(page, 'about-us')
+  await discardLeftoverDraft(page, 'about-us')
+  await page.reload()
+  try {
+    await expectOrder(page, aboutOrder)
+    const intro = page.locator('[data-section-panel="intro"]')
+    await expect(intro.locator('input[name="sections.intro.heading"]')).toBeVisible()
+
+    // Onto the open section, where a drop area that is not a section is the nearest one.
+    const contactHandle = await dragHandle(page, 'contact').boundingBox()
+    if (!contactHandle) {
+      throw new Error('The drag handle is not on the page.')
+    }
+    const contactX = contactHandle.x + contactHandle.width / 2
+    await page.mouse.move(contactX, contactHandle.y + contactHandle.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(contactX, contactHandle.y - 10, { steps: 3 })
+    const shrunk = await intro.boundingBox()
+    if (!shrunk) {
+      throw new Error('The open section is not on the page.')
+    }
+    await page.mouse.move(contactX, shrunk.y + shrunk.height * 0.7, { steps: 20 })
+    await page.mouse.up()
+    await expectOrder(page, ['contact', 'intro', 'note'])
+    await dragHandle(page, 'contact').press('ArrowDown')
+    await expectOrder(page, ['intro', 'contact', 'note'])
+    await dragHandle(page, 'contact').press('ArrowDown')
+    await expectOrder(page, aboutOrder)
+
+    const handle = await dragHandle(page, 'intro').boundingBox()
+    if (!handle) {
+      throw new Error('The drag handle is not on the page.')
+    }
+    const x = handle.x + handle.width / 2
+    const y = handle.y + handle.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    // The open section shrinks once it is dragged, so the way to go is not known before.
+    // Down until the note makes way, and no further: the contact section has not moved yet.
+    const note = page.locator('[data-section-panel="note"]')
+    let distance = 0
+    while (distance < 2000 && !(await note.getAttribute('style'))?.includes('translate3d(0px, -')) {
+      distance += 10
+      await page.mouse.move(x, y + distance)
+    }
+    await page.mouse.up()
+    await expectOrder(page, ['note', 'intro', 'contact'])
+
+    await chooseMove(page, 'contact', 'Move Up')
+    await expectOrder(page, ['note', 'contact', 'intro'])
+    await chooseMove(page, 'note', 'Move Down')
+    await expectOrder(page, ['contact', 'note', 'intro'])
+
+    await dragHandle(page, 'contact').press('ArrowDown')
+    await expectOrder(page, ['note', 'contact', 'intro'])
+    await dragHandle(page, 'intro').press('ArrowUp')
+    await expectOrder(page, ['note', 'intro', 'contact'])
+
+    await publishNow(page)
+    for (const url of ['/about-us', '/about-us?locale=es']) {
+      await page.goto(url)
+      await expectSiteOrder(page, ['note', 'intro', 'contact'])
+    }
+  } finally {
+    await restoreAboutOrder(page)
+  }
+})
+
+test('moving a section keeps unsaved text in the others', async ({ page }) => {
+  const intro = `Intro ${Date.now()}`
+  const contact = `Contact ${Date.now()}`
+  await openEditor(page, 'about-us')
+  await discardLeftoverDraft(page, 'about-us')
+  await page.reload()
+  await expectOrder(page, aboutOrder)
+  const introHeading = page.locator('input[name="sections.intro.heading"]')
+  const contactHeading = page.locator('input[name="sections.contact.heading"]')
+  await introHeading.fill(intro)
+  await page.locator('[data-section-panel="contact"] .collapsible__toggle').first().click()
+  await contactHeading.fill(contact)
+
+  await dragHandle(page, 'note').press('ArrowUp')
+  await expectOrder(page, ['note', 'intro', 'contact'])
+  await chooseMove(page, 'contact', 'Move Up')
+  await expectOrder(page, ['note', 'contact', 'intro'])
+
+  await expect(introHeading).toHaveValue(intro)
+  await expect(contactHeading).toHaveValue(contact)
+  await page.getByRole('button', { name: 'Save draft' }).click()
+  await expect(page.getByRole('button', { name: 'Discard draft' })).toBeEnabled({ timeout: 60_000 })
+  const saved = await (await page.request.get('/api/git-pages/pages/about-us')).json()
+  expect(saved.content).toMatchObject({
+    order: ['note', 'contact', 'intro'],
+    sections: { contact: { heading: { en: contact } }, intro: { heading: { en: intro } } },
+  })
+
+  await removeDraft(page, 'about-us')
+})
+
+test('sections cannot be moved when the site does not follow the order', async ({ page }) => {
+  await openEditor(page, 'about-us')
+  const note = page.locator('[data-section-panel="note"]')
+  // The name of a section's drag handle and of its move menu.
+  const movers = page.getByRole('button', { name: /^Move \d · / })
+  // A handle and a menu per section.
+  await expect(movers).toHaveCount(6, { timeout: 60_000 })
+
+  // From here on the site's report reaches the editor as if it did not follow the order.
+  await page.addInitScript(() => {
+    window.addEventListener(
+      'message',
+      (event) => {
+        const { data, origin, source } = event
+        if (data?.type === 'git-pages:connected' && data.reorder === true) {
+          event.stopImmediatePropagation()
+          window.dispatchEvent(
+            new MessageEvent('message', { data: { ...data, reorder: false }, origin, source }),
+          )
+        }
+      },
+      true,
+    )
+  })
+  await page.reload()
+
+  await expect(note).toBeVisible({ timeout: 60_000 })
+  // Offered again only once the site has answered, so wait for its preview.
+  await expectSiteOrder(page.frameLocator('iframe'), aboutOrder)
+  await expect(page.getByText('Checking the connection to the site…')).toBeHidden()
+  await expect(movers).toHaveCount(0)
 })
