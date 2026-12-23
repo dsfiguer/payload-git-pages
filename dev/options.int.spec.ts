@@ -1,6 +1,6 @@
 import { gitPages, type GitPagesOptions, imageField } from '@dsfiguer/payload-git-pages'
 import { buildConfig } from 'payload'
-import { expect, test, vi } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 
 import { getRuntime } from '../src/runtime.js'
 import { databaseAdapter } from './helpers/databaseAdapter.js'
@@ -196,6 +196,32 @@ test.each([
 
   expect(getRuntime(config).options.preview.draftUrl?.({ locale: null, slug: 'about-us' })).toBe(
     draftUrl,
+  )
+})
+
+test('under next dev, a mistake in the other github options is still reported', async () => {
+  vi.stubEnv('NODE_ENV', 'development')
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+
+  await expect(build({ github: { repo: 'site', token: '' } })).rejects.toThrow(
+    '[@dsfiguer/payload-git-pages] github.repo: "site" is not owner/name. Example: \'acme/site\'.',
+  )
+})
+
+test('a missing token is accepted without NODE_ENV, as in the payload CLI, and refused in production', async () => {
+  const github = { repo: 'acme/site', token: undefined }
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+
+  vi.stubEnv('NODE_ENV', undefined)
+  await expect(build({ github })).resolves.toBeDefined()
+
+  vi.stubEnv('NODE_ENV', 'production')
+  await expect(build({ github })).rejects.toThrow(
+    '[@dsfiguer/payload-git-pages] github.token: expected a string or a function, received undefined. Pass a token with Contents read and write on the repo.',
   )
 })
 

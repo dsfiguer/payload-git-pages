@@ -55,7 +55,7 @@ const loadEditorProps = async ({
   const previewSlug = previewSlugOf(page)
   return {
     breakpoints: options.preview.breakpoints,
-    gitHosted: options.github !== null,
+    gitHosted: deps.storage.kind === 'github',
     initialData: data,
     initialState: await buildPageFormState({ data, pageSlug: page.slug, req }),
     locale,

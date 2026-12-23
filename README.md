@@ -169,7 +169,7 @@ To add a section type, add it to `sections`, to a page's `sections` and to `comp
 | `github.author`       | `({ user }) => { name, email } \| null`                        | the editor's name and email                         | Commit author of each change. `null` commits as the token's owner. A bad return or a throw logs a warning and commits as the token's owner.                                                                                                                                                                              |
 | `github.branch`       | `string`                                                       | `'main'`                                            | Live branch. Commits go here.                                                                                                                                                                                                                                                                                            |
 | `github.dir`          | `string`                                                       | repo root                                           | Site folder inside the repo, for monorepos.                                                                                                                                                                                                                                                                              |
-| `github.repo`         | `string`                                                       | required with `github`                              | The repo as `owner/name`. Setting `github` saves pages and images as commits instead of local files.                                                                                                                                                                                                                     |
+| `github.repo`         | `string`                                                       | required with `github`                              | The repo as `owner/name`. Setting `github` saves pages and images as commits instead of local files, except under `next dev`.                                                                                                                                                                                            |
 | `github.skipCi`       | `boolean`                                                      | `true`                                              | Starts the message of commits that change nothing on the site, such as drafts, with `[skip ci]`.                                                                                                                                                                                                                         |
 | `github.token`        | `string \| (() => string \| Promise<string>)`                  | required with `github`                              | A token with Contents read and write on the repo, or a function that returns one, such as for a GitHub App installation token. The function runs once per request to the plugin and once per publish-due run. It caches and refreshes the token itself.                                                                  |
 | `globals`             | `GlobalDefinition[]`                                           | none                                                | Site-wide content such as menus and footers: `{ slug, label, sections, previewPage?, reorder? }`. `previewPage` is the page that shows the global in the preview, by default the first page. `reorder` works as on a page. Slugs are unique across pages and globals.                                                    |
@@ -548,7 +548,9 @@ A version is a git commit that changed the page's file. The Versions tab lists t
 
 On local files the plugin never commits. The site must be in a git repo, and the server must be able to run `git`. Until you commit a published change, the editor shows "Not committed" and the Versions tab asks you to commit the file.
 
-The publish dialog asks what you changed only with `github`. The answer becomes the commit message, which the Versions tab shows as the description. On local files, your own commit message is the description.
+Under `next dev`, versions work as on local files, also with `github` set.
+
+The publish dialog asks what you changed only when it commits to GitHub. The answer becomes the commit message, which the Versions tab shows as the description. On local files, your own commit message is the description.
 
 ### Save to GitHub and schedule changes
 
@@ -562,6 +564,8 @@ schedule: { secret },
 Have a scheduler call `/api/git-pages/publish-due` with GET or POST and the header `Authorization: Bearer <secret>`. Each call publishes every draft that is due.
 
 To schedule a change, an editor chooses "Publish…", then "Later" and a time.
+
+Under `next dev` the plugin saves local files even with `github` set, so `token` may be empty and nothing is written to the live branch. `schedule.secret` is still required. Commit and push the files yourself, but leave drafts out as in [Keep local drafts out of git](#keep-local-drafts-out-of-git): production's scheduler publishes a scheduled draft that you push. To try commits to GitHub on your machine, run a production build with `next build` and `next start`.
 
 ### Use a GitHub App installation token
 
@@ -596,8 +600,6 @@ branch: process.env.VERCEL_GIT_COMMIT_REF || 'main',
 Content commits from the preview then land on the feature branch and merge with the code.
 
 Drafts and scheduled drafts on that branch merge too. Discard them before merging, or production's scheduler publishes them.
-
-Leave `github` out of local development configs, so a local admin never writes to the live branch.
 
 ### Publish when main requires pull requests
 
@@ -652,7 +654,7 @@ Render: add them to the ignored paths of Build Filters. Coolify: set Watch Paths
 
 ### Keep local drafts out of git
 
-Without `github`, drafts are files in `content/pages/_drafts/` and `content/globals/_drafts/`. They belong to the developer who saved them. Add both folders to `.gitignore`, so a draft is not committed with your code. Change the paths if you set `contentDir` or `globalsDir`.
+On local files, which `next dev` always uses, drafts are files in `content/pages/_drafts/` and `content/globals/_drafts/`. They belong to the developer who saved them. Add both folders to `.gitignore`, so a draft is not committed with your code. Change the paths if you set `contentDir` or `globalsDir`.
 
 `.gitignore` does not affect files already in the repo. Drafts that a deployed site commits through GitHub still reach your clone.
 
@@ -732,7 +734,7 @@ If the folder is in the deploy but in another place, set `rootDir` to the folder
 
 ### `GitHub refused the token. Check that it can read and write <repo>.`
 
-Give the token Contents read and write access to the repo in `github.repo`. With a token function, the same message appears when the function throws or returns an empty value; the server log has the cause.
+Give the token Contents read and write access to the repo in `github.repo`. With a token function, the same message appears when the function throws or returns an empty value; the server log has the cause. `next start` uses GitHub on your machine too. To edit without a token, run `next dev`.
 
 ### `GitHub's rules for branch <branch> refused the commit. Let the token bypass them, or set github.branch to a branch without them.`
 

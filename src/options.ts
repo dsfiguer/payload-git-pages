@@ -182,7 +182,11 @@ export type GitPagesOptions = {
   links?: LinksOptions
   /** Turns the plugin's behaviour off; its collection, views and import-map entries stay registered. Defaults to `false`. */
   disabled?: boolean
-  /** Save pages and images as commits to a GitHub repo instead of local files. Defaults to local files. */
+  /**
+   * Save pages and images as commits to a GitHub repo instead of local files. Under `next dev`
+   * (`NODE_ENV` is `development`) they are saved as local files anyway, and `token` may be empty.
+   * Defaults to local files.
+   */
   github?: GitHubOptions
   /**
    * Site-wide content such as menus and footers: like a page, built from sections, but with no
@@ -850,8 +854,11 @@ const resolveGitHub = (github: GitHubOptions | undefined): null | ResolvedGitHub
       "Example: 'acme/site'.",
     )
   }
+  // `next dev` saves local files, and the payload CLI (migrate, generate:types) sets no NODE_ENV and
+  // saves nothing. Neither needs the token.
+  const needsToken = Boolean(process.env.NODE_ENV) && process.env.NODE_ENV !== 'development'
   const tokenFix = 'Pass a token with Contents read and write on the repo.'
-  if (typeof token !== 'function') {
+  if (needsToken && typeof token !== 'function') {
     if (typeof token !== 'string') {
       throw optionError(
         'github.token',

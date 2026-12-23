@@ -6,7 +6,7 @@ import path from 'node:path'
 import { gitPages, type GitPagesOptions } from '@dsfiguer/payload-git-pages'
 import { loadPage } from '@dsfiguer/payload-git-pages/server'
 import { buildConfig, getPayload, handleEndpoints, type Payload } from 'payload'
-import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 
 import { resolveOptions } from '../src/options.js'
 import { createRuntime, getRuntime } from '../src/runtime.js'
@@ -59,14 +59,14 @@ const send = async (route: string, init: RequestInit): Promise<Response> =>
     request: new Request(`http://localhost/api/git-pages${route}`, init),
   })
 
-const saveDraft = async (draftHeading: string): Promise<void> => {
+const save = async (action: 'draft' | 'publish', savedHeading: string): Promise<void> => {
   const headers = { Authorization: `JWT ${token}`, 'Content-Type': 'application/json' }
   const opened = await send('/pages/home', { headers, method: 'GET' })
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the endpoint answers a JSON object
   const { draftSha, sha } = (await opened.json()) as Record<string, unknown>
-  const saved = await send('/pages/home/draft', {
+  const saved = await send(`/pages/home/${action}`, {
     body: JSON.stringify({
-      data: { sections: { hero: { heading: draftHeading } }, seo: {} },
+      data: { sections: { hero: { heading: savedHeading } }, seo: {} },
       expectedDraftSha: draftSha,
       expectedSha: sha,
     }),
@@ -92,7 +92,8 @@ afterAll(async () => {
   await payload.destroy()
 })
 
-test('loadPage reads the live file from disk with GitHub storage on and makes no GitHub request', async () => {
+/** Swaps in the runtime of a config with `github` for this test; returns the URLs it requests. */
+const withGitHub = (github: NonNullable<GitPagesOptions['github']>): string[] => {
   const requests: string[] = []
   const runtime = getRuntime(payload.config)
   const local = { ...runtime }
@@ -101,22 +102,57 @@ test('loadPage reads the live file from disk with GitHub storage on and makes no
   })
   Object.assign(
     runtime,
-    createRuntime(
-      resolveOptions({
-        ...options,
-        github: { dir: 'site', repo: 'acme/site', token: 'token' },
-      }),
-      {
-        fetch: (input) => {
-          requests.push(input instanceof Request ? input.url : String(input))
-          return Promise.resolve(Response.json({ message: 'Not Found' }, { status: 404 }))
-        },
+    createRuntime(resolveOptions({ ...options, github }), {
+      fetch: (input) => {
+        requests.push(input instanceof Request ? input.url : String(input))
+        return Promise.resolve(Response.json({ message: 'Not Found' }, { status: 404 }))
       },
-    ),
+    }),
   )
+  return requests
+}
+
+/** `withGitHub`, for a config that `next dev` loads. */
+const withGitHubInNextDev = (github: NonNullable<GitPagesOptions['github']>): string[] => {
+  vi.stubEnv('NODE_ENV', 'development')
+  try {
+    return withGitHub(github)
+  } finally {
+    vi.unstubAllEnvs()
+  }
+}
+
+test('loadPage reads the live file from disk with GitHub storage on and makes no GitHub request', async () => {
+  const requests = withGitHub({ dir: 'site', repo: 'acme/site', token: 'token' })
 
   expect(await heading()).toEqual({ draftShown: false, heading: 'Live heading' })
   expect(requests).toEqual([])
+})
+
+test('under next dev, a config with github publishes to local files without a token', async () => {
+  const requests = withGitHubInNextDev({ repo: 'acme/site', token: '' })
+
+  await save('publish', 'Published in dev')
+
+  expect(await fs.readFile(liveFile, 'utf8')).toContain('Published in dev')
+  expect(await heading()).toEqual({ draftShown: false, heading: 'Published in dev' })
+  expect(requests).toEqual([])
+})
+
+test("under next dev, a draft stores the github.author and not the editor's email", async () => {
+  withGitHubInNextDev({
+    author: () => ({ email: 'bot@example.test', name: 'Site bot' }),
+    repo: 'acme/site',
+    token: '',
+  })
+
+  await save('draft', 'Drafted in dev')
+
+  const draft = await fs.readFile(path.join(rootDir, 'content/pages/_drafts/home.json'), 'utf8')
+  expect(JSON.parse(draft)).toMatchObject({
+    author: { email: 'bot@example.test', name: 'Site bot' },
+  })
+  expect(draft).not.toContain(devUser.email)
 })
 
 test('loadPage answers null for an unknown slug, defaults without a file, and an error for a broken file', async () => {
@@ -132,7 +168,7 @@ test('loadPage answers null for an unknown slug, defaults without a file, and an
 })
 
 test('draftHeaders shows the draft to an admin and the live page to a visitor', async () => {
-  await saveDraft('Draft heading')
+  await save('draft', 'Draft heading')
 
   expect(await heading({ draftHeaders: new Headers({ Authorization: `JWT ${token}` }) })).toEqual({
     draftShown: true,
