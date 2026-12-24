@@ -17,7 +17,8 @@ import type { DocumentKind } from '../types.js'
 /** The largest JSON body accepted; page content is far smaller. */
 export const JSON_BODY_LIMIT: number = 5 * 1024 * 1024
 
-const COMMIT_SHA: RegExp = /^[0-9a-f]{40}$/
+/** 40 digits, or 64 in a repository with SHA-256 object names. */
+const COMMIT_SHA: RegExp = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 
 /** Whether `value` is a full commit sha, as `GET .../versions` returns them. */
 export const isCommitSha = (value: unknown): value is string =>

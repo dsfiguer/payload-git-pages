@@ -14,17 +14,23 @@ const formats: Record<string, { extension: string; format: OutputFormat }> = {
   webp: { extension: 'webp', format: 'webp' },
 }
 
-/** The file extensions the admin lists and serves, with their content types. */
+/** The file extensions the admin lists and serves, in lower case, with their content types. */
 export const mediaContentTypes: Record<string, string> = {
   avif: 'image/avif',
   gif: 'image/gif',
+  jpeg: 'image/jpeg',
   jpg: 'image/jpeg',
   png: 'image/png',
   webp: 'image/webp',
 }
 
-const contentTypeOf = (filename: string): string | undefined =>
-  mediaContentTypes[filename.split('.').pop() ?? '']
+const contentTypeOf = (filename: string): string | undefined => {
+  const extension = filename.split('.').pop()?.toLowerCase() ?? ''
+  return Object.hasOwn(mediaContentTypes, extension) ? mediaContentTypes[extension] : undefined
+}
+
+/** Whether `uploadImage` named the file by its content, so the name always means the same bytes. */
+export const isContentHashName = (filename: string): boolean => /^[0-9a-f]{16}\./.test(filename)
 
 /** A byte count for messages: `512 KB`, `2.5 MB`. */
 export const formatSize = (bytes: number): string =>
@@ -80,6 +86,10 @@ export const uploadImage = async (
       .resize({ width: maxWidth, withoutEnlargement: true })
       .toFormat(target.format)
       .toBuffer({ resolveWithObject: true })
+      // The header was readable and the rest is not: an upload cut off, or a damaged file.
+      .catch((error: unknown) => {
+        throw new GitPagesError('bad-image', {}, { cause: error })
+      })
     output = new Uint8Array(processed.data)
     ;({ height, width } = processed.info)
   }
@@ -118,11 +128,11 @@ export const listMedia = async (deps: PageDeps): Promise<string[]> =>
 export const readMedia = async (
   deps: PageDeps,
   filename: string,
-): Promise<{ bytes: Uint8Array; contentType: string } | null> => {
+): Promise<{ bytes: Uint8Array; contentType: string; filename: string } | null> => {
   const contentType = contentTypeOf(filename)
   if (!contentType || !isPlainFilename(filename)) {
     return null
   }
   const stored = await deps.storage.read(deps.layout.mediaFile(filename))
-  return stored ? { bytes: stored.bytes, contentType } : null
+  return stored ? { bytes: stored.bytes, contentType, filename } : null
 }

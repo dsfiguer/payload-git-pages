@@ -28,6 +28,8 @@ export type PageDeps = {
   engine: FieldEngine
   layout: Layout
   localization: Localization
+  /** Logs that a scheduled page or global was left alone because a field's validate or hook threw. */
+  logCheckFailure: (page: Pick<SiteDocument, 'kind' | 'slug'>, error: unknown) => void
   options: ResolvedOptions
   /** The request's language and user, for Payload's validation messages and field hooks; none for the scheduler. */
   request: RequestContext | undefined
@@ -99,6 +101,12 @@ export const createPageDeps = (
     mediaDir: runtime.options.media.dir,
   }),
   localization: payload.config.localization,
+  logCheckFailure: ({ kind, slug }, error) => {
+    payload.logger.error({
+      err: error,
+      msg: `[@dsfiguer/payload-git-pages] Checking the scheduled ${kind} "${slug}" threw. It was not published; the next publish-due run tries again.`,
+    })
+  },
   options: runtime.options,
   request: validationRequest
     ? { i18n: validationRequest.i18n, user: validationRequest.user }

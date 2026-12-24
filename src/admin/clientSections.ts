@@ -7,6 +7,7 @@ import { useMemo } from 'react'
 import { FIELDS_COLLECTION_SLUG } from '../shared/constants.js'
 import { flattenDocument } from '../shared/content.js'
 import type { SectionShape } from '../shared/fields.js'
+import { siteContent } from '../shared/siteValues.js'
 import type { DocumentContent, Localization, SiteDocument, StoredContent, Theme } from '../types.js'
 import type { SectionMeta } from './sectionMetas.js'
 
@@ -67,12 +68,17 @@ export const usePageContent = (
   const locale = useLocale()?.code
   return useMemo(
     () =>
-      flattenDocument(
+      siteContent(
         page,
         shapes,
-        stored,
-        localization && locale ? { locale, localization } : undefined,
-        themeDefault ? { defaultValue: themeDefault } : null,
+        flattenDocument(
+          page,
+          shapes,
+          stored,
+          localization && locale ? { locale, localization } : undefined,
+          themeDefault ? { defaultValue: themeDefault } : null,
+        ),
+        !localization,
       ),
     [page, shapes, stored, localization, locale, themeDefault],
   )

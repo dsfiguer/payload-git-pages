@@ -159,11 +159,16 @@ export const createLocalStorage = ({ rootDir }: { rootDir: null | string }): Sto
 
   const git = async (args: string[]): Promise<Buffer> => {
     try {
-      const { stdout } = await execFileAsync('git', ['-C', root(), ...args], {
-        encoding: 'buffer',
-        env: { ...process.env, LC_ALL: 'C' },
-        maxBuffer: enoughBuffer,
-      })
+      // Literal: a folder such as `[locale]` or `c*` is a name, not a glob.
+      const { stdout } = await execFileAsync(
+        'git',
+        ['--literal-pathspecs', '-C', root(), ...args],
+        {
+          encoding: 'buffer',
+          env: { ...process.env, LC_ALL: 'C' },
+          maxBuffer: enoughBuffer,
+        },
+      )
       return stdout
     } catch (error) {
       throw gitUnavailable(error) ?? error
@@ -256,6 +261,8 @@ export const createLocalStorage = ({ rootDir }: { rootDir: null | string }): Sto
           // A pathspec is relative to the working directory (the root), unlike `<rev>:<path>`.
           const raw = await gitText([
             'log',
+            // Else `log.showSignature` in the developer's git config puts text before each record.
+            '--no-show-signature',
             '-n',
             String(limit),
             '--format=%H%x00%aI%x00%an%x00%B%x1e',

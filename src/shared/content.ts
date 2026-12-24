@@ -1,5 +1,6 @@
 import type {
   DocumentContent,
+  DocumentKind,
   GlobalContent,
   GlobalDefinition,
   Localization,
@@ -9,18 +10,33 @@ import type {
   StoredContent,
 } from '../types.js'
 import type { SectionShape } from './fields.js'
-import { stableStringify } from './json.js'
+import { parseJsonBytes, stableStringify } from './json.js'
 import { convertLocalized, flattenData, type LocaleOptions } from './locales.js'
-import { asObject, objectEntries } from './objects.js'
+import { asObject, isObject, type JsonObject, objectEntries } from './objects.js'
 import { isOrder, shownOrder } from './order.js'
 import { seoFields, toSeo } from './seo.js'
 import { isTheme, type ResolvedTheme } from './theme.js'
+
+const KNOWN_KEYS: Record<DocumentKind, readonly string[]> = {
+  global: ['order', 'sections'],
+  page: ['order', 'sections', 'seo', 'theme'],
+}
+
+/** What a page or global file holds beside its content, such as a hand-written `$schema`. */
+export const unknownKeys = (kind: DocumentKind, content: object): JsonObject =>
+  Object.fromEntries(Object.entries(content).filter(([key]) => !KNOWN_KEYS[kind].includes(key)))
+
+/** The content in a page or global file; undefined when it is not JSON or cannot be a page. */
+export const parseContentBytes = (bytes: Uint8Array): JsonObject | undefined => {
+  const raw = parseJsonBytes(bytes)
+  return isObject(raw) && (raw.sections === undefined || isObject(raw.sections)) ? raw : undefined
+}
 
 /**
  * Stored content in its stored shape: every stored section that is an object is kept, every
  * defined section is an object, and values of fields whose `localized` changed are converted.
  * A stored `theme` that is a theme is always kept, even where the page has no theme setting, so
- * turning the setting off and on again loses nothing; so is a stored `order`. A global has no `seo` and no `theme`. No
+ * turning the setting off and on again loses nothing; so are a stored `order` and unknown keys. A global has no `seo` and no `theme`. No
  * defaults are filled in; `flattenPage` does that for one locale.
  */
 export const normalizePage = (
@@ -40,9 +56,10 @@ export const normalizePage = (
   }
   const order = isOrder(root.order) ? { order: root.order } : {}
   if (page.kind === 'global') {
-    return { ...order, sections: out }
+    return { ...unknownKeys(page.kind, root), ...order, sections: out }
   }
   return {
+    ...unknownKeys(page.kind, root),
     ...order,
     sections: out,
     seo: convertLocalized(seoFields, asObject(root.seo), localization),

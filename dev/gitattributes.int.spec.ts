@@ -29,6 +29,7 @@ test.each([
   ['a ? matches one character', 'a?.webp filter=lfs', 'ab.webp', true],
   ['a ? does not match two', 'a?.webp filter=lfs', 'abc.webp', false],
   ['a bracket class matches a member', '[ab].webp filter=lfs', 'b.webp', true],
+  ['a bracket range in the wrong order matches nothing', '[z-a].webp filter=lfs', 'b.webp', false],
   ['a trailing slash pattern matches nothing', 'public/ filter=lfs', 'public/a.webp', false],
   ['a comment is ignored', '# *.webp filter=lfs', 'a.webp', false],
   ['another filter is not LFS', '*.webp filter=other', 'a.webp', false],

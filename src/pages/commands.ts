@@ -11,9 +11,8 @@ import {
   publishMessage,
   RAW_NOTE_MAX_LENGTH,
 } from '../shared/commitMessage.js'
-import { normalizePage, serializeContent } from '../shared/content.js'
+import { normalizePage, parseContentBytes, serializeContent } from '../shared/content.js'
 import { type DraftFile, serializeDraft } from '../shared/draftFile.js'
-import { parseJsonBytes } from '../shared/json.js'
 import type { DraftState } from '../shared/status.js'
 import { blobSha } from '../storage/blobSha.js'
 import type { FileChange } from '../storage/port.js'
@@ -93,7 +92,10 @@ const buildPage = async (
     if (!version) {
       throw invalidDraft('data', 'versionNotInHistory')
     }
-    raw = parseJsonBytes(version.bytes)
+    raw = parseContentBytes(version.bytes)
+    if (raw === undefined) {
+      throw invalidDraft('data', 'versionUnreadable')
+    }
   }
   const base = normalizePage(page, deps.options.sections, raw, deps.localization)
   const merged = await deps.engine.merge({
@@ -164,7 +166,9 @@ export const saveDraft = async (
     await deps.storage.commit({ ...base, files: [putFile(draftPath, null)] })
     return { draft: null, saved: true }
   }
-  if (draft && draftSha && serializeContent(draft.content) === json) {
+  // A restored version drops a schedule, and any save clears a block, also when the content is the same.
+  const settled = draft !== null && !draft.blocked && !(input.from && draft.publishAt !== null)
+  if (draftSha && settled && serializeContent(draft.content) === json) {
     return { draft: draftStateOf(draft, draftSha, live.contentSha), saved: false }
   }
   // A restored version starts a fresh plain draft: an old schedule and note do not carry over.

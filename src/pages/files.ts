@@ -1,3 +1,4 @@
+import { parseContentBytes } from '../shared/content.js'
 import { type DraftFile, parseDraft } from '../shared/draftFile.js'
 import { parseJsonBytes, stableStringify } from '../shared/json.js'
 import type { DraftState } from '../shared/status.js'
@@ -11,15 +12,15 @@ export const encodeText = (text: string): Uint8Array => new TextEncoder().encode
 export type LiveFile = {
   /**
    * The blob sha of the content in the plugin's own format, so a formatter's rewrite keeps it: the
-   * file's sha for a file the plugin wrote or one that is not JSON; null when there is no file. A
+   * file's sha for a file the plugin wrote or one that cannot be read; null when there is no file. A
    * draft's `base`.
    */
   contentSha: null | string
-  /** The parsed JSON; undefined when there is no file or it is not JSON. */
+  /** The parsed JSON; undefined when there is no file or it cannot be read. */
   raw: unknown
   /** The file's blob sha; null when there is no file. */
   sha: null | string
-  /** The file exists but is not JSON (a bad hand edit, a merge conflict). */
+  /** The file exists but does not hold a page (a bad hand edit, a merge conflict). */
   unreadable: boolean
 }
 
@@ -39,7 +40,7 @@ export const readLive = async (
   if (!stored) {
     return { contentSha: null, raw: undefined, sha: null, unreadable: false }
   }
-  const raw = parseJsonBytes(stored.bytes)
+  const raw = parseContentBytes(stored.bytes)
   if (raw === undefined) {
     return { contentSha: stored.sha, raw, sha: stored.sha, unreadable: true }
   }

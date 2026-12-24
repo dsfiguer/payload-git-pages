@@ -1,4 +1,5 @@
 import type { Author, StoredContent } from '../types.js'
+import { unknownKeys } from './content.js'
 import { stableStringify } from './json.js'
 import { isObject, objectEntries } from './objects.js'
 import { isOrder } from './order.js'
@@ -77,6 +78,7 @@ export const parseDraft = (raw: unknown): DraftFile | null => {
     blocked: blocked && copyBlocked(blocked),
     by,
     content: {
+      ...unknownKeys('page', content),
       ...(isOrder(content.order) ? { order: content.order } : {}),
       sections: objectEntries(content.sections),
       ...(content.seo === undefined ? {} : { seo: content.seo }),

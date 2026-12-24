@@ -40,10 +40,10 @@ const loadEditorProps = async ({
     ? await Promise.all([getVersion(deps, page, versionId), listVersions(deps, page)])
     : [null, null]
   const restoredFrom =
-    restored && isCommitSha(versionId)
+    restored?.content && isCommitSha(versionId)
       ? { date: listing?.versions.find(({ id }) => id === versionId)?.date ?? null, id: versionId }
       : null
-  const state = restored ? { ...loaded, content: restored.content } : loaded
+  const state = restored?.content ? { ...loaded, content: restored.content } : loaded
   // This locale's own values, as Payload's edit view shows them.
   const data = flattenDocument(
     page,

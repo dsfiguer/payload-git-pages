@@ -31,9 +31,17 @@ export const accessArgs = (
   req: PayloadRequest,
 ): AccessArgs => ({ action, kind: page?.kind ?? 'page', page, req })
 
-/** What the `access` option says; true without one. It does not check the admin gate. */
-export const isAllowed = async (options: ResolvedOptions, args: AccessArgs): Promise<boolean> =>
-  options.access ? await options.access(args) : true
+/**
+ * What the `access` option says; true without one. It does not check the admin gate. Only `true`
+ * allows: a query, as Payload's own access functions may return, does not.
+ */
+export const isAllowed = async (options: ResolvedOptions, args: AccessArgs): Promise<boolean> => {
+  if (!options.access) {
+    return true
+  }
+  const answer: unknown = await options.access(args)
+  return answer === true
+}
 
 /** The admin gate, then the `access` option, which can only narrow it. */
 export const canAccess = async (options: ResolvedOptions, args: AccessArgs): Promise<boolean> =>

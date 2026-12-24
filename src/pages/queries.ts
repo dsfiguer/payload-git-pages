@@ -1,11 +1,11 @@
-import { normalizePage } from '../shared/content.js'
-import { dataFields } from '../shared/fields.js'
-import { parseJsonBytes } from '../shared/json.js'
+import { normalizePage, parseContentBytes, unknownKeys } from '../shared/content.js'
 import { slugOfFile } from '../shared/layout.js'
 import { type DraftState, type PageStatus, pageStatus } from '../shared/status.js'
+import { unknownPaths } from '../shared/unknownData.js'
 import type { HistoryProblem, StoragePort } from '../storage/port.js'
 import type {
   DocumentKind,
+  Localization,
   SectionDefinition,
   SiteDocument,
   StoredContent,
@@ -35,7 +35,8 @@ export type PageState = {
   draftUnreadable: boolean
   /**
    * Content paths of stored data the page definition no longer shows: a section id not in the
-   * page, or a key that is not a field of its section. Kept in the file.
+   * page, a key that no field of its section shows at any level, or a key beside the sections.
+   * Kept in the file.
    */
   orphaned: string[]
   /** The live file's blob sha; null when there is none. Sent back. */
@@ -47,7 +48,7 @@ export type PageState = {
   themeDefault: Theme
   /** Local storage: the live file has saved changes that are not committed. */
   uncommitted: boolean
-  /** The live file exists but is not JSON; `content` then starts empty unless a draft is shown. */
+  /** The live file exists but does not hold a page; `content` then starts empty unless a draft is shown. */
   unreadable: boolean
   /** The last change to the file: the local edit not yet committed, else its newest commit. */
   updatedAt: null | string
@@ -80,18 +81,18 @@ export const orphanedPaths = (
   page: SiteDocument,
   sections: readonly SectionDefinition[],
   content: StoredContent,
-): string[] =>
-  Object.entries(content.sections).flatMap(([id, data]) => {
+  localization: Localization,
+): string[] => [
+  ...Object.keys(unknownKeys(page.kind, content)),
+  ...Object.entries(content.sections).flatMap(([id, data]) => {
     const type = page.sections.find((section) => section.id === id)?.type
     const definition = sections.find((section) => section.slug === type)
     if (!definition) {
       return [`sections.${id}`]
     }
-    const known = new Set(['blockType', 'id', ...dataFields(definition.fields).map((f) => f.name)])
-    return Object.keys(data)
-      .filter((key) => !known.has(key))
-      .map((key) => `sections.${id}.${key}`)
-  })
+    return unknownPaths(definition.fields, data, `sections.${id}`, localization)
+  }),
+]
 
 /** One page with its draft, shas, status and dates: one read of each file and one log call. */
 export const loadPage = async (deps: PageDeps, page: SiteDocument): Promise<PageState> => {
@@ -119,7 +120,7 @@ export const loadPage = async (deps: PageDeps, page: SiteDocument): Promise<Page
     draft,
     draftSha: stored.sha,
     draftUnreadable,
-    orphaned: orphanedPaths(page, options.sections, content),
+    orphaned: orphanedPaths(page, options.sections, content, deps.localization),
     sha: live.sha,
     status: pageStatus({
       draft,
@@ -204,23 +205,22 @@ export const listVersions = async (deps: PageDeps, page: SiteDocument): Promise<
   }
 }
 
-/** A version's content (`sha`: a commit from `listVersions`); null when it has no file for the page. */
+/**
+ * A version's content (`sha`: a commit from `listVersions`); null when it has no file for the page,
+ * and `content` null when its file cannot be read, so it never passes for an empty page.
+ */
 export const getVersion = async (
   deps: PageDeps,
   page: SiteDocument,
   sha: string,
-): Promise<{ content: StoredContent } | null> => {
+): Promise<{ content: null | StoredContent } | null> => {
   const stored = await deps.storage.read(deps.layout.liveFile(page), sha)
   if (!stored) {
     return null
   }
-  // Versions saved before a field's `localized` changed are converted.
+  const raw = parseContentBytes(stored.bytes)
   return {
-    content: normalizePage(
-      page,
-      deps.options.sections,
-      parseJsonBytes(stored.bytes),
-      deps.localization,
-    ),
+    // Versions saved before a field's `localized` changed are converted.
+    content: raw ? normalizePage(page, deps.options.sections, raw, deps.localization) : null,
   }
 }

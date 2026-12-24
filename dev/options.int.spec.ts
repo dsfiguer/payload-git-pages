@@ -41,6 +41,11 @@ test.each([
     '[@dsfiguer/payload-git-pages] pages.home.sections.hero.type: no section type "heroo". Use one of: hero.',
   ],
   [
+    'a section id that reads as a number',
+    { pages: [{ slug: 'home', label: 'Home', sections: [{ id: '2024', type: 'hero' }] }] },
+    '[@dsfiguer/payload-git-pages] pages.home.sections[0].id: "2024" reads as a number, which Payload\'s forms take for a row of a list. Add a word, such as "section-2024".',
+  ],
+  [
     'two section types with the same interface name',
     {
       sections: [

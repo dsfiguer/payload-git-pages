@@ -14,7 +14,7 @@ export type PublishDueResult = {
   /** Due, but no longer valid against the current config: now Needs review. */
   invalid: string[]
   published: string[]
-  /** No such page any more, or an unreadable draft file: left in place. */
+  /** No such page any more, an unreadable draft file, or a check that threw (logged): left in place. */
   skipped: string[]
 }
 
@@ -110,11 +110,20 @@ export const publishDue = async (deps: PageDeps, now: Date): Promise<PublishDueR
       } else if (candidate.file.base !== candidate.live.contentSha) {
         toMark.push({ blocked: { reason: 'changed' }, candidate })
       } else {
-        const invalid = await deps.engine.validate({
-          content: candidate.content,
-          locale: null,
-          page: candidate.page,
-        })
+        let invalid: Awaited<ReturnType<typeof deps.engine.validate>>
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- a validator may call a service; one at a time
+          invalid = await deps.engine.validate({
+            content: candidate.content,
+            locale: null,
+            page: candidate.page,
+          })
+        } catch (error) {
+          // A field's own validate or hook threw. The other pages still go live; the next run tries again.
+          deps.logCheckFailure(candidate.page, error)
+          result.skipped.push(entry.slug)
+          continue
+        }
         if (invalid) {
           toMark.push({ blocked: { reason: 'invalid', summary: invalid.summary }, candidate })
         } else {

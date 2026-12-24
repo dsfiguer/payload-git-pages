@@ -158,7 +158,7 @@ To add a section type, add it to `sections`, to a page's `sections` and to `comp
 
 | Option                | Type                                                           | Default                                             | Description                                                                                                                                                                                                                                                                                                              |
 | --------------------- | -------------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `access`              | `({ action, kind, page, req }) => boolean \| Promise<boolean>` | every user who passes the admin collection's access | Narrows who may `read`, `edit` or `publish` each page and global. Publishing and scheduling need both `edit` and `publish`. `page` is `null` for checks not tied to one page.                                                                                                                                            |
+| `access`              | `({ action, kind, page, req }) => boolean \| Promise<boolean>` | every user who passes the admin collection's access | Narrows who may `read`, `edit` or `publish` each page and global. Only `true` allows. Publishing and scheduling need both `edit` and `publish`. `page` is `null` for checks not tied to one page.                                                                                                                        |
 | `admin.groupLabel`    | `string \| Record<string, string>`                             | `'Site pages'`                                      | Sidebar label, or one label per admin language.                                                                                                                                                                                                                                                                          |
 | `contentDir`          | `string`                                                       | `'content/pages'`                                   | Page files, relative to the root.                                                                                                                                                                                                                                                                                        |
 | `hooks.afterPublish`  | `({ kind, slug, locales, sha, req }) => void \| Promise<void>` | none                                                | Runs after each page or global is published, by an editor or a publish-due run. `kind` is `page` or `global`. `locales` holds the configured locale codes, or `null` without localization. `sha` is the commit sha, or `null` on local files. The plugin waits for it. A throw is logged and the publish still succeeds. |
@@ -432,6 +432,11 @@ if (localization && locale && !localization.localeCodes.includes(locale)) {
 
 Pass `locale` to `loadPage`, `GitPage` and `GitGlobal`. Without it they use the default language. They throw for an unknown one, so the route checks it first.
 
+You can move `localized` between a list or group and the fields inside it later. Saved translations move along when a page is read:
+
+- From the fields to the list: each language gets its own copy of the rows.
+- From the list to its fields: rows of two languages belong together when they have the same `id`, or the same place in lists of the same length and block types. Other rows show the default language, and the next save drops their translations.
+
 ### Add a light and dark theme
 
 Set `theme: true` in the plugin options. Editors then choose the theme of each page. Apply it in a `layout` component, which wraps the page's children and sections. `SiteLayoutProps` is a type export of `@dsfiguer/payload-git-pages/site-client`.
@@ -501,7 +506,7 @@ import { useConnectedSections, useLivePage } from '@dsfiguer/payload-git-pages/s
 const sectionIds = ['hero']
 
 export const Home = ({ initial }: { initial: PageContent }) => {
-  const { sections } = useLivePage(initial)
+  const { sections } = useLivePage(initial, { slug: 'home' })
   useConnectedSections({ kind: 'page', sectionIds, slug: 'home' })
   const heading = sections.hero?.heading
   return (
@@ -514,7 +519,7 @@ export const Home = ({ initial }: { initial: PageContent }) => {
 
 The component does three things:
 
-1. It passes the content through `useLivePage(initial)`, or `useLiveGlobal(slug, initial)` for a global. Outside the editor they return what you gave them.
+1. It passes the content through `useLivePage(initial, { slug })`, or `useLiveGlobal(slug, initial)` for a global. Outside the editor they return what you gave them.
 2. It calls `useConnectedSections({ kind, slug, sectionIds })` with the ids of the sections the component renders. `kind` is `'page'` or `'global'`. Without this call the editor stays "Not connected" and offers no fields. Add `seo: true` if you build the page's metadata from `content.seo` without `seoMetadata()`. Add `reorder: true` if you render the sections in the order of `content.order`, which lists every section id; editors can then move them.
 3. It spreads `sectionAttrs(id)` on each section's root element, or `sectionAttrs(id, { global: slug })` in a global.
 
@@ -561,7 +566,7 @@ github: { branch: 'main', dir: 'apps/site', repo: 'acme/site', token },
 schedule: { secret },
 ```
 
-Have a scheduler call `/api/git-pages/publish-due` with GET or POST and the header `Authorization: Bearer <secret>`. Each call publishes every draft that is due.
+Have a scheduler call `/api/git-pages/publish-due` with GET or POST and the header `Authorization: Bearer <secret>`. Each call publishes every draft that is due. When a field's `validate` function throws, that page is listed under `skipped` in the answer and the error is in the server log. The other pages go live, and the next call tries the skipped one again.
 
 To schedule a change, an editor chooses "Publish…", then "Later" and a time.
 

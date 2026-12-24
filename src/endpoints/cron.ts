@@ -16,7 +16,7 @@ export const secretsMatch = (sent: string, expected: string): boolean =>
   timingSafeEqual(digest(sent), digest(expected))
 
 const bearerToken = (header: string | null): string =>
-  header?.startsWith('Bearer ') ? header.slice('Bearer '.length) : ''
+  /^bearer +(?<token>.*)$/i.exec(header ?? '')?.groups?.token ?? ''
 
 /**
  * `GET|POST /publish-due` with `Authorization: Bearer <schedule.secret>`: publishes every due
@@ -36,7 +36,10 @@ export const cronEndpoints = (): Endpoint[] =>
         }
         try {
           return Response.json(
-            await publishDue(createPageDeps(runtime, req.payload, { hookRequest: req }), runtime.clock()),
+            await publishDue(
+              createPageDeps(runtime, req.payload, { hookRequest: req }),
+              runtime.clock(),
+            ),
           )
         } catch (error) {
           if (error instanceof GitPagesError && error.code === 'stale') {

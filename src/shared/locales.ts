@@ -4,6 +4,7 @@ import {
   type DataField,
   dataFields,
   emptyValue,
+  hasStaticDefault,
   type FieldShape,
   initialValue,
   isImageField,
@@ -11,6 +12,9 @@ import {
   unsetValue,
 } from './fields.js'
 import { asObject, isObject, type JsonObject } from './objects.js'
+
+/** The keys of a row that are Payload's own, not fields. */
+export const ROW_KEYS: readonly string[] = ['blockName', 'blockType', 'id']
 
 export type LocaleOptions = {
   locale: string
@@ -47,6 +51,9 @@ export const fallbackChain = (localization: Localization, locale: string): strin
   return [...new Set([locale, ...rest])]
 }
 
+const childNamesOf = (group: DataField): string[] =>
+  dataFields(group.fields ?? []).map(({ name }) => name)
+
 const LOOKS_LIKE_LOCALE = /^[a-z]{2,3}(?:[-_][a-z0-9]+)*$/i
 
 /**
@@ -75,7 +82,7 @@ const hasRemovedLocales = (
     return !isReference && (hasConfigured || allLookLikeLocales)
   }
   if (field.type === 'group' || field.type === 'json') {
-    const childNames = dataFields(field.fields ?? []).map(({ name }) => name)
+    const childNames = childNamesOf(field)
     return (
       entries.every(isObject) &&
       !keys.some((key) => childNames.includes(key)) &&
@@ -90,8 +97,9 @@ const hasRemovedLocales = (
 
 /**
  * A stored locale-keyed value of `field`. Locales removed from the config are accepted, so what
- * is stored for the others stays readable. A group whose field names are all locale codes is
- * misread as one.
+ * is stored for the others stays readable. A group may have fields named like locales: it is one
+ * only when each entry can be a group and, once it is not localized, when a key is a locale of the
+ * config and not all of them are its fields.
  */
 export const isLocaleObject = (
   value: unknown,
@@ -104,6 +112,21 @@ export const isLocaleObject = (
   const keys = Object.keys(value)
   if (keys.length === 0) {
     return false
+  }
+  if (field.type === 'group') {
+    const childNames = childNamesOf(field)
+    const canBeGroups = Object.values(value).every((entry) => entry === null || isObject(entry))
+    if (!canBeGroups) {
+      return false
+    }
+    if (!field.localized) {
+      // Other keys may as well be fields that were renamed or removed.
+      return (
+        keys.some((key) => codes.includes(key)) &&
+        !keys.every((key) => childNames.includes(key)) &&
+        (keys.every((key) => codes.includes(key)) || hasRemovedLocales(value, codes, field))
+      )
+    }
   }
   return keys.every((key) => codes.includes(key)) || hasRemovedLocales(value, codes, field)
 }
@@ -226,15 +249,19 @@ export const startGroups = (
   return out
 }
 
+const isRowId = (id: unknown): boolean =>
+  (typeof id === 'string' && id !== '') || (typeof id === 'number' && id !== 0)
+
 /**
- * The id of each row. Payload merges locales by row id, so a hand-written row without one gets
- * its index, with a suffix when another row has that id. The same rows always get the same ids.
+ * The id of each row. Payload merges rows by id, taking the first that has it, so a hand-written
+ * row without a usable id, or with that of a row before it, gets its index, with a suffix when
+ * another row has that id. The same rows always get the same ids.
  */
-const rowIds = (rows: readonly unknown[]): unknown[] => {
-  const ids = rows.map((row) => asObject(row).id ?? null)
-  const taken = new Set(ids.filter((id) => id !== null).map(String))
+const rowIds = (rows: readonly JsonObject[]): unknown[] => {
+  const ids = rows.map(({ id }) => id)
+  const taken = new Set(ids.filter(isRowId).map(String))
   return ids.map((stored, index) => {
-    if (stored !== null) {
+    if (isRowId(stored) && ids.findIndex((id) => String(id) === String(stored)) === index) {
       return stored
     }
     let id = String(index)
@@ -248,7 +275,10 @@ const rowIds = (rows: readonly unknown[]): unknown[] => {
 
 type EachNested = (fields: readonly FieldShape[], data: JsonObject) => JsonObject
 
-/** Applies `each` to the nested data of a group, array or blocks value; other values unchanged. */
+/**
+ * Applies `each` to the nested data of a group, array or blocks value; other values unchanged.
+ * An entry of a list that is no row, which only a hand edit makes, is left out.
+ */
 export const mapNested = (
   field: DataField,
   value: unknown,
@@ -259,11 +289,11 @@ export const mapNested = (
     return each(field.fields ?? [], asObject(value))
   }
   if ((field.type === 'array' || field.type === 'blocks') && Array.isArray(value)) {
-    const ids = giveRowIds ? rowIds(value) : null
-    return value.map((row: unknown, index) => {
-      const data = asObject(row)
-      const fields = rowFields(field, data)
-      return fields ? each(fields, ids ? { ...data, id: ids[index] } : data) : row
+    const rows = value.filter(isObject)
+    const ids = giveRowIds ? rowIds(rows) : null
+    return rows.map((row, index) => {
+      const fields = rowFields(field, row)
+      return fields ? each(fields, ids ? { ...row, id: ids[index] } : row) : row
     })
   }
   return value
@@ -302,33 +332,196 @@ export const flattenData = (
       if (value === null && (localized || insideLocalized) && !keepsNull) {
         value = blankValue(field)
       }
-      out[field.name] =
-        value === undefined
-          ? emptyValue(field)
-          : mapNested(field, value, (childFields, childData) =>
-              walk(childFields, childData, insideLocalized || localized),
-            )
+      // A default's rows go through it too: their own fields may have defaults. A missing group
+      // reads as `{}`, so its localized fields are unset in a form, not empty.
+      const startsEmpty = field.type === 'group' && !hasStaticDefault(field)
+      out[field.name] = mapNested(
+        field,
+        value === undefined && !startsEmpty ? emptyValue(field) : value,
+        (childFields, childData) => walk(childFields, childData, insideLocalized || localized),
+      )
     }
     return out
   }
   return walk(fields, stored, false)
 }
 
+/** Whether the value of a field that is not localized, or no longer, is still keyed by locale. */
+const isStillByLocale = (
+  value: unknown,
+  codes: readonly string[],
+  field: DataField,
+): value is JsonObject =>
+  // A json value holds any keys, so locale codes among them do not make it a locale object.
+  (field.type !== 'json' || isImageField(field)) && isLocaleObject(value, codes, field)
+
 /**
- * Converts values whose field changed `localized`: a plain value on a localized field becomes
- * `{ [defaultLocale]: value }`; a locale object on an unlocalized field becomes its
- * `defaultLocale` value. No-op without localization. Unknown keys are kept.
+ * `isStillByLocale` for a field in a group or list that became localized. Only there a json value
+ * keyed by locales of the config alone is taken for one: the parent's locales would hide it.
+ */
+const isInsideByLocale = (
+  value: unknown,
+  codes: readonly string[],
+  field: DataField,
+): value is JsonObject =>
+  isStillByLocale(value, codes, field) ||
+  (field.type === 'json' &&
+    isObject(value) &&
+    Object.keys(value).length > 0 &&
+    Object.keys(value).every((key) => codes.includes(key)))
+
+/** The locales the fields inside a group or rows value are stored in. */
+const localesInside = (field: DataField, value: unknown, codes: readonly string[]): string[] => {
+  const found: string[] = []
+  mapNested(field, value, (childFields, childData) => {
+    for (const child of dataFields(childFields)) {
+      const childValue = childData[child.name]
+      found.push(
+        ...(isInsideByLocale(childValue, codes, child)
+          ? Object.keys(childValue)
+          : localesInside(child, childValue, codes)),
+      )
+    }
+    return childData
+  })
+  return found
+}
+
+/** A group or rows value whose own fields are stored by locale, read in `chain`'s first locale. */
+const readInside = (
+  field: DataField,
+  value: unknown,
+  codes: readonly string[],
+  chain: readonly string[],
+): unknown =>
+  mapNested(field, value, (childFields, childData) => {
+    const out: JsonObject = { ...childData }
+    for (const child of dataFields(childFields)) {
+      const childValue = childData[child.name]
+      if (isInsideByLocale(childValue, codes, child)) {
+        out[child.name] = readLocale(child, childValue, chain)
+      } else if (child.name in childData) {
+        out[child.name] = readInside(child, childValue, codes, chain)
+      }
+    }
+    return out
+  })
+
+/** The rows whose id tells them apart from the others, by id. */
+const rowsById = (rows: readonly JsonObject[]): Map<unknown, JsonObject> => {
+  const ids = rows.map(({ id }) => id)
+  return new Map(
+    rows.flatMap((row) =>
+      isRowId(row.id) && ids.indexOf(row.id) === ids.lastIndexOf(row.id) ? [[row.id, row]] : [],
+    ),
+  )
+}
+
+/**
+ * The row of another locale that translates each of `rows`: the one with its id; when the two
+ * lists share no id, as Payload gives each locale's rows ids of their own, the one in its place,
+ * if the lists have as many rows of the same types.
+ */
+const translatedRows = (rows: JsonObject[], others: JsonObject[]): (JsonObject | undefined)[] => {
+  const known = rowsById(rows)
+  const otherRows = rowsById(others)
+  const byId = rows.map(({ id }) => (known.has(id) ? otherRows.get(id) : undefined))
+  if (byId.some((row) => row !== undefined)) {
+    return byId
+  }
+  const alike =
+    rows.length === others.length &&
+    rows.every(({ blockType }, index) => blockType === others[index]?.blockType)
+  return alike ? others : []
+}
+
+type LocaleData = readonly [code: string, data: JsonObject]
+
+/** `joinLocales` on the fields of a group or row; the first of `byLocale` has its other data. */
+const joinData = (
+  fields: readonly FieldShape[],
+  byLocale: readonly LocaleData[],
+  defaultLocale: string,
+): JsonObject => {
+  const out: JsonObject = { ...byLocale[0]?.[1] }
+  for (const child of dataFields(fields)) {
+    const entries = byLocale.flatMap(([code, data]) =>
+      data[child.name] === undefined ? [] : [[code, data[child.name]]],
+    )
+    if (entries.length > 0) {
+      const childByLocale: JsonObject = Object.fromEntries(entries)
+      out[child.name] = child.localized
+        ? childByLocale
+        : joinLocales(child, childByLocale, defaultLocale)
+    }
+  }
+  return out
+}
+
+/**
+ * One value of a field that was stored per locale: the default locale's, or where that has none
+ * the first other one's, as the next save would delete it. The other locales' values are kept in
+ * the fields inside it that are localized now.
+ */
+const joinLocales = (field: DataField, byLocale: JsonObject, defaultLocale: string): unknown => {
+  const { [defaultLocale]: own, ...rest } = byLocale
+  const entries = [[defaultLocale, own] as const, ...Object.entries(rest)]
+  if (field.type === 'group') {
+    const groups = entries.flatMap(([code, data]): LocaleData[] =>
+      isObject(data) ? [[code, data]] : [],
+    )
+    return groups.length > 0 ? joinData(field.fields ?? [], groups, defaultLocale) : own
+  }
+  if (field.type !== 'array' && field.type !== 'blocks') {
+    return own ?? Object.values(rest).find((value) => !isUnset(field, value)) ?? own
+  }
+  const lists = entries.flatMap(([code, data]) => {
+    const rows = Array.isArray(data) ? data.filter(isObject) : []
+    return rows.length > 0 ? [{ code, rows }] : []
+  })
+  const [base, ...others] = lists
+  if (!base) {
+    return own
+  }
+  const translations = others.map(({ code, rows }) => ({
+    code,
+    rows: translatedRows(base.rows, rows),
+  }))
+  return base.rows.map((row, index) => {
+    const childFields = rowFields(field, row)
+    const translated = translations.flatMap(({ code, rows }): LocaleData[] => {
+      const other = rows[index]
+      return other ? [[code, other]] : []
+    })
+    return childFields
+      ? joinData(childFields, [[base.code, row], ...translated], defaultLocale)
+      : row
+  })
+}
+
+/**
+ * `stored` with a usable id on every row, and with values whose field changed `localized`
+ * converted. A plain value on a localized field becomes the `defaultLocale` one; a group or list
+ * whose own fields were localized gets one for each of their locales. A locale object on an
+ * unlocalized field becomes its `defaultLocale` value, which keeps the other locales in the fields
+ * inside it that are localized now. Unknown keys are kept.
  */
 export const convertLocalized = (
   fields: readonly FieldShape[],
   stored: JsonObject,
   localization: Localization,
 ): JsonObject => {
-  if (!localization) {
-    return stored
-  }
   const codes = localeCodes(localization)
-  const { defaultLocale } = localization
+  const defaultLocale = localization ? localization.defaultLocale : null
+  const byLocaleOf = (field: DataField, value: unknown, fallback: string): JsonObject =>
+    isLocaleObject(value, codes, field)
+      ? value
+      : Object.fromEntries(
+          [...new Set([fallback, ...localesInside(field, value, codes)])].map((code) => [
+            code,
+            readInside(field, value, codes, fallbackChain(localization, code)),
+          ]),
+        )
   const walk = (
     fieldList: readonly FieldShape[],
     data: JsonObject,
@@ -340,8 +533,8 @@ export const convertLocalized = (
         continue
       }
       const value = data[field.name]
-      if (field.localized && !insideLocalized) {
-        const byLocale = isLocaleObject(value, codes, field) ? value : { [defaultLocale]: value }
+      if (defaultLocale !== null && field.localized && !insideLocalized) {
+        const byLocale = byLocaleOf(field, value, defaultLocale)
         out[field.name] = Object.fromEntries(
           Object.entries(byLocale).map(([code, entry]) => [
             code,
@@ -356,13 +549,13 @@ export const convertLocalized = (
           ]),
         )
       } else {
-        // A json value holds any keys, so locale codes among them do not make it a locale object.
-        const hasLocaleKeys =
-          isLocaleObject(value, codes, field) && (field.type !== 'json' || isImageField(field))
-        const plain = hasLocaleKeys ? value[defaultLocale] : value
         out[field.name] = mapNested(
           field,
-          plain,
+          defaultLocale !== null && isStillByLocale(value, codes, field)
+            ? insideLocalized
+              ? value[defaultLocale]
+              : joinLocales(field, value, defaultLocale)
+            : value,
           (childFields, childData) => walk(childFields, childData, insideLocalized),
           true,
         )
@@ -373,9 +566,13 @@ export const convertLocalized = (
   return walk(fields, stored, false)
 }
 
+/** What `row` has beside its fields: its id, and a block's type and name. */
+const pickRowKeys = (row: JsonObject): JsonObject =>
+  Object.fromEntries(ROW_KEYS.flatMap((key) => (key in row ? [[key, row[key]]] : [])))
+
 /**
  * The inverse of `flattenData` for one locale: `data` (one locale) written into `stored`
- * (all locales), other locales untouched. Array rows are matched by index. Used for the preview;
+ * (all locales), other locales untouched. Rows are matched by id. Used for the preview;
  * the server merges with Payload's own traversal.
  */
 export const setLocaleData = (
@@ -417,10 +614,14 @@ export const setLocaleData = (
         (field.type === 'array' || field.type === 'blocks') &&
         Array.isArray(incomingValue)
       ) {
-        const rows: unknown[] = Array.isArray(storedValue) ? storedValue : []
-        out[field.name] = incomingValue.map((row: unknown, index) => {
-          const childFields = rowFields(field, asObject(row))
-          return childFields ? walk(childFields, asObject(rows[index]), asObject(row)) : row
+        const storedRows = Array.isArray(storedValue) ? storedValue.map(asObject) : []
+        out[field.name] = incomingValue.map((row: unknown) => {
+          const rowData = asObject(row)
+          const childFields = rowFields(field, rowData)
+          const storedRow = storedRows.find(({ id }) => id !== undefined && id === rowData.id)
+          return childFields
+            ? walk(childFields, { ...storedRow, ...pickRowKeys(rowData) }, rowData)
+            : row
         })
       } else {
         out[field.name] = incomingValue

@@ -4,6 +4,7 @@ import { SEO_MARKER } from '../shared/constants.js'
 import { flattenGlobal, flattenPage } from '../shared/content.js'
 import type { SectionShape } from '../shared/fields.js'
 import type { LocaleOptions } from '../shared/locales.js'
+import { siteContent } from '../shared/siteValues.js'
 import { pageTheme, resolveThemeOption, type ThemeOption } from '../shared/theme.js'
 import type {
   GlobalContent,
@@ -25,10 +26,16 @@ export type GetPageOptions = {
   theme?: ThemeOption
 }
 
+const localeOptionsOf = (options: GetGlobalOptions | undefined): LocaleOptions | undefined =>
+  options?.locale !== undefined && options.localization !== undefined
+    ? { locale: options.locale, localization: options.localization }
+    : undefined
+
 /**
  * One locale of a page; `raw` is the page's JSON file. With `options`, localized values are read
  * in `options.locale` with Payload's fallback rule; without, values are returned as stored.
- * Missing fields get their `defaultValue` or an empty value. With `options.theme` (the plugin's
+ * Missing fields get their `defaultValue` or an empty value, and a value that does not fit its
+ * field is read as one that does, or as empty. With `options.theme` (the plugin's
  * option) the result also has the page's `theme`: its stored value, else the default; pages with
  * `theme: false` have none.
  */
@@ -37,16 +44,21 @@ export const getPage = (
   sections: readonly SectionShape[],
   raw: unknown,
   options?: GetPageOptions,
-): PageContent =>
-  flattenPage(
+): PageContent => {
+  const localeOptions = localeOptionsOf(options)
+  return siteContent(
     page,
     sections,
-    raw,
-    options?.locale !== undefined && options.localization !== undefined
-      ? { locale: options.locale, localization: options.localization }
-      : undefined,
-    pageTheme(page, resolveThemeOption(options?.theme)),
+    flattenPage(
+      page,
+      sections,
+      raw,
+      localeOptions,
+      pageTheme(page, resolveThemeOption(options?.theme)),
+    ),
+    localeOptions === undefined,
   )
+}
 
 export type GetGlobalOptions = {
   /** The locale to read; needs `localization`. Without both, values are returned as stored. */
@@ -63,15 +75,15 @@ export const getGlobal = (
   sections: readonly SectionShape[],
   raw: unknown,
   options?: GetGlobalOptions,
-): GlobalContent =>
-  flattenGlobal(
+): GlobalContent => {
+  const localeOptions = localeOptionsOf(options)
+  return siteContent(
     global,
     sections,
-    raw,
-    options?.locale !== undefined && options.localization !== undefined
-      ? { locale: options.locale, localization: options.localization }
-      : undefined,
+    flattenGlobal(global, sections, raw, localeOptions),
+    localeOptions === undefined,
   )
+}
 
 /**
  * Next.js metadata for a page's SEO tab. Empty fields are left out so your layout's defaults apply.

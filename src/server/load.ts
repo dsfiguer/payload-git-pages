@@ -5,11 +5,12 @@ import type { Payload } from 'payload'
 
 import type { ResolvedOptions } from '../options.js'
 import { getRuntime } from '../runtime.js'
-import { flattenGlobal, flattenPage } from '../shared/content.js'
+import { flattenGlobal, flattenPage, parseContentBytes } from '../shared/content.js'
 import { parseJsonBytes } from '../shared/json.js'
 import { createLayout } from '../shared/layout.js'
 import { localeCodes, type LocaleOptions } from '../shared/locales.js'
 import { asObject } from '../shared/objects.js'
+import { siteContent } from '../shared/siteValues.js'
 import { pageTheme } from '../shared/theme.js'
 import type {
   DocumentKind,
@@ -97,10 +98,11 @@ const readLiveFile = async (
     }
     throw error
   }
-  const raw = parseJsonBytes(bytes)
+  const raw = parseContentBytes(bytes)
   if (raw === undefined) {
+    const problem = parseJsonBytes(bytes) === undefined ? 'JSON' : 'a page or global file'
     throw new Error(
-      `[@dsfiguer/payload-git-pages] ${file} is not JSON. Fix the file or restore it from git.`,
+      `[@dsfiguer/payload-git-pages] ${file} is not ${problem}. Fix the file or restore it from git.`,
     )
   }
   return raw
@@ -164,12 +166,17 @@ export const loadPage = async (args: LoadPageArgs): Promise<LoadedPage | null> =
   const { definition, draftShown, localeOptions, raw } = loaded
   return {
     content: await withDocuments({
-      content: flattenPage(
+      content: siteContent(
         definition,
         options.sections,
-        raw,
-        localeOptions,
-        pageTheme(definition, options.theme),
+        flattenPage(
+          definition,
+          options.sections,
+          raw,
+          localeOptions,
+          pageTheme(definition, options.theme),
+        ),
+        localeOptions === undefined,
       ),
       headers: args.draftHeaders,
       locale: localeOptions?.locale ?? null,
@@ -192,7 +199,12 @@ export const loadGlobal = async (args: LoadGlobalArgs): Promise<LoadedGlobal | n
   const { definition, draftShown, localeOptions, raw } = loaded
   return {
     content: await withDocuments({
-      content: flattenGlobal(definition, options.sections, raw, localeOptions),
+      content: siteContent(
+        definition,
+        options.sections,
+        flattenGlobal(definition, options.sections, raw, localeOptions),
+        localeOptions === undefined,
+      ),
       headers: args.draftHeaders,
       locale: localeOptions?.locale ?? null,
       page: definition,

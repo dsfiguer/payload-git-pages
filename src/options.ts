@@ -514,6 +514,22 @@ const resolveSections = (sections: GitPagesOptions['sections']): SectionDefiniti
   return sections
 }
 
+/**
+ * A section id is a path segment in Payload's form state. One that reads as a number (`2024`, `1e3`)
+ * would be taken for a row index there, and every section's values would be lost.
+ */
+const expectSectionId = (where: string, value: unknown): string => {
+  const id = expectSlug(where, value)
+  if (!Number.isNaN(Number(id))) {
+    throw optionError(
+      where,
+      `"${id}" reads as a number, which Payload's forms take for a row of a list`,
+      `Add a word, such as "section-${id}".`,
+    )
+  }
+  return id
+}
+
 const resolveSectionReferences = (
   where: string,
   references: readonly { id: string; type: string }[],
@@ -529,7 +545,7 @@ const resolveSectionReferences = (
       expectObject(referenceAt, reference, 'Pass { id, type }.'),
       validKeys.sectionReference,
     )
-    const id = expectSlug(`${referenceAt}.id`, reference.id)
+    const id = expectSectionId(`${referenceAt}.id`, reference.id)
     if (ids.includes(id)) {
       throw optionError(
         `${where}.sections`,

@@ -92,7 +92,12 @@ const patternMatches = (pattern: string, relative: string): boolean => {
   const anchored = pattern.includes('/')
   const subject = anchored ? relative : (relative.split('/').pop() ?? relative)
   const glob = anchored && pattern.startsWith('/') ? pattern.slice(1) : pattern
-  return new RegExp(`^${globSource(glob)}$`).test(subject)
+  try {
+    return new RegExp(`^${globSource(glob)}$`).test(subject)
+  } catch {
+    // A bracket range in the wrong order, such as `[z-a]`, matches nothing in git.
+    return false
+  }
 }
 
 /** The pattern at the start of a line and the rest of it; null for a blank line, a comment or a macro. */
@@ -127,7 +132,10 @@ const macrosOf = (files: readonly AttributesFile[]): Map<string, string> => {
     for (const rawLine of text.split(/\r?\n/)) {
       const line = rawLine.trim()
       if (line.startsWith('[attr]')) {
-        const [name = '', ...rest] = line.slice('[attr]'.length).trim().split(/[\t ]+/)
+        const [name = '', ...rest] = line
+          .slice('[attr]'.length)
+          .trim()
+          .split(/[\t ]+/)
         if (name !== '') {
           macros.set(name, rest.join(' '))
         }

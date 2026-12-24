@@ -157,10 +157,14 @@ const documentEndpoints = (kind: DocumentKind): Endpoint[] => {
       handler: route(['read'], async ({ deps, page, req, t }) => {
         const sha = req.routeParams?.sha
         const version = isCommitSha(sha) ? await getVersion(deps, page, sha) : null
-        return version
+        return version?.content
           ? Response.json(version)
           : Response.json(
-              { code: 'not-found', errors: {}, message: t('versionNotFound') },
+              {
+                code: 'not-found',
+                errors: {},
+                message: t(version ? 'versionUnreadable' : 'versionNotFound'),
+              },
               { status: 404 },
             )
       }),

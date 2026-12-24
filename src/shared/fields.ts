@@ -100,7 +100,7 @@ export const blankValue = (field: DataField): unknown => {
   }
 }
 
-const hasStaticDefault = (field: DataField): boolean =>
+export const hasStaticDefault = (field: DataField): boolean =>
   field.defaultValue !== undefined && typeof field.defaultValue !== 'function'
 
 /** A missing value's default: a static `defaultValue`, else an empty value of the field's type. */

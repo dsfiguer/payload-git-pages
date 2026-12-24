@@ -1,7 +1,7 @@
 import type { Endpoint } from 'payload'
 
 import { GitPagesError } from '../errors.js'
-import { formatSize, listMedia, readMedia, uploadImage } from '../pages/media.js'
+import { formatSize, isContentHashName, listMedia, readMedia, uploadImage } from '../pages/media.js'
 import { endpointPaths } from '../shared/routes.js'
 import { BOTH_KINDS, siteRoute } from './guard.js'
 import { hasUploadContentType, readBody } from './parse.js'
@@ -52,8 +52,9 @@ export const mediaEndpoints = (): Endpoint[] => [
         }
         return new Response(image.bytes.slice(), {
           headers: {
-            // Names are content hashes, so a name always means the same bytes.
-            'Cache-Control': 'private, max-age=31536000, immutable',
+            'Cache-Control': isContentHashName(image.filename)
+              ? 'private, max-age=31536000, immutable'
+              : 'private, no-cache',
             'Content-Type': image.contentType,
             'X-Content-Type-Options': 'nosniff',
           },

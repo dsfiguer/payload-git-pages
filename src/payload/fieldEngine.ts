@@ -4,7 +4,7 @@ import { beforeChangeTraverseFields, beforeValidateTraverseFields, createLocalRe
 import { isGitPagesError } from '../errors.js'
 import type { ResolvedOptions } from '../options.js'
 import { FIELDS_COLLECTION_SLUG } from '../shared/constants.js'
-import { flattenDocument } from '../shared/content.js'
+import { flattenDocument, unknownKeys } from '../shared/content.js'
 import {
   dataFields,
   type FieldError,
@@ -26,6 +26,7 @@ import { orderToStore } from '../shared/order.js'
 import { isReferenceField } from '../shared/references.js'
 import { seoFields } from '../shared/seo.js'
 import { documentTheme } from '../shared/theme.js'
+import { keepUnknownData } from '../shared/unknownData.js'
 import { checkValueShape, emptyRowCounts } from '../shared/valueShape.js'
 import { gitPagesEn, gitPagesT } from '../translations.js'
 import type { SiteDocument, StoredContent, Theme } from '../types.js'
@@ -346,7 +347,10 @@ export const createFieldEngine = (payload: Payload, options: ResolvedOptions): F
     if (merged.errors.length > 0) {
       return { errors: merged.errors, stored }
     }
-    const result: StoredContent = { sections: { ...stored.sections } }
+    const result: StoredContent = {
+      ...unknownKeys(page.kind, stored),
+      sections: { ...stored.sections },
+    }
     const mergedSections = asObject(merged.data.sections)
     const { localization } = payload.config
     for (const { id, type } of page.sections) {
@@ -355,10 +359,15 @@ export const createFieldEngine = (payload: Payload, options: ResolvedOptions): F
         const before = asObject(stored.sections[id])
         result.sections[id] = {
           ...before,
-          ...keepRemovedLocales(
+          ...keepUnknownData(
             definition.fields,
             before,
-            asObject(mergedSections[id]),
+            keepRemovedLocales(
+              definition.fields,
+              before,
+              asObject(mergedSections[id]),
+              localization,
+            ),
             localization,
           ),
         }
