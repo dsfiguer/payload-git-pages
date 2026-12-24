@@ -795,3 +795,277 @@ test('sections cannot be moved when the site does not follow the order', async (
   await expect(page.getByText('Checking the connection to the site…')).toBeHidden()
   await expect(movers).toHaveCount(0)
 })
+
+const MEDIA_UPLOADS = '**/api/git-pages/media'
+
+const uploadedImage = { height: 600, src: '/content-media/dev-hero.png', width: 1200 }
+
+const resume = (route: Route): Promise<void> => route.continue()
+
+/** Holds the requests to `url` until the returned function answers them. */
+const holdRequests = async (
+  page: Page,
+  url: RegExp | string,
+  answer: (route: Route) => Promise<void>,
+  isHeld: (route: Route) => boolean = () => true,
+): Promise<{ count: () => number; release: () => Promise<void> }> => {
+  const held: Route[] = []
+  await page.route(url, async (route) => {
+    if (isHeld(route)) {
+      held.push(route)
+    } else {
+      await route.fallback()
+    }
+  })
+  return {
+    count: () => held.length,
+    release: async () => {
+      // A request is dropped when its route is taken away, so answer first.
+      await Promise.all(held.map(answer))
+      await page.unroute(url)
+    },
+  }
+}
+
+const anImage = { name: 'photo.png', buffer: Buffer.from('image'), mimeType: 'image/png' }
+
+const answerUpload = (route: Route): Promise<void> => route.fulfill({ json: uploadedImage })
+
+/**
+ * Opens the editor from the list, with `from` changed to `to` in what the server sends it, such as
+ * a value no save would accept. Only a page loaded by the client can be changed: Next's dev
+ * client does not start in a document that Playwright answered.
+ */
+const openChangedEditor = async (page: Page, from: string, to: string): Promise<void> => {
+  await openEditor(page, '')
+  await page.route(
+    (url) => url.pathname === '/admin/site-pages/home',
+    async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ body: (await response.text()).replaceAll(from, to), response })
+    },
+  )
+  await page.getByRole('link', { name: 'Home', exact: true }).click()
+}
+
+test('Back from a restored version puts the saved content back in the form', async ({ page }) => {
+  const draft = `Draft ${Date.now()}`
+  await openEditor(page, 'home')
+  await headingField(page).fill(draft)
+  await page.getByRole('button', { name: 'Save draft' }).click()
+  await expect(page.getByRole('button', { name: 'Discard draft' })).toBeEnabled({ timeout: 60_000 })
+  try {
+    await page.getByRole('button', { name: /^Versions/ }).click()
+    await page.locator('.pb-versions__open').first().click()
+    await page.getByRole('button', { name: 'Restore this version' }).click()
+    const banner = page.locator('.pb-banner').getByRole('button', { name: 'Cancel' })
+    await expect(banner).toBeVisible({ timeout: 60_000 })
+    await expect(headingField(page)).toHaveValue('Welcome')
+
+    await page.evaluate(() => window.history.back())
+    await page.getByRole('button', { name: 'Leave anyway' }).click()
+
+    await expect(banner).toBeHidden({ timeout: 60_000 })
+    await expect(headingField(page)).toHaveValue(draft)
+    await expect(headingField(page)).toBeEnabled({ timeout: 60_000 })
+  } finally {
+    await removeDraft(page, 'home')
+  }
+})
+
+test('an uploaded image lands in its own row when the rows were moved meanwhile', async ({
+  page,
+}) => {
+  await openEditor(page, 'home')
+  const section = page.locator('[data-section-panel="services"]')
+  await section.locator('.collapsible__toggle').first().click()
+  const rows = section.locator('.array-field__row')
+  const upload = await holdRequests(page, MEDIA_UPLOADS, answerUpload)
+  await rows.first().locator('.collapsible__toggle').first().click()
+  await rows.first().locator('input[type="file"]').setInputFiles(anImage)
+  await expect.poll(upload.count).toBe(1)
+
+  await rows.first().locator('.array-actions__button').first().click()
+  await page.getByRole('button', { name: 'Move Down' }).filter({ visible: true }).click()
+  await expect(section.locator('input[name="sections.services.items.1.title"]')).toHaveValue(
+    'Design',
+  )
+  await upload.release()
+
+  await expect(rows.nth(1).locator('.pb-image__focal')).toBeVisible()
+  await expect(rows.first().locator('.pb-image__focal')).toHaveCount(0)
+})
+
+test('an image that arrives while a save runs is still an unsaved change', async ({ page }) => {
+  await openEditor(page, 'about-us')
+  await headingField(page).fill(`Draft ${Date.now()}`)
+  const upload = await holdRequests(page, MEDIA_UPLOADS, answerUpload)
+  const save = await holdRequests(page, '**/api/git-pages/pages/about-us/draft', (route) =>
+    route.continue(),
+  )
+  const intro = page.locator('[data-section-panel="intro"]')
+  await intro.locator('input[type="file"]').first().setInputFiles(anImage)
+  await expect.poll(upload.count).toBe(1)
+  const saveDraft = page.getByRole('button', { name: 'Save draft' })
+  await saveDraft.click()
+  await expect.poll(save.count).toBe(1)
+
+  await upload.release()
+  await expect(intro.locator('.pb-image__focal')).toBeVisible()
+  await save.release()
+  await expect(page.getByRole('button', { name: 'Discard draft' })).toBeEnabled({ timeout: 60_000 })
+
+  await expect(saveDraft).toBeEnabled()
+  await removeDraft(page, 'about-us')
+})
+
+test('an image value without a file is reported and can be removed', async ({ page }) => {
+  await openChangedEditor(page, '"src":"/content-media', '"old":"/content-media')
+  const field = page.locator('.field-type.image').first()
+
+  await expect(field.getByText('Choose an uploaded image.')).toBeVisible({ timeout: 60_000 })
+  await field.getByRole('button', { name: 'Remove' }).click()
+  await expect(field.getByText('Choose an uploaded image.')).toBeHidden()
+})
+
+test('a save that ends after the editor was left does not bring it back', async ({ page }) => {
+  await openEditor(page, 'home')
+  const answer = await page.request.get('/api/git-pages/globals/header/versions')
+  const { versions } = await answer.json()
+  await page.goto(`/admin/site-pages/home?version=${versions[0].id}`)
+  await headingField(page).fill(`Draft ${Date.now()}`)
+  const save = await holdRequests(page, '**/api/git-pages/pages/home/draft', (route) =>
+    route.continue(),
+  )
+  await page.getByRole('button', { name: 'Save draft' }).click()
+  await expect.poll(save.count).toBe(1)
+  await page.locator('.step-nav a[href$="/site-pages"]').click()
+  await page.getByRole('button', { name: 'Leave anyway' }).click()
+  await expect(page).toHaveURL(/\/admin\/site-pages\/?$/, { timeout: 60_000 })
+
+  await save.release()
+
+  await expect(page.getByText('Draft saved.')).toBeVisible({ timeout: 60_000 })
+  // Longer than a navigation the save would start needs to change the address.
+  await page.waitForTimeout(3000)
+  await expect(page).toHaveURL(/\/admin\/site-pages\/?$/)
+  await removeDraft(page, 'home')
+})
+
+test('fields are locked while another language loads', async ({ page }) => {
+  await openEditor(page, 'home')
+  await expect(headingField(page)).toBeEnabled({ timeout: 60_000 })
+  const spanish = await holdRequests(
+    page,
+    '**/admin/site-pages/home**',
+    (route) => route.continue(),
+    (route) => route.request().url().includes('locale=es'),
+  )
+  await page.locator('.pb-switch--menu').click()
+  await page
+    .locator('.popup-button-list__button', { has: page.locator('[data-locale="es"]') })
+    .filter({ visible: true })
+    .click()
+  await expect.poll(spanish.count).toBeGreaterThan(0)
+
+  await expect(headingField(page)).toBeDisabled()
+  await spanish.release()
+  await expect(page).toHaveURL(/locale=es/, { timeout: 60_000 })
+  await expect(headingField(page)).toBeEnabled({ timeout: 60_000 })
+})
+
+test('a time with a mistyped year is refused in the dialog', async ({ page }) => {
+  await openEditor(page, 'about-us')
+  await headingField(page).fill(`Scheduled ${Date.now()}`)
+  await page.getByRole('button', { name: 'Publish…' }).click()
+  await page.getByRole('radio', { name: 'Later' }).check()
+  await page.getByLabel('Publish at').fill('20266-01-01T09:00')
+  await page.getByRole('button', { name: 'Schedule', exact: true }).click()
+
+  const dialog = page.getByRole('dialog', { name: 'Publish this change' })
+  await expect(dialog.getByRole('alert')).toHaveText('Pick a time before the year 10000.')
+  await expect(dialog.getByLabel('Publish at')).toHaveValue('20266-01-01T09:00')
+})
+
+test('a click on a link inside a text being edited does not ask to leave', async ({ page }) => {
+  await openEditor(page, 'home')
+  await headingField(page).fill(`Unsaved ${Date.now()}`)
+  const text = page.locator('[contenteditable="true"]').first()
+  await expect(text).toBeVisible()
+
+  const stopped = await text.evaluate((element) => {
+    const link = document.createElement('a')
+    link.href = '/admin'
+    element.append(link)
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true })
+    // Judged before the text editor's own handler, which stops the browser from following it.
+    let asked = true
+    link.addEventListener('click', () => {
+      asked = false
+    })
+    link.dispatchEvent(click)
+    link.remove()
+    return asked
+  })
+
+  expect(stopped).toBe(false)
+  await expect(page.getByText('Leave without saving?')).toBeHidden()
+})
+
+test('the editor calls an unreadable page unreadable, as the list does', async ({ page }) => {
+  await openChangedEditor(page, '"status":"', '"status":"unreadable","was":"')
+
+  await expect(page.locator('.pb-doc-controls__meta li').first()).toHaveText('Unreadable', {
+    timeout: 60_000,
+  })
+})
+
+test('a page is never shown with the content of another one', async ({ page }) => {
+  await openEditor(page, 'home')
+  await page.route(sitePath('/about-us'), (route) =>
+    route.fulfill({ headers: { location: '/' }, status: 302 }),
+  )
+  await page.addInitScript(() => {
+    window.addEventListener('message', ({ data }) => {
+      if (data?.type === 'git-pages:content') {
+        document.documentElement.dataset.contentFor = data.target.slug
+      }
+    })
+  })
+  await page.goto('/admin/site-pages/about-us')
+  const site = page.frameLocator('iframe')
+  await expect(site.locator('html')).toHaveAttribute('data-content-for', 'about-us', {
+    timeout: 60_000,
+  })
+
+  // Longer than the page needs to render what it was sent.
+  await page.waitForTimeout(500)
+  await expect(site.locator('[data-section="services"]')).toBeVisible()
+})
+
+test('a save that ends while the next page still loads does not call the viewer back', async ({
+  page,
+}) => {
+  await openEditor(page, 'home')
+  const answer = await page.request.get('/api/git-pages/globals/header/versions')
+  const { versions } = await answer.json()
+  await page.goto(`/admin/site-pages/home?version=${versions[0].id}`)
+  await headingField(page).fill(`Draft ${Date.now()}`)
+  const save = await holdRequests(page, '**/api/git-pages/pages/home/draft', resume)
+  const list = await holdRequests(page, /\/admin\/site-pages(?:\?|$)/, resume)
+  await page.getByRole('button', { name: 'Save draft' }).click()
+  await expect.poll(save.count).toBe(1)
+  await page.locator('.step-nav a[href$="/site-pages"]').click()
+  await page.getByRole('button', { name: 'Leave anyway' }).click()
+  await expect.poll(list.count).toBeGreaterThan(0)
+
+  await save.release()
+  await expect(page.getByText('Draft saved.')).toBeVisible({ timeout: 60_000 })
+  await list.release()
+
+  await expect(page).toHaveURL(/\/admin\/site-pages\/?$/, { timeout: 60_000 })
+  // Longer than a navigation the save would start needs to change the address.
+  await page.waitForTimeout(3000)
+  await expect(page).toHaveURL(/\/admin\/site-pages\/?$/)
+  await removeDraft(page, 'home')
+})

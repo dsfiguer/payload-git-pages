@@ -134,7 +134,11 @@ function EditorBody({
   // (restore, discard, cancel restore) drops it whatever the form says.
   const [pageChange, setPageChange] = useState<{ order?: string[]; theme?: Theme }>({})
   const dropPageChange = useCallback((): void => setPageChange({}), [])
-  const { refresh, refreshing, urlWith } = useRefresh(initialState, dropPageChange)
+  const { onLeave, refresh, refreshing } = useRefresh(
+    initialState,
+    restoredFrom?.id ?? null,
+    dropPageChange,
+  )
   const [knownState, setKnownState] = useState(state)
   if (knownState !== state) {
     setKnownState(state)
@@ -258,14 +262,13 @@ function EditorBody({
     serverErrors,
     state,
     theme,
-    urlWith,
   })
   const busy = actions.saving || refreshing
 
   // The kept note and time are about the content these replace.
   const cancelRestore = (): void => {
     setPendingRequest(null)
-    refresh({ reload: true, url: urlWith(null) })
+    refresh({ reload: true, version: null })
   }
   const discard = (): Promise<void> => {
     setPendingRequest(null)
@@ -381,7 +384,7 @@ function EditorBody({
         }}
         staleAction={pendingRequest?.kind ?? 'publish'}
       />
-      <LeaveGuard active={!unchanged} />
+      <LeaveGuard active={!unchanged} onLeave={onLeave} />
 
       {view === 'versions' && (
         <VersionsView
@@ -397,7 +400,7 @@ function EditorBody({
             setModified(false)
             serverErrors.clear()
             setView('edit')
-            refresh({ reload: true, url: urlWith(id) })
+            refresh({ reload: true, version: id })
           }}
           page={page}
           previewUrl={previewUrl}

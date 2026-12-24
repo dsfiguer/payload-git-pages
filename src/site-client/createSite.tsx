@@ -97,7 +97,7 @@ export const createSite = <Sections extends readonly { slug: string }[]>({
     shownSections(sections).map(({ id }) => id)
 
   const Page = ({ children, content, page }: SitePageProps): ReactNode => {
-    const live = useLivePage(content, { allowedOrigins })
+    const live = useLivePage(content, { allowedOrigins, slug: page.slug })
     useConnectedSections(
       {
         kind: 'page',

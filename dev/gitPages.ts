@@ -35,6 +35,7 @@ const servicesList = defineSection({
         { name: 'title', type: 'text', localized: true, required: true },
         { name: 'description', type: 'textarea', localized: true },
         { name: 'featured', type: 'checkbox' },
+        imageField({ name: 'photo' }),
       ],
     },
     {

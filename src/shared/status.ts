@@ -28,7 +28,7 @@ export type PageStatus =
  * A draft's own status; `published` when there is none. A scheduled draft needs review when the
  * scheduler left it unpublished, or the live page changed after it was scheduled.
  */
-export const draftStatus = (draft: DraftState | null): PageStatus => {
+const draftStatus = (draft: DraftState | null): PageStatus => {
   if (!draft) {
     return 'published'
   }

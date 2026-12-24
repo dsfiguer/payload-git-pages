@@ -8,7 +8,7 @@ import type { SectionShape } from '../shared/fields.js'
 import { asObject } from '../shared/objects.js'
 import type { DraftState } from '../shared/status.js'
 import type { GitPagesKey } from '../translations.js'
-import type { SiteDocument, Theme } from '../types.js'
+import type { SiteDocument, StoredContent, Theme } from '../types.js'
 import { type ApiFailure, postJson, toastFailure, toastOffline, useApiUrls } from './api.js'
 import type { RestoredVersion } from './EditorBanners.js'
 import { formatWhen, useT } from './editorText.js'
@@ -42,7 +42,6 @@ type PageActionsInput = {
   state: PageState
   /** The page's light/dark setting as the form shows it; undefined on a page without one. */
   theme: Theme | undefined
-  urlWith: (version: null | string) => string
 }
 
 export type PageActions = {
@@ -90,7 +89,6 @@ export const usePageActions = ({
   serverErrors,
   state,
   theme,
-  urlWith,
 }: PageActionsInput): PageActions => {
   const t = useT()
   const urls = useApiUrls()
@@ -98,6 +96,8 @@ export const usePageActions = ({
   const [publishError, setPublishError] = useState<null | string>(null)
   const [saving, setSaving] = useState(false)
   const { dispatchFields, getData, getFields, setModified, setProcessing, setSubmitted } = useForm()
+
+  const readForm = (): StoredContent => pageFormValues(asObject(getData()), page, sectionShapes)
 
   /** The name of the hidden part a content path is in; undefined where its field is offered. */
   const hiddenNameOf = (path: string): string | undefined => {
@@ -155,13 +155,14 @@ export const usePageActions = ({
       return null
     }
     setSaving(true)
-    // Fields lock while the request runs, so nothing typed meanwhile is lost to setModified(false).
+    // Fields lock while the request runs, so what is saved is what the form shows.
     setProcessing(true)
     serverErrors.clear()
+    const sent = readForm()
     try {
       const result = await postJson<Data>(url, {
         data: {
-          ...pageFormValues(asObject(getData()), page, sectionShapes),
+          ...sent,
           order,
           ...(theme ? { theme } : {}),
         },
@@ -172,7 +173,8 @@ export const usePageActions = ({
         ...extra,
       })
       if (result.ok) {
-        setModified(false)
+        // An image upload that ends while the request runs still changes its locked field.
+        setModified(JSON.stringify(readForm()) !== JSON.stringify(sent))
         setSubmitted(false)
         return result.data
       }
@@ -189,7 +191,7 @@ export const usePageActions = ({
     }
     return null
   }
-  const afterSave = (): void => refresh(restoredFrom ? { url: urlWith(null) } : {})
+  const afterSave = (): void => refresh(restoredFrom ? { version: null } : {})
 
   /** Stores this locale's values as the page's draft; the live page is untouched. */
   const saveDraft = async (): Promise<void> => {
@@ -222,10 +224,17 @@ export const usePageActions = ({
   /** Stores the form, validated, as the draft to go live at `when` (a datetime-local value). */
   const schedule = async (note: string, when: string): Promise<boolean> => {
     closeDialog()
+    const time = new Date(when)
+    if (Number.isNaN(time.getTime())) {
+      // The browser's input takes a year of five digits, which no date can be read from.
+      setPublishError(t('publishAtTooFar'))
+      setPublishing(true)
+      return false
+    }
     const data = await send<{ draft: { publishAt: string; sha: string } }>(
       urls.schedule(page),
       'actionSchedule',
-      { note, publishAt: new Date(when).toISOString() },
+      { note, publishAt: time.toISOString() },
     )
     if (data) {
       afterSave()

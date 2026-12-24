@@ -145,6 +145,7 @@ export const gitPagesEn = {
   publish: 'Publish…',
   publishAt: 'Publish at',
   publishAtHelp: 'In your time zone, {{zone}}.',
+  publishAtTooFar: 'Pick a time before the year 10000.',
   publishChangedWhileRunning: 'A page changed while publishing. The next run will retry.',
   publishedGit: 'Published. The site updates when the host finishes rebuilding (a few minutes).',
   publishedLocal:
@@ -214,6 +215,7 @@ export const gitPagesEn = {
   versionNotInHistory: 'This version is not in the page history.',
   versions: 'Versions',
   versionSaved: 'Saved',
+  versionUnreadable: 'The page file of this version cannot be read.',
   versionsNoGit:
     "This server can't use Git, so it can't list versions. Install Git, and check that the server's user owns the repo.",
   versionsNoRepo:

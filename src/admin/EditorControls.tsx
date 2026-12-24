@@ -37,7 +37,7 @@ export function EditorControls({
       <ul className="pb-doc-controls__meta">
         <li>
           <strong>
-            <StatusText draft={state.draft} />
+            <StatusText draft={state.draft} status={state.status} />
           </strong>
         </li>
         {state.uncommitted && (

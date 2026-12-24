@@ -1,8 +1,17 @@
 'use client'
 
-import { ChevronIcon, Popup, PopupList, useConfig, useLocale, useTranslation } from '@payloadcms/ui'
+import {
+  ChevronIcon,
+  Popup,
+  PopupList,
+  useConfig,
+  useForm,
+  useFormProcessing,
+  useLocale,
+  useTranslation,
+} from '@payloadcms/ui'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation.js'
-import React, { useTransition } from 'react'
+import React, { useEffect, useTransition } from 'react'
 
 import { THEMES } from '../shared/theme.js'
 import type { Theme } from '../types.js'
@@ -23,6 +32,16 @@ export function LocaleSwitch(): React.JSX.Element | null {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const [switching, startSwitching] = useTransition()
+  const { setProcessing } = useForm()
+  const processing = useFormProcessing()
+  // Fields are read-only until the other language is there, so nothing typed meanwhile is lost.
+  useEffect(() => {
+    // Again when a save that was still running ends and unlocks them.
+    if (switching && !processing) {
+      setProcessing(true)
+    }
+  }, [processing, setProcessing, switching])
+  useEffect(() => (switching ? () => setProcessing(false) : undefined), [setProcessing, switching])
   const { localization } = config
   if (!localization) {
     return null

@@ -68,6 +68,7 @@ const ServicesList = ({ attributes, section }: SectionComponentProps<ServicesLis
         <li key={item.id ?? index} style={{ fontWeight: item.featured ? 700 : 400 }}>
           <h3>{item.title}</h3>
           {item.description && <p>{item.description}</p>}
+          <Image image={item.photo as ImageValue | null | undefined} />
         </li>
       ))}
     </ul>

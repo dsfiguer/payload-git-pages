@@ -8,7 +8,7 @@ import { useConnectedSections, useLivePage } from '@dsfiguer/payload-git-pages/s
 const sectionIds = ['hero']
 
 export const Home = ({ initial }: { initial: PageContent }) => {
-  const { sections } = useLivePage(initial)
+  const { sections } = useLivePage(initial, { slug: 'home' })
   useConnectedSections({ kind: 'page', sectionIds, slug: 'home' })
   const heading = sections.hero?.heading
   return (

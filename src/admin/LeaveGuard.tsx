@@ -29,7 +29,8 @@ const isSamePage = (href: string): boolean => {
 /**
  * Where a click would take the admin away from the page: another admin page, or another locale
  * (client-side navigations never fire `beforeunload`). Null for clicks that stay: the same
- * page or an anchor on it, new tabs, downloads, and other origins (`beforeunload` asks there).
+ * page or an anchor on it, new tabs, downloads, links in a text being edited, and other origins
+ * (`beforeunload` asks there).
  */
 const destinationOf = (event: MouseEvent): Destination | null => {
   const target = event.target instanceof Element ? event.target : null
@@ -42,6 +43,7 @@ const destinationOf = (event: MouseEvent): Destination | null => {
     !(anchor instanceof HTMLAnchorElement) ||
     anchor.target === '_blank' ||
     anchor.hasAttribute('download') ||
+    anchor.isContentEditable ||
     event.metaKey ||
     event.ctrlKey ||
     event.shiftKey
@@ -53,7 +55,14 @@ const destinationOf = (event: MouseEvent): Destination | null => {
 }
 
 /** Asks before leaving with unsaved changes, in Payload's confirmation modal. */
-export function LeaveGuard({ active }: { active: boolean }): React.JSX.Element {
+export function LeaveGuard({
+  active,
+  onLeave,
+}: {
+  active: boolean
+  /** Called when the viewer agrees to leave, before the next page loads. */
+  onLeave: () => void
+}): React.JSX.Element {
   const t = useT()
   const router = useRouter()
   const pathname = usePathname()
@@ -115,6 +124,7 @@ export function LeaveGuard({ active }: { active: boolean }): React.JSX.Element {
       return
     }
     leavingUntil.current = Date.now() + LEAVING_MS
+    onLeave()
     if ('entryKey' in held) {
       window.navigation.traverseTo(held.entryKey)
     } else if (held.element.isConnected) {

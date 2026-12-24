@@ -13,6 +13,9 @@ const localInputValue = (date: Date): string => {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+/** With a maximum, the browser stops the year at four digits. */
+const LATEST = '9999-12-31T23:59'
+
 type Timing = 'later' | 'now'
 
 /**
@@ -116,6 +119,7 @@ export function PublishDialog({
           <input
             aria-describedby={`${id}-when-help`}
             id={`${id}-when`}
+            max={LATEST}
             min={earliest}
             onChange={(event) => setWhen(event.target.value)}
             type="datetime-local"

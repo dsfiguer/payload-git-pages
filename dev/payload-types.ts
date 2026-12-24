@@ -327,6 +327,15 @@ export interface GitPagesField {
               title: string;
               description?: string | null;
               featured?: boolean | null;
+              photo?:
+                | {
+                    [k: string]: unknown;
+                  }
+                | unknown[]
+                | string
+                | number
+                | boolean
+                | null;
               id?: string | null;
             }[]
           | null;
@@ -513,6 +522,15 @@ export interface ServicesListSection {
         title: string;
         description?: string | null;
         featured?: boolean | null;
+        photo?:
+          | {
+              [k: string]: unknown;
+            }
+          | unknown[]
+          | string
+          | number
+          | boolean
+          | null;
         id?: string | null;
       }[]
     | null;
@@ -848,6 +866,7 @@ export interface GitPagesFieldsSelect<T extends boolean = true> {
                           title?: T;
                           description?: T;
                           featured?: T;
+                          photo?: T;
                           id?: T;
                         };
                     columns?: T;
@@ -984,6 +1003,7 @@ export interface ServicesListSectionSelect<T extends boolean = true> {
         title?: T;
         description?: T;
         featured?: T;
+        photo?: T;
         id?: T;
       };
   columns?: T;

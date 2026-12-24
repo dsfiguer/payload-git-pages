@@ -9,16 +9,20 @@ import {
   TextInput,
   useDrawerSlug,
   useField,
+  useForm,
   useModal,
 } from '@payloadcms/ui'
 import type { JSONFieldClientProps } from 'payload'
 import React, { useRef, useState } from 'react'
 
+import { NOT_AN_IMAGE_MESSAGE, toImageValue } from '../shared/images.js'
+import { isEmptyValue } from '../shared/objects.js'
 import type { ImageValue } from '../types.js'
 import { request, useApiUrls } from './api.js'
 import { useT } from './editorText.js'
 import { useMediaUrl } from './media.js'
 import { MediaDrawer } from './MediaDrawer.js'
+import { addressOf, pathOf } from './rowPath.js'
 
 const ACCEPT = 'image/jpeg,image/png,image/webp,image/avif,image/gif'
 
@@ -70,10 +74,15 @@ export const ImageField = ({
     errorMessage,
     setValue,
     showError,
-    value,
+    value: stored,
   } = useField<ImageValue | null>({
     potentiallyStalePath: path,
   })
+  // A file written by hand may hold a value without an image.
+  const storedImage = toImageValue(stored)
+  const value = storedImage?.src ? storedImage : null
+  const unusable = value === null && !isEmptyValue(stored)
+  const { dispatchFields, getFields, setModified } = useForm()
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string>()
@@ -83,8 +92,23 @@ export const ImageField = ({
   const locked = Boolean(readOnly) || formDisabled
   const disabled = busy || locked
 
-  const set = (next: Pick<ImageValue, 'height' | 'src' | 'width'>): void =>
-    setValue({ alt: '', focalX: null, focalY: null, ...next } satisfies ImageValue)
+  /**
+   * Returns how to store an image that takes a while to arrive. Payload mounts a moved row's
+   * fields anew at their new path, so the field is looked up again then; with its row gone, the
+   * image is dropped.
+   */
+  const storeLater = (): ((next: Pick<ImageValue, 'height' | 'src' | 'width'>) => void) => {
+    const address = addressOf(getFields(), path)
+    return (next) => {
+      const currentPath = pathOf(getFields(), address)
+      if (currentPath === null) {
+        return
+      }
+      const image: ImageValue = { alt: '', focalX: null, focalY: null, ...next }
+      setModified(true)
+      dispatchFields({ type: 'UPDATE', path: currentPath, value: image })
+    }
+  }
 
   const run = async (action: () => Promise<void>): Promise<void> => {
     setBusy(true)
@@ -104,6 +128,7 @@ export const ImageField = ({
         setFailure(t('imageTooLarge', { mb: megabytes(maxBytes) }))
         return
       }
+      const store = storeLater()
       const result = await request<{ height?: number; src?: string; width?: number }>(
         urls.media(),
         {
@@ -121,14 +146,15 @@ export const ImageField = ({
         setFailure(t('uploadFailed'))
         return
       }
-      set({ height: height ?? null, src, width: width ?? null })
+      store({ height: height ?? null, src, width: width ?? null })
     })
 
   const choose = (file: string): Promise<void> => {
     closeModal(drawerSlug)
     return run(async () => {
       const src = `${publicPath}/${file}`
-      set({ ...(await sizeOf(mediaUrl(src))), src })
+      const store = storeLater()
+      store({ ...(await sizeOf(mediaUrl(src))), src })
     })
   }
 
@@ -166,9 +192,9 @@ export const ImageField = ({
     >
       <FieldLabel label={field.label} path={path} required={field.required} />
       <FieldError
-        message={failure ?? errorMessage}
+        message={failure ?? (unusable ? NOT_AN_IMAGE_MESSAGE : errorMessage)}
         path={path}
-        showError={Boolean(failure) || showError}
+        showError={Boolean(failure) || unusable || showError}
       />
       <input
         accept={ACCEPT}
@@ -241,7 +267,7 @@ export const ImageField = ({
           >
             {t('chooseFromMedia')}
           </Button>
-          {value && (
+          {(value || unusable) && (
             <Button
               buttonStyle="secondary"
               disabled={locked}

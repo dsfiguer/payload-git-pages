@@ -4,7 +4,7 @@ import { useConfig, useTranslation } from '@payloadcms/ui'
 import { formatDate } from '@payloadcms/ui/shared'
 import React, { useMemo, useSyncExternalStore } from 'react'
 
-import { type DraftState, draftStatus } from '../shared/status.js'
+import type { DraftState, PageStatus } from '../shared/status.js'
 import { type GitPagesT, gitPagesT, STATUS_KEYS } from '../translations.js'
 
 /** The plugin's strings in the admin's language. */
@@ -60,13 +60,21 @@ export function WhenText({ date }: { date: string }): React.JSX.Element {
   return <time dateTime={date}>{hydrated ? formatWhen(date) : ''}</time>
 }
 
-/** The page's status: Published, Draft, Scheduled · time or Needs review. */
-export function StatusText({ draft }: { draft: DraftState | null }): React.ReactNode {
+/**
+ * The page's status: Published, Draft, Scheduled · time, Needs review or Unreadable. "Not
+ * committed" is an entry of its own beside it, so such a page is Published here.
+ */
+export function StatusText({
+  draft,
+  status,
+}: {
+  draft: DraftState | null
+  status: PageStatus
+}): React.ReactNode {
   const t = useT()
-  const status = draftStatus(draft)
   return status === 'scheduled' && draft?.publishAt
     ? withNodes(t('scheduledStatus'), { when: <WhenText date={draft.publishAt} /> })
-    : t(STATUS_KEYS[status])
+    : t(STATUS_KEYS[status === 'not-committed' ? 'published' : status])
 }
 
 /** Payload's live-preview toggle: an eye, struck through while the preview shows. */
