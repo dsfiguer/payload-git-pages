@@ -19,21 +19,29 @@ export { sectionAttrs } from '../shared/sectionAttrs.js'
 export type { LocaleOptions, ThemeOption }
 
 export type GetPageOptions = {
-  /** The locale to read; needs `localization`. Without both, values are returned as stored. */
+  /** The locale to read; needs `localization`, which may be false. Without both, values are returned as stored. */
   locale?: string
+  /** Payload's `localization`; false when the site has none. */
   localization?: Localization
   /** The plugin's `theme` option. With it on, the result has the page's `theme`. */
   theme?: ThemeOption
 }
 
-const localeOptionsOf = (options: GetGlobalOptions | undefined): LocaleOptions | undefined =>
-  options?.locale !== undefined && options.localization !== undefined
-    ? { locale: options.locale, localization: options.localization }
-    : undefined
+const localeOptionsOf = (
+  options: GetGlobalOptions | undefined,
+): LocaleOptions | false | undefined => {
+  const { locale, localization } = options ?? {}
+  if (localization === false) {
+    return locale === undefined ? false : { locale, localization }
+  }
+  return localization && locale !== undefined ? { locale, localization } : undefined
+}
 
 /**
  * One locale of a page; `raw` is the page's JSON file. With `options`, localized values are read
- * in `options.locale` with Payload's fallback rule; without, values are returned as stored.
+ * in `options.locale` with Payload's fallback rule; without, values are returned as stored. With
+ * `localization: false`, what was stored by language before is read in
+ * `options.locale` if given, else in the language with the most values.
  * Missing fields get their `defaultValue` or an empty value, and a value that does not fit its
  * field is read as one that does, or as empty. With `options.theme` (the plugin's
  * option) the result also has the page's `theme`: its stored value, else the default; pages with
@@ -61,8 +69,9 @@ export const getPage = (
 }
 
 export type GetGlobalOptions = {
-  /** The locale to read; needs `localization`. Without both, values are returned as stored. */
+  /** The locale to read; needs `localization`, which may be false. Without both, values are returned as stored. */
   locale?: string
+  /** Payload's `localization`; false when the site has none. */
   localization?: Localization
 }
 

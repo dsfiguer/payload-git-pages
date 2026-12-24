@@ -111,7 +111,8 @@ const readLiveFile = async (
 type LoadedDocument<Definition> = {
   definition: Definition
   draftShown: boolean
-  localeOptions: LocaleOptions | undefined
+  /** False without localization. */
+  localeOptions: LocaleOptions | false
   raw: unknown
 }
 
@@ -125,7 +126,7 @@ const loadDocument = async <Definition extends { slug: string }>(
     return null
   }
   const { localization } = payload.config
-  let localeOptions: LocaleOptions | undefined
+  let localeOptions: LocaleOptions | false = false
   if (localization) {
     const requested = locale ?? localization.defaultLocale
     const codes = localeCodes(localization)
@@ -176,10 +177,9 @@ export const loadPage = async (args: LoadPageArgs): Promise<LoadedPage | null> =
           localeOptions,
           pageTheme(definition, options.theme),
         ),
-        localeOptions === undefined,
       ),
       headers: args.draftHeaders,
-      locale: localeOptions?.locale ?? null,
+      locale: localeOptions ? localeOptions.locale : null,
       page: definition,
       payload: args.payload,
       sections: options.sections,
@@ -203,10 +203,9 @@ export const loadGlobal = async (args: LoadGlobalArgs): Promise<LoadedGlobal | n
         definition,
         options.sections,
         flattenGlobal(definition, options.sections, raw, localeOptions),
-        localeOptions === undefined,
       ),
       headers: args.draftHeaders,
-      locale: localeOptions?.locale ?? null,
+      locale: localeOptions ? localeOptions.locale : null,
       page: definition,
       payload: args.payload,
       sections: options.sections,

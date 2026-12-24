@@ -13,6 +13,7 @@ import type { SectionShape } from './fields.js'
 import { parseJsonBytes, stableStringify } from './json.js'
 import { convertLocalized, flattenData, type LocaleOptions } from './locales.js'
 import { asObject, isObject, type JsonObject, objectEntries } from './objects.js'
+import { readOneLanguage } from './oneLanguage.js'
 import { isOrder, shownOrder } from './order.js'
 import { seoFields, toSeo } from './seo.js'
 import { isTheme, type ResolvedTheme } from './theme.js'
@@ -36,23 +37,34 @@ export const parseContentBytes = (bytes: Uint8Array): JsonObject | undefined => 
  * Stored content in its stored shape: every stored section that is an object is kept, every
  * defined section is an object, and values of fields whose `localized` changed are converted.
  * A stored `theme` that is a theme is always kept, even where the page has no theme setting, so
- * turning the setting off and on again loses nothing; so are a stored `order` and unknown keys. A global has no `seo` and no `theme`. No
- * defaults are filled in; `flattenPage` does that for one locale.
+ * turning the setting off and on again loses nothing; so are a stored `order` and unknown keys. A
+ * global has no `seo` and no `theme`. No defaults are filled in; `flattenPage` does that for one
+ * locale. With `localization` false, values stored by language are read in one (see
+ * `readOneLanguage`), `preferredLanguage` if given; undefined leaves them.
  */
 export const normalizePage = (
   page: SiteDocument,
   sections: readonly SectionShape[],
   raw: unknown,
-  localization: Localization = false,
+  localization: Localization | undefined,
+  preferredLanguage?: string,
 ): StoredContent => {
   const root = asObject(raw)
   const stored = asObject(root.sections)
-  const out = objectEntries(stored)
-  for (const { id, type } of page.sections) {
-    const definition = sections.find((section) => section.slug === type)
-    if (definition) {
-      out[id] = convertLocalized(definition.fields, asObject(stored[id]), localization)
-    }
+  const defined = page.sections.flatMap(({ id, type }) => {
+    const definition = sections.find(({ slug }) => slug === type)
+    return definition ? [{ id, data: asObject(stored[id]), fields: definition.fields }] : []
+  })
+  const seoPart = { data: page.kind === 'page' ? asObject(root.seo) : {}, fields: seoFields }
+  const parts = [seoPart, ...defined]
+  const [seo = {}, ...sectionData] = (
+    localization === false
+      ? readOneLanguage(parts, preferredLanguage)
+      : parts.map(({ data }) => data)
+  ).map((data, index) => convertLocalized(parts[index]?.fields ?? [], data, localization ?? false))
+  const out = {
+    ...objectEntries(stored),
+    ...Object.fromEntries(defined.map(({ id }, index) => [id, sectionData[index] ?? {}])),
   }
   const order = isOrder(root.order) ? { order: root.order } : {}
   if (page.kind === 'global') {
@@ -62,24 +74,28 @@ export const normalizePage = (
     ...unknownKeys(page.kind, root),
     ...order,
     sections: out,
-    seo: convertLocalized(seoFields, asObject(root.seo), localization),
+    seo,
     ...(isTheme(root.theme) ? { theme: root.theme } : {}),
   }
 }
 
 export const serializeContent = (content: StoredContent): string => stableStringify(content)
 
+/** Null without localization: `normalizePage` has read the one language already. */
+const withLocales = (options: LocaleOptions | false | undefined): LocaleOptions | null =>
+  options && options.localization ? options : null
+
 const flattenSections = (
   page: Pick<SiteDocument, 'sections'>,
   sections: readonly SectionShape[],
   stored: StoredContent,
-  options: LocaleOptions | undefined,
+  options: LocaleOptions | false | undefined,
 ): PageContent['sections'] => {
   const out: PageContent['sections'] = { ...stored.sections }
   for (const { id, type } of page.sections) {
     const definition = sections.find((section) => section.slug === type)
     if (definition) {
-      out[id] = flattenData(definition.fields, asObject(stored.sections[id]), options ?? null)
+      out[id] = flattenData(definition.fields, asObject(stored.sections[id]), withLocales(options))
     }
   }
   return out
@@ -87,7 +103,8 @@ const flattenSections = (
 
 /**
  * One locale of a page; `raw` is the page's JSON file. With `options`, localized values are read
- * in `options.locale` with Payload's fallback rule; without, values are returned as stored.
+ * in `options.locale` with Payload's fallback rule; without, values are returned as stored. `false`
+ * is a site without localization: values stored by language are read in one.
  * Missing fields get their `defaultValue` or an empty value. With `theme` (the page's setting),
  * the result has the page's theme, else its default.
  */
@@ -95,19 +112,20 @@ export const flattenPage = (
   page: PageDefinition,
   sections: readonly SectionShape[],
   raw: unknown,
-  options?: LocaleOptions,
+  options?: LocaleOptions | false,
   theme: ResolvedTheme = null,
 ): PageContent => {
   const stored = normalizePage(
     { ...page, kind: 'page' },
     sections,
     raw,
-    options?.localization ?? false,
+    options ? options.localization : options,
+    options ? options.locale : undefined,
   )
   return {
     order: shownOrder(page, stored.order),
     sections: flattenSections(page, sections, stored, options),
-    seo: toSeo(flattenData(seoFields, asObject(stored.seo), options ?? null)),
+    seo: toSeo(flattenData(seoFields, asObject(stored.seo), withLocales(options))),
     ...(theme ? { theme: stored.theme ?? theme.defaultValue } : {}),
   }
 }
@@ -117,13 +135,14 @@ export const flattenGlobal = (
   global: GlobalDefinition,
   sections: readonly SectionShape[],
   raw: unknown,
-  options?: LocaleOptions,
+  options?: LocaleOptions | false,
 ): GlobalContent => {
   const stored = normalizePage(
     { ...global, kind: 'global' },
     sections,
     raw,
-    options?.localization ?? false,
+    options ? options.localization : options,
+    options ? options.locale : undefined,
   )
   return {
     order: shownOrder(global, stored.order),
@@ -136,7 +155,7 @@ export const flattenDocument = (
   page: SiteDocument,
   sections: readonly SectionShape[],
   raw: unknown,
-  options?: LocaleOptions,
+  options?: LocaleOptions | false,
   theme: ResolvedTheme = null,
 ): DocumentContent =>
   page.kind === 'global'

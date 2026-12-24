@@ -1,4 +1,4 @@
-import { imageField } from '@dsfiguer/payload-git-pages'
+import { imageField, type SectionDefinition } from '@dsfiguer/payload-git-pages'
 import { getPage, seoMetadata } from '@dsfiguer/payload-git-pages/site'
 import { createElement } from 'react'
 import { expect, test } from 'vitest'
@@ -223,4 +223,131 @@ test('the rows of a default value get the defaults of their own fields', () => {
   expect(getPage(page, shapes, { sections: {} }).sections.hero?.items).toEqual([
     { size: 'large', tags: [], title: 'First' },
   ])
+})
+
+test('with `localization: false` content stored by language is read in one', () => {
+  const shapes = [
+    {
+      slug: 'hero',
+      fields: [{ name: 'heading', type: 'text' as const, localized: true }],
+      label: 'Hero',
+    },
+  ]
+  const raw = { sections: { hero: { heading: { en: 'Hi', es: 'Hola' } } } }
+
+  expect(getPage(page, shapes, raw, { localization: false }).sections.hero?.heading).toBe('Hi')
+})
+
+const readUnlocalized = (fields: SectionDefinition['fields'], hero: Record<string, unknown>) =>
+  getPage(
+    page,
+    [{ slug: 'hero', fields, label: 'Hero' }],
+    { sections: { hero } },
+    {
+      localization: false,
+    },
+  ).sections.hero
+
+test('without localization only values stored by language are read as such', () => {
+  const data = { name: 'data', type: 'json' as const, localized: true }
+  const heading = { name: 'heading', type: 'text' as const, localized: true }
+  const words = { en: 'Hi', es: 'Hola' }
+  const card = {
+    name: 'card',
+    type: 'group' as const,
+    fields: [{ name: 'label', type: 'text' as const }],
+    localized: true,
+  }
+
+  // Nothing else is stored by language, so these may be the field's own keys.
+  expect(readUnlocalized([data, heading], { data: words, heading: 'Hi' })).toMatchObject({
+    data: words,
+  })
+  expect(readUnlocalized([data, heading], { data: words, heading: words })).toMatchObject({
+    data: 'Hi',
+  })
+  expect(
+    readUnlocalized([{ ...data, localized: false }, heading], { data: words, heading: words }),
+  ).toMatchObject({ data: words, heading: 'Hi' })
+  // `nav` is a language too, but `cta` is none.
+  expect(
+    readUnlocalized([card], { card: { cta: { label: 'Buy' }, nav: { label: 'Go' } } }),
+  ).toMatchObject({
+    card: { cta: { label: 'Buy' }, nav: { label: 'Go' } },
+  })
+  // A site may name its locales freely.
+  expect(readUnlocalized([heading], { heading: { us: 'Hi' } })).toMatchObject({ heading: 'Hi' })
+})
+
+const label = { name: 'label', type: 'text' as const }
+const richBody = (text: string) => ({ root: { children: [{ text }] } })
+
+test('a site that never had localization keeps objects whose keys are short words', () => {
+  const sizes = { lg: { label: 'L' }, sm: { label: 'S' } }
+
+  expect(
+    readUnlocalized(
+      [
+        { name: 'sizes', type: 'group', fields: [label] },
+        { name: 'body', type: 'richText' },
+      ],
+      { body: { alt: 'Photo', src: '/a.png' }, sizes },
+    ),
+  ).toMatchObject({ body: { alt: 'Photo', src: '/a.png' }, sizes })
+})
+
+test('keys that cannot be locales are not read as languages', () => {
+  const data = { description: { b: 2 }, label: { a: 1 } }
+
+  expect(
+    readUnlocalized(
+      [
+        { ...label, localized: true },
+        { name: 'data', type: 'json', localized: true },
+      ],
+      { data, label: { description: 'Long', href: '/x', label: 'Buy' } },
+    ),
+  ).toMatchObject({ data, label: '' })
+})
+
+test('without localization each kind of localized field is read in one language', () => {
+  const localized = true
+  const read = readUnlocalized(
+    [
+      { name: 'body', type: 'richText', localized },
+      imageField({ name: 'photo', localized }),
+      { name: 'tags', type: 'array', fields: [label], localized },
+      { name: 'card', type: 'group', fields: [{ ...label, localized }], localized },
+      { name: 'empty', type: 'group', fields: [label], localized },
+      { name: 'data', type: 'json', localized },
+    ],
+    {
+      body: { gb: richBody('Colour'), us: richBody('Color') },
+      card: { us: { label: { gb: 'Grey', us: 'Gray' } } },
+      data: { fr: 3, gb: 1, us: 2 },
+      empty: { gb: null, us: null },
+      photo: { us: image },
+      // Empty in the language read, so a save must not drop the only rows.
+      tags: { gb: [{ id: 'a', label: 'Kept' }], us: [] },
+    },
+  )
+
+  expect(read).toEqual({
+    body: richBody('Color'),
+    card: { label: 'Gray' },
+    data: 2,
+    empty: { label: '' },
+    photo: image,
+    tags: [{ id: 'a', label: 'Kept' }],
+  })
+})
+
+test('a site without localization can still ask for one of the stored languages', () => {
+  const heading = { name: 'heading', type: 'text' as const, localized: true }
+  const shapes = [{ slug: 'hero', fields: [heading], label: 'Hero' }]
+  const raw = { sections: { hero: { heading: { en: 'Hi', es: 'Hola' } } } }
+
+  expect(
+    getPage(page, shapes, raw, { locale: 'es', localization: false }).sections.hero?.heading,
+  ).toBe('Hola')
 })

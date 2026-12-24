@@ -40,6 +40,14 @@ const config = buildConfig({
           ],
         },
         { slug: 'home', label: 'Home', sections: [{ id: 'hero', type: 'hero' }] },
+        {
+          slug: 'news',
+          label: 'News',
+          sections: [
+            { id: 'hero', type: 'hero' },
+            { id: 'body', type: 'translated' },
+          ],
+        },
       ],
       rootDir,
       schedule: { secret: scheduleSecret },
@@ -50,6 +58,7 @@ const config = buildConfig({
             {
               name: 'heading',
               type: 'text',
+              localized: true,
               validate: (value: null | string | string[] | undefined): string | true => {
                 if (brokenHeading !== null && value === brokenHeading) {
                   throw new Error('The validation service is down')
@@ -67,6 +76,32 @@ const config = buildConfig({
             { name: 'items', type: 'array', fields: [{ name: 'title', type: 'text' }] },
           ],
           label: 'List',
+        },
+        {
+          slug: 'translated',
+          fields: [
+            { name: 'note', type: 'text' },
+            {
+              name: 'contact',
+              type: 'group',
+              fields: [{ name: 'phone', type: 'text' }],
+              localized: true,
+            },
+            {
+              name: 'rows',
+              type: 'array',
+              fields: [{ name: 'title', type: 'text', localized: true }],
+            },
+            {
+              name: 'cards',
+              type: 'array',
+              fields: [{ name: 'text', type: 'text' }],
+              localized: true,
+            },
+            { name: 'data', type: 'json', localized: true },
+            { name: 'link', type: 'group', fields: [{ name: 'label', type: 'text' }] },
+          ],
+          label: 'Translated',
         },
       ],
     }),
@@ -270,7 +305,7 @@ test.each([
     unreadable: true,
   })
   expect((await request('GET', '/pages')).body).toMatchObject({
-    pages: [{ slug: 'about' }, { slug: 'home', status: 'unreadable' }],
+    pages: [{ slug: 'about' }, { slug: 'home', status: 'unreadable' }, { slug: 'news' }],
   })
   await expect(loadPage({ payload, slug: 'home' })).rejects.toThrow(
     `[@dsfiguer/payload-git-pages] ${fileOf('home')} is not a page or global file. Fix the file or restore it from git.`,
@@ -495,4 +530,94 @@ test('only an image named by its content is cached for good', async () => {
 
   expect(await cacheOf(name)).toBe('private, max-age=31536000, immutable')
   expect(await cacheOf('logo.png')).toBe('private, no-cache')
+})
+
+/** A page saved while the site had languages, which this config no longer has. */
+const translatedNews = {
+  sections: {
+    body: {
+      cards: { en: [{ id: 'c', text: 'Card' }], es: [{ id: 'd', text: 'Tarjeta' }] },
+      contact: { en: { phone: '1' }, es: { fax: '3', phone: '2' } },
+      data: { en: { x: 1 }, es: { x: 2 } },
+      link: { cta: { label: 'Kept' }, label: 'Plain' },
+      // No longer localized either.
+      note: { en: 'Note', es: 'Nota' },
+      rows: [{ id: 'a', title: { en: 'First', es: 'Primero' } }],
+    },
+    hero: { heading: { es: 'Noticias' } },
+  },
+  seo: { description: { en: '', es: 'Todo' }, title: { en: 'News', es: 'Noticias' } },
+}
+
+const spanishNews = {
+  body: {
+    cards: [{ id: 'd', text: 'Tarjeta' }],
+    contact: { fax: '3', phone: '2' },
+    data: { x: 2 },
+    link: { cta: { label: 'Kept' }, label: 'Plain' },
+    note: 'Nota',
+    rows: [{ id: 'a', title: 'Primero' }],
+  },
+  hero: { heading: 'Noticias' },
+}
+
+test('without localization a page shows the stored language that has most of it', async () => {
+  await writePage('news', translatedNews)
+
+  const loaded = await loadPage({ payload, slug: 'news' })
+
+  expect(loaded?.content.sections).toEqual(spanishNews)
+  expect(loaded?.content.seo).toMatchObject({ description: 'Todo', title: 'Noticias' })
+})
+
+test('without localization a page stored by language can be edited and published', async () => {
+  await writePage('news', translatedNews)
+  const { body } = await request('GET', '/pages/news')
+  expect(body).toMatchObject({ content: { sections: spanishNews } })
+
+  const published = await request('POST', '/pages/news/publish', {
+    data: {
+      sections: { ...spanishNews, hero: { heading: 'Novedades' } },
+      seo: { title: 'Noticias' },
+    },
+    expectedDraftSha: body.draftSha,
+    expectedSha: body.sha,
+    note: '',
+  })
+
+  expect(published.status).toBe(200)
+  expect(await readJson(fileOf('news'))).toMatchObject({
+    sections: { ...spanishNews, hero: { heading: 'Novedades' } },
+    seo: { title: 'Noticias' },
+  })
+})
+
+test('without localization a field missing in the language shown has the value of another', async () => {
+  await writePage('news', {
+    sections: {
+      body: { note: { en: 'Note' }, rows: [{ id: 'a', title: { en: 'First', es: 'Primero' } }] },
+      hero: { heading: { en: 'News', es: 'Noticias' } },
+    },
+    seo: { title: { es: 'Noticias' } },
+  })
+
+  const loaded = await loadPage({ payload, slug: 'news' })
+
+  // Two values each: the first language by name.
+  expect(loaded?.content.sections).toMatchObject({
+    body: { note: 'Note', rows: [{ title: 'First' }] },
+    hero: { heading: 'News' },
+  })
+  expect(loaded?.content.seo.title).toBe('Noticias')
+})
+
+test('an object in a text field that was never stored by language is not read as one', async () => {
+  await writePage('news', {
+    sections: { body: { note: { alt: 'Text', url: '/news' } }, hero: { heading: 'News' } },
+  })
+
+  expect((await request('GET', '/pages/news')).body).toMatchObject({
+    content: { sections: { body: { note: { alt: 'Text', url: '/news' } } } },
+  })
+  expect((await loadPage({ payload, slug: 'news' }))?.content.sections.body?.note).toBe('')
 })

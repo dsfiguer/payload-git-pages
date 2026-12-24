@@ -54,7 +54,7 @@ export const fallbackChain = (localization: Localization, locale: string): strin
 const childNamesOf = (group: DataField): string[] =>
   dataFields(group.fields ?? []).map(({ name }) => name)
 
-const LOOKS_LIKE_LOCALE = /^[a-z]{2,3}(?:[-_][a-z0-9]+)*$/i
+export const LOOKS_LIKE_LOCALE: RegExp = /^[a-z]{2,3}(?:[-_][a-z0-9]+)*$/i
 
 /**
  * Whether an object with keys that are not locales of the config is still keyed by locale, some
@@ -135,7 +135,7 @@ export const isLocaleObject = (
  * Whether a localized field's value is no value: null, undefined, or `''` on a text or textarea
  * field. A group is an object even when nothing in it is set.
  */
-const isUnset = (field: DataField | undefined, value: unknown): boolean => {
+export const isUnset = (field: DataField | undefined, value: unknown): boolean => {
   if (value === null || value === undefined) {
     return true
   }
@@ -160,7 +160,11 @@ const isUnset = (field: DataField | undefined, value: unknown): boolean => {
  * and only by the first of the other locales in `chain` that is not null, undefined or `''`.
  * Unlike in Payload, `false` and `0` are inherited too, and a group with nothing set counts as null.
  */
-const readLocale = (field: DataField, byLocale: JsonObject, chain: readonly string[]): unknown => {
+export const readLocale = (
+  field: DataField,
+  byLocale: JsonObject,
+  chain: readonly string[],
+): unknown => {
   const [locale = '', ...fallbacks] = chain
   const own = byLocale[locale]
   if (!isUnset(field, own)) {

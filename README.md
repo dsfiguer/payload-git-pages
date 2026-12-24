@@ -491,7 +491,7 @@ Use this instead of `createSite` and `GitPage` when the site has its own rendere
 import { getPage } from '@dsfiguer/payload-git-pages/site'
 ```
 
-With localization, pass `{ locale, localization }` as the fourth argument. With the `theme` option, add `theme` to it. Relationship and upload values stay ids here, while the live preview sends documents. Use `loadPage` or `loadGlobal` to get documents in both.
+Pass `{ locale, localization }` as the fourth argument, with `localization` from the Payload config. With the `theme` option, add `theme` to it. Relationship and upload values stay ids here, while the live preview sends documents. Use `loadPage` or `loadGlobal` to get documents in both.
 
 Render the result in a client component:
 
@@ -680,6 +680,17 @@ Publish or discard open drafts first. A draft saved before the rename counts as 
 ### Remove a locale
 
 Remove it from `localization.locales`. Its values are ignored and stay in the page files, so adding the locale back restores them. A localized `json` field stored only for removed locales is the exception: its value cannot be told apart from plain JSON, so it is read as the default locale's value.
+
+### Turn localization off
+
+Remove `localization` from the Payload config. Pages stored in several languages are then read in one, by the site and the editor. The files do not say which language was the default, so the plugin takes the one with the most values in each page or global, and the first by code when several have as many. A value missing in that language, or a list empty in it, is read in the next one.
+
+- The files keep all languages until a page is next saved and published. That publish writes one language and drops the others.
+- The language is chosen again for each page, saved draft and old version. Before you publish a draft or restore a version, check its language if your translations are incomplete. To choose the language yourself, run a one-off script that replaces each object of languages in the files with the value you want.
+- Keep `localized: true` on the fields until every page is published again. A field without it is read in one language only if other fields of the page show which languages were used.
+- A localized `json` field is always read that way, because its value can look like a list of languages. A localized group is too, unless its languages have two-letter codes such as `en` or `pt-BR`.
+
+With `getPage` or `getGlobal`, pass `{ localization: false }`, and `locale` to choose the language. Without `localization` they return values as stored.
 
 ## Troubleshooting
 

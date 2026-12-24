@@ -29,7 +29,7 @@ export const unknownPaths = (
 ): string[] => {
   const codes = localeCodes(localization)
   const pathsIn = (field: DataField, value: unknown, fieldPath: string): string[] => {
-    if (field.localized && isLocaleObject(value, codes, field)) {
+    if (localization && field.localized && isLocaleObject(value, codes, field)) {
       return Object.values(value).flatMap((entry) =>
         pathsIn({ ...field, localized: false }, entry, fieldPath),
       )
@@ -82,7 +82,12 @@ export const keepUnknownData = (
     ...keepUnknownData(childFields, before, after, localization),
   })
   const keep = (field: DataField, before: unknown, after: unknown): unknown => {
-    if (field.localized && isLocaleObject(before, codes, field) && isObject(after)) {
+    if (
+      localization &&
+      field.localized &&
+      isLocaleObject(before, codes, field) &&
+      isObject(after)
+    ) {
       const plain = { ...field, localized: false }
       return Object.fromEntries(
         Object.entries(after).map(([code, entry]) => [code, keep(plain, before[code], entry)]),
