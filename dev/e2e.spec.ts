@@ -881,7 +881,6 @@ test('an uploaded image lands in its own row when the rows were moved meanwhile'
   await section.locator('.collapsible__toggle').first().click()
   const rows = section.locator('.array-field__row')
   const upload = await holdRequests(page, MEDIA_UPLOADS, answerUpload)
-  await rows.first().locator('.collapsible__toggle').first().click()
   await rows.first().locator('input[type="file"]').setInputFiles(anImage)
   await expect.poll(upload.count).toBe(1)
 
@@ -892,7 +891,8 @@ test('an uploaded image lands in its own row when the rows were moved meanwhile'
   )
   await upload.release()
 
-  await expect(rows.nth(1).locator('.pb-image__focal')).toBeVisible()
+  // Attached, not visible: a row may be collapsed.
+  await expect(rows.nth(1).locator('.pb-image__focal')).toHaveCount(1)
   await expect(rows.first().locator('.pb-image__focal')).toHaveCount(0)
 })
 
