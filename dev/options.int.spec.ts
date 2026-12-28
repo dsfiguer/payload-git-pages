@@ -284,3 +284,14 @@ test('the documented GitHub App and Enterprise Server recipe resolves', async ()
   expect(github?.branch).toBe('content')
   expect(typeof github?.token).toBe('function')
 })
+
+test('links to the page list as Pages in a Website group above the other nav groups', async () => {
+  const config = await build()
+
+  expect(config.admin.components?.beforeNavLinks).toEqual([
+    {
+      clientProps: { disabled: false, group: 'Website', label: 'Pages' },
+      path: '@dsfiguer/payload-git-pages/rsc#NavigationGroup',
+    },
+  ])
+})

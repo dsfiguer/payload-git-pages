@@ -11,7 +11,7 @@ import { buildPageFormState } from '../payload/formState.js'
 import { flattenDocument } from '../shared/content.js'
 import { createAdminUrls } from '../shared/routes.js'
 import type { SiteDocument } from '../types.js'
-import { groupLabelFor } from './groupLabel.js'
+import { navTextFor } from './navText.js'
 import { PageEditor, type PageEditorProps } from './PageEditor.js'
 import { sectionMetas } from './sectionMetas.js'
 import { AdminShell, noticeOrThrow, type ShellContext } from './shell.js'
@@ -106,7 +106,7 @@ const Editor = async ({
   } catch (error) {
     return noticeOrThrow(error, t)
   }
-  const listLabel = groupLabelFor(options.admin.groupLabel, req.i18n.language)
+  const listLabel = navTextFor(options.admin.label, req.i18n.language)
   return (
     <>
       <SetStepNav

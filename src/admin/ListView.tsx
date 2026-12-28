@@ -11,7 +11,7 @@ import type { PageStatus } from '../shared/status.js'
 import { type GitPagesT, STATUS_KEYS } from '../translations.js'
 import type { DocumentKind } from '../types.js'
 import { WhenText } from './editorText.js'
-import { groupLabelFor } from './groupLabel.js'
+import { navTextFor } from './navText.js'
 import { AdminShell, noticeOrThrow, type ShellContext } from './shell.js'
 
 import './list.css'
@@ -117,7 +117,7 @@ const Content = async ({
   }
   const unpublished = [...pages, ...globals].filter(({ status }) => status !== 'published').length
   const urls = createAdminUrls(req.payload.config.routes.admin)
-  const title = groupLabelFor(options.admin.groupLabel, req.i18n.language)
+  const title = navTextFor(options.admin.label, req.i18n.language)
   return (
     <div className="collection-list git-pages-list">
       <SetStepNav nav={[{ label: title }]} />

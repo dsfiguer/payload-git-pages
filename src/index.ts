@@ -1,7 +1,7 @@
 import type { Config } from 'payload'
 import { deepMergeSimple } from 'payload/shared'
 
-import { groupLabelFor } from './admin/groupLabel.js'
+import { navTextFor } from './admin/navText.js'
 import { createEndpoints } from './endpoints/index.js'
 import { type GitPagesOptions, resolveOptions } from './options.js'
 import { createSchemaCollection } from './payload/schemaCollection.js'
@@ -49,7 +49,7 @@ export type {
 const clientPaths = {
   imageField: componentPath('client', 'ImageField'),
   linkUrlField: componentPath('client', 'LinkUrlField'),
-  navLinks: componentPath('client', 'NavLinks'),
+  navGroup: componentPath('rsc', 'NavigationGroup'),
 }
 const viewPaths = {
   editor: componentPath('rsc', 'EditView'),
@@ -76,14 +76,15 @@ export const gitPages =
         ...config.admin,
         components: {
           ...components,
-          afterNavLinks: [
-            ...(components?.afterNavLinks ?? []),
+          beforeNavLinks: [
+            ...(components?.beforeNavLinks ?? []),
             {
               clientProps: {
                 disabled: options.disabled,
-                label: options.admin.groupLabel,
+                group: options.admin.group,
+                label: options.admin.label,
               },
-              path: clientPaths.navLinks,
+              path: clientPaths.navGroup,
             },
           ],
           views: {
@@ -107,7 +108,7 @@ export const gitPages =
             gitPagesList: {
               Component: viewPaths.list,
               exact: true,
-              meta: { title: groupLabelFor(options.admin.groupLabel, 'en') },
+              meta: { title: navTextFor(options.admin.label, 'en') },
               path: adminViewPaths.list,
             },
           },

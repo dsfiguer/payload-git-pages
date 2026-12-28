@@ -5,33 +5,26 @@ import { usePathname } from 'next/navigation.js'
 import React from 'react'
 
 import { createAdminUrls } from '../shared/routes.js'
-import { groupLabelFor } from './groupLabel.js'
+import { navTextFor } from './navText.js'
 
 /**
- * The sidebar's one link, to the page list. Props come from the `afterNavLinks` clientProps set
- * in src/index.ts (serializable only). Registered when the plugin is disabled too; it then shows
- * nothing.
+ * The sidebar link to the page list.
  */
 export function NavLinks({
-  disabled,
   label,
 }: {
-  disabled: boolean
   label: string | Record<string, string>
-}): React.JSX.Element | null {
+}): React.JSX.Element {
   const { config } = useConfig()
   const { i18n } = useTranslation()
   const pathname = usePathname()
-  if (disabled) {
-    return null
-  }
   const href = createAdminUrls(config.routes.admin).list()
   // The list and every editor page under it: the link is current on all of them.
   const isActive = pathname.startsWith(href) && ['/', undefined].includes(pathname[href.length])
   const content = (
     <>
       {isActive && <div className="nav__link-indicator" />}
-      <span className="nav__link-label">{groupLabelFor(label, i18n.language)}</span>
+      <span className="nav__link-label">{navTextFor(label, i18n.language)}</span>
     </>
   )
   return pathname === href ? (

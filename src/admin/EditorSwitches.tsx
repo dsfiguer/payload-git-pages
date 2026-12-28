@@ -16,7 +16,7 @@ import React, { useEffect, useTransition } from 'react'
 import { THEMES } from '../shared/theme.js'
 import type { Theme } from '../types.js'
 import { useT } from './editorText.js'
-import { groupLabelFor } from './groupLabel.js'
+import { navTextFor } from './navText.js'
 
 /**
  * Switches the admin's locale like Payload's own locale menu: the `locale` search param, so the
@@ -47,7 +47,7 @@ export function LocaleSwitch(): React.JSX.Element | null {
     return null
   }
   const labelOf = (locale: (typeof localization.locales)[number]): string =>
-    groupLabelFor(locale.label, i18n.language)
+    navTextFor(locale.label, i18n.language)
   const currentLocale = localization.locales.find(({ code }) => code === current?.code)
   const select = (code: string): void => {
     const params = new URLSearchParams(searchParams?.toString())

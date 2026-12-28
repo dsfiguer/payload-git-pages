@@ -160,8 +160,10 @@ export type ScheduleOptions = {
 }
 
 export type AdminOptions = {
-  /** Sidebar group label, or one label per admin language. Defaults to `Site pages`. */
-  groupLabel?: string | Record<string, string>
+  /** Sidebar group of the page list link, or one per admin language. Defaults to `Website`. */
+  group?: string | Record<string, string>
+  /** Sidebar link and title of the page list, or one per admin language. Defaults to `Pages`. */
+  label?: string | Record<string, string>
 }
 
 export type GitPagesOptions = {
@@ -230,7 +232,7 @@ export type ResolvedGlobal = GlobalDefinition & { previewPage: string }
 /** Stored on `config.custom.gitPages`. */
 export type ResolvedOptions = {
   access: AccessFunction | null
-  admin: { groupLabel: string | Record<string, string> }
+  admin: { group: string | Record<string, string>; label: string | Record<string, string> }
   contentDir: string
   disabled: boolean
   github: null | ResolvedGitHubOptions
@@ -267,7 +269,8 @@ const defaults = {
   branch: 'main',
   contentDir: 'content/pages',
   globalsDir: 'content/globals',
-  groupLabel: 'Site pages',
+  group: 'Website',
+  label: 'Pages',
   mediaDir: 'public/content-media',
   mediaMaxBytes: 10 * 1024 * 1024,
   mediaMaxWidth: 2400,
@@ -276,7 +279,7 @@ const defaults = {
 }
 
 const validKeys = {
-  admin: ['groupLabel'],
+  admin: ['group', 'label'],
   breakpoint: ['height', 'label', 'width'],
   github: ['apiUrl', 'author', 'branch', 'dir', 'repo', 'skipCi', 'token'],
   global: ['label', 'previewPage', 'reorder', 'sections', 'slug'],
@@ -311,7 +314,7 @@ const validKeys = {
 
 /** Options of the previous API, so a rename gets a direct hint. */
 const renamedOptions: Record<string, string> = {
-  adminGroupLabel: 'admin.groupLabel',
+  adminGroupLabel: 'admin.label',
   git: 'github',
   livePreviewURL: 'preview.url',
   maxImageSize: 'media.maxBytes',
@@ -984,28 +987,34 @@ const isLabelMap = (value: unknown): value is Record<string, string> =>
   Object.keys(value).length > 0 &&
   Object.values(value).every((label) => typeof label === 'string' && label.trim() !== '')
 
-const resolveGroupLabel = (value: unknown): string | Record<string, string> => {
-  if (typeof value === 'string' && value.trim() !== '') {
-    return value
+const resolveNavText = (
+  option: 'group' | 'label',
+  value: unknown,
+): string | Record<string, string> => {
+  if (value === undefined) {
+    return defaults[option]
   }
-  if (isLabelMap(value)) {
+  if ((typeof value === 'string' && value.trim() !== '') || isLabelMap(value)) {
     return value
   }
   throw optionError(
-    'admin.groupLabel',
+    `admin.${option}`,
     `expected a non-empty string or an object of strings per language, received ${describe(value)}`,
-    "Example: 'Site pages' or { en: 'Site pages', de: 'Seiten' }.",
+    "Example: 'Pages' or { en: 'Pages', de: 'Seiten' }.",
   )
 }
 
 const resolveAdmin = (admin: AdminOptions | undefined): ResolvedOptions['admin'] => {
-  if (admin === undefined) {
-    return { groupLabel: defaults.groupLabel }
+  if (admin !== undefined) {
+    rejectUnknownKeys(
+      'admin',
+      expectObject('admin', admin, 'Pass { group, label }.'),
+      validKeys.admin,
+    )
   }
-  rejectUnknownKeys('admin', expectObject('admin', admin, 'Pass { groupLabel }.'), validKeys.admin)
   return {
-    groupLabel:
-      admin.groupLabel === undefined ? defaults.groupLabel : resolveGroupLabel(admin.groupLabel),
+    group: resolveNavText('group', admin?.group),
+    label: resolveNavText('label', admin?.label),
   }
 }
 
