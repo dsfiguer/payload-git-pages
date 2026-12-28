@@ -220,6 +220,10 @@ Same behaviour, new look: a centred dialog in Payload's modal style, with a head
 - Moving is an unsaved change like any other: draft, publish, schedule, discard, restore and the leave guard cover it. Versions show it as `Section order`, with the labels before and after.
 - Not covered: adding, removing or duplicating sections in the admin.
 
+## 3i. Changed fields are highlighted (owner, 2026-12-28)
+
+Fields whose form value differs from the live file, in the edited language, are tinted; their sections are labelled "Changed" and the SEO tab gets a dot. A line above the fields says what the tint means. List items match by `id`: an added item is tinted, a removal or move tints the list. Order and theme are not marked. Without a readable live file nothing is marked. `PageState.published` carries the live content.
+
 ## 4. Error messages
 
 Option errors, form `[@dsfiguer/payload-git-pages] <option>: <problem>. <fix>`:

@@ -1069,3 +1069,26 @@ test('a save that ends while the next page still loads does not call the viewer 
   await expect(page).toHaveURL(/\/admin\/site-pages\/?$/)
   await removeDraft(page, 'home')
 })
+
+test('fields that differ from the published page are highlighted', async ({ page }) => {
+  await openEditor(page, 'home')
+  const heading = `Highlight ${Date.now()}`
+  await headingField(page).fill(heading)
+  await page.getByRole('button', { name: 'Publish…' }).click()
+  await page.getByRole('button', { name: 'Publish now' }).click()
+  const wrapper = page.locator('.git-pages-editor .field-type.text', {
+    has: page.locator('#field-sections__hero__heading'),
+  })
+  const key = page.getByText('Highlighted fields differ from the published page.')
+  await expect(key).toBeHidden()
+  await expect(wrapper).toHaveCSS('box-shadow', 'none')
+
+  await headingField(page).fill(`${heading} edited`)
+  await expect(key).toBeVisible()
+  await expect(wrapper).not.toHaveCSS('box-shadow', 'none')
+  await page.getByRole('button', { name: 'Save draft' }).click()
+  await page.reload()
+  await expect(wrapper).not.toHaveCSS('box-shadow', 'none')
+
+  await removeDraft(page, 'home')
+})

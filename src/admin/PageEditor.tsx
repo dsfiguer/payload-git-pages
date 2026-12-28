@@ -14,6 +14,7 @@ import {
   EditorConfirmations,
   STALE_MODAL,
 } from './ConfirmModals.js'
+import { ChangeHighlights } from './ChangeHighlights.js'
 import { ConnectionNotices } from './ConnectionNotices.js'
 import { EditorBanners, type RestoredVersion } from './EditorBanners.js'
 import { EditorControls } from './EditorControls.js'
@@ -416,6 +417,15 @@ function EditorBody({
         hidden={view !== 'edit'}
       >
         <PageForm
+          changes={
+            <ChangeHighlights
+              locale={locale}
+              page={page}
+              published={state.published}
+              sectionShapes={sectionShapes}
+              values={values}
+            />
+          }
           editable={editable}
           hiddenIds={new Set(hiddenSections.keys())}
           notice={

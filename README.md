@@ -466,6 +466,10 @@ layout: ThemedMain,
 
 `content` is the live content, so the preview follows the theme switch. Globals are wrapped only when they are children of `GitPage`.
 
+### See what a draft changes
+
+The editor tints each field that differs from the published page, including edits that are not saved yet, and marks its section "Changed". In a list, an added item is tinted, and the list itself when an item was removed or moved. It compares the language you are editing. The section order and the theme are not marked. A page that was never published has nothing to compare with.
+
 ### Show saved drafts
 
 The preview's new-window button opens the page with `?draft=1`. Pass the request's headers as `draftHeaders` when that parameter is set, as the page in step 4 does:

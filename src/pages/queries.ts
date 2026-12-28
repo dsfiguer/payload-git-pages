@@ -39,6 +39,8 @@ export type PageState = {
    * Kept in the file.
    */
   orphaned: string[]
+  /** The live page, every locale, to compare with; null without a readable live file. */
+  published: null | StoredContent
   /** The live file's blob sha; null when there is none. Sent back. */
   sha: null | string
   status: PageStatus
@@ -121,6 +123,10 @@ export const loadPage = async (deps: PageDeps, page: SiteDocument): Promise<Page
     draftSha: stored.sha,
     draftUnreadable,
     orphaned: orphanedPaths(page, options.sections, content, deps.localization),
+    published:
+      live.sha === null || live.unreadable
+        ? null
+        : normalizePage(page, options.sections, live.raw, deps.localization),
     sha: live.sha,
     status: pageStatus({
       draft,

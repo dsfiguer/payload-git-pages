@@ -729,3 +729,11 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Says what the tint on changed fields means. */
+.pb-changes-key {
+  border-inline-start: 4px solid var(--theme-warning-500);
+  color: var(--theme-elevation-800);
+  margin: 0 0 var(--base);
+  padding-inline-start: calc(var(--base) / 2);
+}

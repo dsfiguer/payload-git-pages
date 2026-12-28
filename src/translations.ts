@@ -66,6 +66,8 @@ export const gitPagesEn = {
   diffChanged: 'changed',
   diffItem: 'Item {{n}} ({{status}})',
   diffRemoved: 'removed',
+  changedBadge: 'Changed',
+  changedKey: 'Highlighted fields differ from the published page.',
   discardConfirm: "Discard this draft? It can't be undone.",
   discardConfirmUnsaved:
     "Discard this draft? It can't be undone, and your unsaved changes are lost too.",

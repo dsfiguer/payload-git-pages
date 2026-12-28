@@ -28,6 +28,7 @@ const TABS: readonly EditorTab[] = ['content', 'seo']
  * Sections are moved by a drag handle, which also takes the up and down arrow keys, or a menu.
  */
 export function PageForm({
+  changes,
   editable,
   hiddenIds,
   notice,
@@ -43,6 +44,8 @@ export function PageForm({
   tab,
   values,
 }: {
+  /** The key and styles for fields that differ from the published page. */
+  changes: React.ReactNode
   /** Whether fields are offered at all. */
   editable: boolean
   /** Sections not offered. */
@@ -159,6 +162,7 @@ export function PageForm({
       {notice}
       {mounted.form && (
         <div hidden={!editable}>
+          {changes}
           {tabbed && (
             <div className="pb-tabs" ref={tabList} role="tablist">
               {TABS.map((name) => (
