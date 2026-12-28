@@ -8,7 +8,7 @@ import type { SectionShape } from '../shared/fields.js'
 import { asObject } from '../shared/objects.js'
 import type { DraftState } from '../shared/status.js'
 import type { GitPagesKey } from '../translations.js'
-import type { SiteDocument, StoredContent, Theme } from '../types.js'
+import type { SiteDocument, StoredContent } from '../types.js'
 import { type ApiFailure, postJson, toastFailure, toastOffline, useApiUrls } from './api.js'
 import type { RestoredVersion } from './EditorBanners.js'
 import { formatWhen, useT } from './editorText.js'
@@ -41,7 +41,6 @@ type PageActionsInput = {
   serverErrors: ServerErrors
   state: PageState
   /** The page's light/dark setting as the form shows it; undefined on a page without one. */
-  theme: Theme | undefined
 }
 
 export type PageActions = {
@@ -88,7 +87,6 @@ export const usePageActions = ({
   seoOffered,
   serverErrors,
   state,
-  theme,
 }: PageActionsInput): PageActions => {
   const t = useT()
   const urls = useApiUrls()
@@ -164,7 +162,6 @@ export const usePageActions = ({
         data: {
           ...sent,
           order,
-          ...(theme ? { theme } : {}),
         },
         expectedDraftSha: state.draftSha,
         expectedSha: state.sha,

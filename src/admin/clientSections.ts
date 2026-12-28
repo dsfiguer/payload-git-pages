@@ -8,7 +8,7 @@ import { FIELDS_COLLECTION_SLUG } from '../shared/constants.js'
 import { flattenDocument } from '../shared/content.js'
 import type { SectionShape } from '../shared/fields.js'
 import { siteContent } from '../shared/siteValues.js'
-import type { DocumentContent, Localization, SiteDocument, StoredContent, Theme } from '../types.js'
+import type { DocumentContent, Localization, SiteDocument, StoredContent } from '../types.js'
 import type { SectionMeta } from './sectionMetas.js'
 
 /** The fields inside the group named `name`; empty when there is none. */
@@ -55,13 +55,11 @@ export const useLocalization = (): Localization => {
 
 /**
  * `stored` (all locales) as the site reads it in the admin's current locale, with fallback.
- * `themeDefault` is set on a page with a light/dark setting; the content then has its `theme`.
  */
 export const usePageContent = (
   page: SiteDocument,
   metas: readonly SectionMeta[],
   stored: StoredContent,
-  themeDefault: Theme | undefined,
 ): DocumentContent => {
   const shapes = useSectionShapes(page, metas)
   const localization = useLocalization()
@@ -76,10 +74,9 @@ export const usePageContent = (
           shapes,
           stored,
           localization && locale ? { locale, localization } : undefined,
-          themeDefault ? { defaultValue: themeDefault } : null,
         ),
         !localization,
       ),
-    [page, shapes, stored, localization, locale, themeDefault],
+    [page, shapes, stored, localization, locale],
   )
 }

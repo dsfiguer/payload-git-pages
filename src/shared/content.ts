@@ -16,8 +16,8 @@ import { asObject, isObject, type JsonObject, objectEntries } from './objects.js
 import { readOneLanguage } from './oneLanguage.js'
 import { isOrder, shownOrder } from './order.js'
 import { seoFields, toSeo } from './seo.js'
-import { isTheme, type ResolvedTheme } from './theme.js'
 
+// A page's `theme` was stored by earlier versions: known, so it is dropped rather than reported.
 const KNOWN_KEYS: Record<DocumentKind, readonly string[]> = {
   global: ['order', 'sections'],
   page: ['order', 'sections', 'seo', 'theme'],
@@ -36,9 +36,8 @@ export const parseContentBytes = (bytes: Uint8Array): JsonObject | undefined => 
 /**
  * Stored content in its stored shape: every stored section that is an object is kept, every
  * defined section is an object, and values of fields whose `localized` changed are converted.
- * A stored `theme` that is a theme is always kept, even where the page has no theme setting, so
- * turning the setting off and on again loses nothing; so are a stored `order` and unknown keys. A
- * global has no `seo` and no `theme`. No defaults are filled in; `flattenPage` does that for one
+ * A stored `order` and unknown keys are kept. A global has no `seo`. No defaults are filled in;
+ * `flattenPage` does that for one
  * locale. With `localization` false, values stored by language are read in one (see
  * `readOneLanguage`), `preferredLanguage` if given; undefined leaves them.
  */
@@ -75,7 +74,6 @@ export const normalizePage = (
     ...order,
     sections: out,
     seo,
-    ...(isTheme(root.theme) ? { theme: root.theme } : {}),
   }
 }
 
@@ -105,15 +103,13 @@ const flattenSections = (
  * One locale of a page; `raw` is the page's JSON file. With `options`, localized values are read
  * in `options.locale` with Payload's fallback rule; without, values are returned as stored. `false`
  * is a site without localization: values stored by language are read in one.
- * Missing fields get their `defaultValue` or an empty value. With `theme` (the page's setting),
- * the result has the page's theme, else its default.
+ * Missing fields get their `defaultValue` or an empty value.
  */
 export const flattenPage = (
   page: PageDefinition,
   sections: readonly SectionShape[],
   raw: unknown,
   options?: LocaleOptions | false,
-  theme: ResolvedTheme = null,
 ): PageContent => {
   const stored = normalizePage(
     { ...page, kind: 'page' },
@@ -126,7 +122,6 @@ export const flattenPage = (
     order: shownOrder(page, stored.order),
     sections: flattenSections(page, sections, stored, options),
     seo: toSeo(flattenData(seoFields, asObject(stored.seo), withLocales(options))),
-    ...(theme ? { theme: stored.theme ?? theme.defaultValue } : {}),
   }
 }
 
@@ -150,14 +145,13 @@ export const flattenGlobal = (
   }
 }
 
-/** `flattenPage` or `flattenGlobal`, by the document's kind; a global ignores `theme`. */
+/** `flattenPage` or `flattenGlobal`, by the document's kind. */
 export const flattenDocument = (
   page: SiteDocument,
   sections: readonly SectionShape[],
   raw: unknown,
   options?: LocaleOptions | false,
-  theme: ResolvedTheme = null,
 ): DocumentContent =>
   page.kind === 'global'
     ? flattenGlobal(page, sections, raw, options)
-    : flattenPage(page, sections, raw, options, theme)
+    : flattenPage(page, sections, raw, options)

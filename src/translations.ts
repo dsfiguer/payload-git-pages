@@ -67,7 +67,7 @@ export const gitPagesEn = {
   diffItem: 'Item {{n}} ({{status}})',
   diffRemoved: 'removed',
   changedBadge: 'Changed',
-  changedKey: 'Highlighted fields differ from the published page.',
+  changedKey: 'Highlights show what differs from the published page.',
   discardConfirm: "Discard this draft? It can't be undone.",
   discardConfirmUnsaved:
     "Discard this draft? It can't be undone, and your unsaved changes are lost too.",
@@ -113,6 +113,7 @@ export const gitPagesEn = {
   name: 'Name',
   no: 'No',
   noChanges: 'No changes to save.',
+  movedBadge: 'Moved, was {{n}}',
   noDifferences: 'No differences.',
   noImage: 'No image',
   noImages: 'No images uploaded yet.',
@@ -194,10 +195,6 @@ export const gitPagesEn = {
   statusNeedsReview: 'Needs review',
   statusPublished: 'Published',
   stay: 'Stay on this page',
-  themeDark: 'Dark',
-  themeDefault: 'Default',
-  themeLabel: 'Theme',
-  themeLight: 'Light',
   unauthorized: 'Unauthorized',
   unreadableDraft:
     "This page's draft file can't be read. Save draft replaces it; Discard draft removes it.",

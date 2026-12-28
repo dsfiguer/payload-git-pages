@@ -256,8 +256,7 @@ export type DiffOptions = {
 /**
  * Changes from `before` to `after` (stored, all locales). With `options.locale`, both are read in
  * that locale (no fallback) and labels carry no locale; without, localized fields compare per
- * locale, labelled `Heading (es)`. A change of the sections' order is an entry `Section order`; one of the page's `theme` is a last entry labelled `Theme`;
- * a page that stored none shows as `Default`. `t` and `language` word
+ * locale, labelled `Heading (es)`. A change of the sections' order is a last entry `Section order`. `t` and `language` word
  * the labels and values. A changed `relationship` or `upload` shows `documentTitle`, else the id.
  */
 export const diffPage = (
@@ -316,7 +315,7 @@ export const diffPage = (
   if (seoChanges.length) {
     diffs.push({ id: 'seo', changes: seoChanges, label: t('seo') })
   }
-  diffs.push(...diffOrder(page, sections, before, after, t), ...diffTheme(before, after, t))
+  diffs.push(...diffOrder(page, sections, before, after, t))
   return diffs
 }
 
@@ -381,32 +380,6 @@ const diffOrder = (
             },
           ],
           label: t('sectionOrder'),
-        },
-      ]
-
-const themeText = (theme: StoredContent['theme'], t: GitPagesT): string => {
-  if (!theme) {
-    return t('themeDefault')
-  }
-  return t(theme === 'light' ? 'themeLight' : 'themeDark')
-}
-
-const diffTheme = (before: StoredContent, after: StoredContent, t: GitPagesT): SectionDiff[] =>
-  before.theme === after.theme
-    ? []
-    : [
-        {
-          id: 'theme',
-          changes: [
-            {
-              after: themeText(after.theme, t),
-              before: themeText(before.theme, t),
-              kind: 'value',
-              label: t('themeLabel'),
-              path: 'theme',
-            },
-          ],
-          label: t('themeLabel'),
         },
       ]
 

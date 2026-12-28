@@ -11,7 +11,7 @@ const validOptions: GitPagesOptions = {
 }
 
 const validOptionList =
-  'Valid options: access, admin, contentDir, disabled, github, globals, globalsDir, hooks, links, media, pages, preview, rootDir, schedule, sections, theme.'
+  'Valid options: access, admin, contentDir, disabled, github, globals, globalsDir, hooks, links, media, pages, preview, rootDir, schedule, sections.'
 
 const build = (overrides: Record<string, unknown> = {}) =>
   buildConfig({

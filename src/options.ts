@@ -8,7 +8,6 @@ import { dataFields } from './shared/fields.js'
 import { interfaceNameOf } from './shared/interfaceName.js'
 import { DRAFTS_FOLDER } from './shared/layout.js'
 import { isObject, kindOf } from './shared/objects.js'
-import { isTheme, pageHasTheme, type ResolvedTheme, type ThemeOption } from './shared/theme.js'
 import type {
   Author,
   DocumentKind,
@@ -16,11 +15,8 @@ import type {
   PageDefinition,
   PreviewBreakpoint,
   SectionDefinition,
-  Theme,
 } from './types.js'
 
-export { pageHasTheme }
-export type { ThemeOption }
 
 export type AccessAction = 'edit' | 'publish' | 'read'
 
@@ -213,11 +209,6 @@ export type GitPagesOptions = {
   schedule?: ScheduleOptions
   /** Section types the pages are built from. */
   sections: SectionDefinition[]
-  /**
-   * Gives every page a light/dark setting, switched at the top of the editor; `true` means
-   * `{ defaultValue: 'light' }`. Defaults to off; a page can opt out with `pages[].theme`.
-   */
-  theme?: ThemeOption
 }
 
 export type ResolvedHooks = { afterPublish: AfterPublishFunction | null }
@@ -250,7 +241,6 @@ export type ResolvedOptions = {
   rootDir: null | string
   schedule: null | ScheduleOptions
   sections: SectionDefinition[]
-  theme: ResolvedTheme
 }
 
 export const optionError = (option: string, problem: string, fix: string): Error =>
@@ -301,15 +291,13 @@ const validKeys = {
     'rootDir',
     'schedule',
     'sections',
-    'theme',
   ],
   links: ['extra', 'pageUrl'],
-  page: ['label', 'reorder', 'sections', 'slug', 'theme'],
+  page: ['label', 'reorder', 'sections', 'slug'],
   preview: ['breakpoints', 'draftUrl', 'url'],
   schedule: ['secret'],
   section: ['fields', 'interfaceName', 'label', 'slug', 'summaryField'],
   sectionReference: ['id', 'type'],
-  theme: ['defaultValue'],
 }
 
 /** Options of the previous API, so a rename gets a direct hint. */
@@ -580,7 +568,6 @@ const expectReorder = (where: string, reorder: unknown): void => {
 const resolvePages = (
   pages: GitPagesOptions['pages'],
   sectionSlugs: readonly string[],
-  theme: ResolvedTheme,
 ): PageDefinition[] => {
   expectArray('pages', pages, 'Define at least one page.')
   if (pages.length === 0) {
@@ -604,22 +591,6 @@ const resolvePages = (
     slugs.push(slug)
     const where = `pages.${slug}`
     expectNonEmptyString(`${where}.label`, page.label, 'Name the page for editors.')
-    if (page.theme !== undefined) {
-      if (typeof page.theme !== 'boolean') {
-        throw optionError(
-          `${where}.theme`,
-          `expected a boolean, received ${kindOf(page.theme)}`,
-          'Pass true or false.',
-        )
-      }
-      if (page.theme && theme === null) {
-        throw optionError(
-          `${where}.theme`,
-          'the page turns theme on, but the theme option is off',
-          'Set theme: true in the plugin options.',
-        )
-      }
-    }
     expectReorder(where, page.reorder)
     resolveSectionReferences(where, page.sections, sectionSlugs, 'page')
   })
@@ -746,33 +717,6 @@ const resolvePreview = (preview: PreviewOptions | undefined): ResolvedOptions['p
     draftUrl: preview.draftUrl ?? (url ? (args) => withDraftParam(url(args)) : null),
     url: url ?? null,
   }
-}
-
-const resolveTheme = (theme: unknown): ResolvedTheme => {
-  if (theme === undefined || theme === false) {
-    return null
-  }
-  if (theme === true) {
-    return { defaultValue: 'light' }
-  }
-  if (!isObject(theme)) {
-    throw optionError(
-      'theme',
-      `expected true, false or { defaultValue }, received ${kindOf(theme)}`,
-      "Example: theme: { defaultValue: 'dark' }.",
-    )
-  }
-  rejectUnknownKeys('theme', theme, validKeys.theme)
-  const { defaultValue } = theme
-  if (defaultValue !== undefined && !isTheme(defaultValue)) {
-    throw optionError(
-      'theme.defaultValue',
-      `${describe(defaultValue)} is not a theme`,
-      "Use 'light' or 'dark'.",
-    )
-  }
-  const resolved: Theme = defaultValue ?? 'light'
-  return { defaultValue: resolved }
 }
 
 const resolveLinks = (links: LinksOptions | undefined): ResolvedOptions['links'] => {
@@ -1063,8 +1007,7 @@ export const resolveOptions = (input: GitPagesOptions | undefined): ResolvedOpti
 
   const sections = resolveSections(input.sections)
   const sectionSlugs = sections.map(({ slug }) => slug)
-  const theme = resolveTheme(input.theme)
-  const pages = resolvePages(input.pages, sectionSlugs, theme)
+  const pages = resolvePages(input.pages, sectionSlugs)
   const resolvedContentDir = contentFolder('contentDir', contentDir)
   const resolvedGlobalsDir = contentFolder('globalsDir', globalsDir)
   if (resolvedGlobalsDir === resolvedContentDir) {
@@ -1090,6 +1033,5 @@ export const resolveOptions = (input: GitPagesOptions | undefined): ResolvedOpti
     rootDir: rootDir ?? null,
     schedule: resolveSchedule(input.schedule),
     sections,
-    theme,
   }
 }

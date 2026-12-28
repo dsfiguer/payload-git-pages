@@ -39,7 +39,7 @@ export type SiteOptions<Sections extends readonly { slug: string }[]> = {
   /** Admin origins allowed to drive the preview. Defaults to the site's own origin. */
   allowedOrigins?: string[]
   components: SectionComponents<Sections>
-  /** Wraps a page's `children` and sections, for the theme. Globals are not wrapped. */
+  /** Wraps a page's `children` and sections. Globals are not wrapped. */
   layout?: ComponentType<SiteLayoutProps>
   /**
    * For sites that build their metadata from `content.seo` by hand instead of with

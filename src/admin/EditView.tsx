@@ -50,7 +50,6 @@ const loadEditorProps = async ({
     options.sections,
     state.content,
     localization && locale ? { locale, localization, ownValues: true } : undefined,
-    state.themeEnabled ? { defaultValue: state.themeDefault } : null,
   )
   const previewSlug = previewSlugOf(page)
   return {

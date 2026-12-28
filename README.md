@@ -179,14 +179,13 @@ To add a section type, add it to `sections`, to a page's `sections` and to `comp
 | `media.maxBytes`      | `number`                                                       | `10485760`                                          | Largest accepted upload in bytes.                                                                                                                                                                                                                                                                                        |
 | `media.maxWidth`      | `number`                                                       | `2400`                                              | Wider images are scaled down to this many pixels.                                                                                                                                                                                                                                                                        |
 | `media.publicPath`    | `string`                                                       | `'/content-media'`                                  | URL prefix the site serves the images from.                                                                                                                                                                                                                                                                              |
-| `pages`               | `PageDefinition[]`                                             | required                                            | Editable pages: `{ slug, label, sections, reorder?, theme? }`. Each entry in `sections` is `{ id, type }`, where `type` is a section slug. Editors can change the order of the sections unless `reorder` is `false`.                                                                                                     |
+| `pages`               | `PageDefinition[]`                                             | required                                            | Editable pages: `{ slug, label, sections, reorder? }`. Each entry in `sections` is `{ id, type }`, where `type` is a section slug. Editors can change the order of the sections unless `reorder` is `false`.                                                                                                     |
 | `preview.breakpoints` | `{ label, width, height }[]`                                   | Desktop 1440x900, Tablet 768x1024, Mobile 375x667   | Screen sizes offered above the live preview, besides Fit.                                                                                                                                                                                                                                                                |
 | `preview.draftUrl`    | `({ locale, slug }) => string`                                 | `preview.url` with `draft=1` in its query           | Where the saved draft of a page is shown.                                                                                                                                                                                                                                                                                |
 | `preview.url`         | `({ locale, slug }) => string`                                 | no preview                                          | Where the live preview loads the page. May be relative. Needed for editing: without it the editor offers no fields.                                                                                                                                                                                                      |
 | `rootDir`             | `string`                                                       | `process.cwd()` at request time                     | The site's folder, as an absolute path. Base for `contentDir`, `globalsDir` and `media.dir` on local storage. `loadPage` and `loadGlobal` read live files there, also with `github`.                                                                                                                                     |
 | `schedule.secret`     | `string`                                                       | scheduling off                                      | Lets editors schedule changes. Bearer token for `/api/git-pages/publish-due`, 16 or more characters.                                                                                                                                                                                                                     |
 | `sections`            | `SectionDefinition[]`                                          | required                                            | Section types, each made with `defineSection()`: `{ slug, label, fields, interfaceName?, summaryField? }`. Upload and relationship fields work; `join` fields are refused.                                                                                                                                               |
-| `theme`               | `boolean \| { defaultValue?: 'light' \| 'dark' }`              | `false`                                             | Gives every page a light/dark setting. `true` means light by default. Set `theme: false` on a page to leave it out.                                                                                                                                                                                                      |
 
 ## Compatibility
 
@@ -219,7 +218,6 @@ A global is checked on its `previewPage`, by default the first page. Render the 
 The check has limits:
 
 - It does not notice a component that ignores one of its fields.
-- It does not check whether the site uses the theme.
 - It runs in the editor only. The save endpoints do not repeat it.
 - A hidden section keeps its stored content and is still validated on publish.
 
@@ -438,37 +436,9 @@ You can move `localized` between a list or group and the fields inside it later.
 - From the fields to the list: each language gets its own copy of the rows.
 - From the list to its fields: rows of two languages belong together when they have the same `id`, or the same place in lists of the same length and block types. Other rows show the default language, and the next save drops their translations.
 
-### Add a light and dark theme
-
-Set `theme: true` in the plugin options. Editors then choose the theme of each page. Apply it in a `layout` component, which wraps the page's children and sections. `SiteLayoutProps` is a type export of `@dsfiguer/payload-git-pages/site-client`.
-
-```tsx
-const themeStyles = {
-  dark: { background: '#111827', color: '#f9fafb', minHeight: '100vh' },
-  light: { background: '#ffffff', color: '#111827', minHeight: '100vh' },
-} as const
-
-const ThemedMain = ({ children, content }: SiteLayoutProps) => {
-  const theme = content.theme ?? 'light'
-  return (
-    <main className={`theme-${theme}`} style={themeStyles[theme]}>
-      {children}
-    </main>
-  )
-}
-```
-
-Pass it to `createSite`, next to `components`:
-
-```ts
-layout: ThemedMain,
-```
-
-`content` is the live content, so the preview follows the theme switch. Globals are wrapped only when they are children of `GitPage`.
-
 ### See what a draft changes
 
-The editor tints each field that differs from the published page, including edits that are not saved yet, and marks its section "Changed". In a list, an added item is tinted, and the list itself when an item was removed or moved. It compares the language you are editing. The section order and the theme are not marked. A page that was never published has nothing to compare with.
+The editor tints each field that differs from the published page, including edits that are not saved yet, and marks its section "Changed". In a list, an added item is tinted, and the list itself when an item was removed. A section or list item that was moved is marked "Moved" with the place it had. It compares the language you are editing. A page that was never published has nothing to compare with.
 
 ### Show saved drafts
 
@@ -496,7 +466,7 @@ Use this instead of `createSite` and `GitPage` when the site has its own rendere
 import { getPage } from '@dsfiguer/payload-git-pages/site'
 ```
 
-Pass `{ locale, localization }` as the fourth argument, with `localization` from the Payload config. With the `theme` option, add `theme` to it. Relationship and upload values stay ids here, while the live preview sends documents. Use `loadPage` or `loadGlobal` to get documents in both.
+Pass `{ locale, localization }` as the fourth argument, with `localization` from the Payload config. Relationship and upload values stay ids here, while the live preview sends documents. Use `loadPage` or `loadGlobal` to get documents in both.
 
 Render the result in a client component:
 

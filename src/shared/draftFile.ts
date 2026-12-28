@@ -3,7 +3,6 @@ import { unknownKeys } from './content.js'
 import { stableStringify } from './json.js'
 import { isObject, objectEntries } from './objects.js'
 import { isOrder } from './order.js'
-import { isTheme } from './theme.js'
 
 /** Why a scheduled draft did not go live when due. */
 export type BlockedReason = 'changed' | 'invalid'
@@ -82,7 +81,6 @@ export const parseDraft = (raw: unknown): DraftFile | null => {
       ...(isOrder(content.order) ? { order: content.order } : {}),
       sections: objectEntries(content.sections),
       ...(content.seo === undefined ? {} : { seo: content.seo }),
-      ...(isTheme(content.theme) ? { theme: content.theme } : {}),
     },
     note,
     publishAt: publishAt === null ? null : new Date(time).toISOString(),

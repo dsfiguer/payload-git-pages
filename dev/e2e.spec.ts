@@ -1079,7 +1079,7 @@ test('fields that differ from the published page are highlighted', async ({ page
   const wrapper = page.locator('.git-pages-editor .field-type.text', {
     has: page.locator('#field-sections__hero__heading'),
   })
-  const key = page.getByText('Highlighted fields differ from the published page.')
+  const key = page.getByText('Highlights show what differs from the published page.')
   await expect(key).toBeHidden()
   await expect(wrapper).toHaveCSS('box-shadow', 'none')
 

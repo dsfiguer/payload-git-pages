@@ -1,7 +1,6 @@
 import type { DocumentContent, DocumentKind } from '../types.js'
 import { isObject } from './objects.js'
 import { isOrder } from './order.js'
-import { isTheme } from './theme.js'
 
 export const PREVIEW_CONTENT = 'git-pages:content'
 export const PREVIEW_READY = 'git-pages:ready'
@@ -53,7 +52,7 @@ const isPreviewContent = (kind: DocumentKind, content: unknown): boolean =>
   isObject(content.sections) &&
   (content.order === undefined || isOrder(content.order)) &&
   (kind === 'global' ||
-    (isObject(content.seo) && (content.theme === undefined || isTheme(content.theme))))
+    isObject(content.seo))
 
 export const isToPreview = (data: unknown): data is ToPreview =>
   isObject(data) &&

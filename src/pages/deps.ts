@@ -6,7 +6,6 @@ import type { Runtime } from '../runtime.js'
 import { createLayout, type Layout } from '../shared/layout.js'
 import { localeCodes } from '../shared/locales.js'
 import { asObject, isObject, kindOf } from '../shared/objects.js'
-import { documentTheme, type ResolvedTheme } from '../shared/theme.js'
 import type { StoragePort } from '../storage/port.js'
 import type { Author, DocumentKind, Localization, SiteDocument } from '../types.js'
 
@@ -36,10 +35,6 @@ export type PageDeps = {
   sharp: SharpDependency | null
   storage: StoragePort
 }
-
-/** The page's light/dark setting under the plugin options; null when it has none (a global never has). */
-export const themeOf = (deps: Pick<PageDeps, 'options'>, page: SiteDocument): ResolvedTheme =>
-  documentTheme(page, deps.options.theme)
 
 /** Every page, then every global, each with its kind. */
 export const documentsOf = (options: ResolvedOptions): SiteDocument[] => [

@@ -29,8 +29,6 @@ export type PageDefinition = {
   sections: readonly { id: string; type: string }[]
   /** Lowercase letters, digits and `-`; names the page's file. */
   slug: string
-  /** Turns the page's light/dark setting off (`false`), or on (`true`, needs the `theme` option). Follows `theme` by default. */
-  theme?: boolean
 }
 
 /** Site-wide content such as a menu or footer: built from sections like a page, with no URL of its own. */
@@ -53,8 +51,7 @@ export type DocumentKind = 'global' | 'page'
 
 /**
  * A page or a global with its kind: what the commands, endpoints and editor work on. Both are
- * edited the same way, so code that handles either calls it `page`. Only pages have `theme`,
- * only globals have `previewPage`.
+ * edited the same way, so code that handles either calls it `page`. Only globals have `previewPage`.
  */
 export type SiteDocument = {
   kind: DocumentKind
@@ -63,11 +60,7 @@ export type SiteDocument = {
   reorder?: boolean
   sections: readonly { id: string; type: string }[]
   slug: string
-  theme?: boolean
 }
-
-/** A page's light/dark setting. */
-export type Theme = 'dark' | 'light'
 
 /** A preview screen size, in CSS pixels. */
 export type PreviewBreakpoint = { height: number; label: string; width: number }
@@ -99,8 +92,6 @@ export type StoredContent = {
   sections: Record<string, Record<string, unknown>>
   /** Pages only. */
   seo?: Record<string, unknown>
-  /** Once per page, not localized; only on pages with a theme, and only once an editor chose one. */
-  theme?: Theme
 }
 
 /** Page content in one locale, as `getPage` returns it. */
@@ -109,8 +100,6 @@ export type PageContent = {
   order: string[]
   sections: Record<string, Record<string, unknown>>
   seo: Seo
-  /** The page's value or the default; only on pages with a theme. */
-  theme?: Theme
 }
 
 /** A global's content in one locale, as `getGlobal` returns it. */

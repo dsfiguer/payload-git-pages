@@ -69,7 +69,6 @@ const pageFiles = (contactFormId: number | string): Record<string, unknown> => (
       description: localized('Who we are and what we do.', 'Quiénes somos y qué hacemos.'),
       title: localized('About us', 'Sobre nosotros'),
     },
-    theme: 'dark',
   },
   home: {
     sections: {
@@ -109,7 +108,6 @@ const pageFiles = (contactFormId: number | string): Record<string, unknown> => (
       description: localized('A page edited with Git Pages.', 'Una página editada con Git Pages.'),
       title: localized('Home', 'Inicio'),
     },
-    theme: 'light',
   },
 })
 

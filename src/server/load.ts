@@ -11,7 +11,6 @@ import { createLayout } from '../shared/layout.js'
 import { localeCodes, type LocaleOptions } from '../shared/locales.js'
 import { asObject } from '../shared/objects.js'
 import { siteContent } from '../shared/siteValues.js'
-import { pageTheme } from '../shared/theme.js'
 import type {
   DocumentKind,
   GlobalContent,
@@ -175,7 +174,6 @@ export const loadPage = async (args: LoadPageArgs): Promise<LoadedPage | null> =
           options.sections,
           raw,
           localeOptions,
-          pageTheme(definition, options.theme),
         ),
       ),
       headers: args.draftHeaders,

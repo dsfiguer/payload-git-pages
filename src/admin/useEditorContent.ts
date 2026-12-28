@@ -8,7 +8,7 @@ import type { SectionShape } from '../shared/fields.js'
 import { setLocaleData } from '../shared/locales.js'
 import { asObject } from '../shared/objects.js'
 import { seoFields } from '../shared/seo.js'
-import type { DocumentContent, SiteDocument, StoredContent, Theme } from '../types.js'
+import type { DocumentContent, SiteDocument, StoredContent } from '../types.js'
 import { useLocalization, usePageContent, useSectionShapes } from './clientSections.js'
 import { pageFormValues } from './formValues.js'
 import { useMediaUrl, withMediaUrls } from './media.js'
@@ -27,7 +27,6 @@ export const useEditorContent = ({
   order,
   page,
   stored,
-  theme,
 }: {
   locale: null | string
   mediaPublicPath: string
@@ -37,8 +36,6 @@ export const useEditorContent = ({
   page: SiteDocument
   /** The page as saved, every locale. */
   stored: StoredContent
-  /** A page with a light/dark setting: its default and the value the editor shows. */
-  theme: { defaultValue: Theme; value: Theme } | undefined
 }): {
   documents: LoadedDocuments
   previewContent: DocumentContent | null
@@ -80,13 +77,12 @@ export const useEditorContent = ({
         locale ?? '',
         localization,
       ),
-      ...(theme ? { theme: theme.value } : {}),
     }
-  }, [localization, locale, order, page.kind, page.sections, sectionShapes, stored, theme, values])
+  }, [localization, locale, order, page.kind, page.sections, sectionShapes, stored, values])
   // The preview gets content by message, never rendered on the server; images load through the
   // admin, which has them before the site.
   const mediaUrl = useMediaUrl(mediaPublicPath, { absolute: true })
-  const content = usePageContent(page, metas, merged, theme?.defaultValue)
+  const content = usePageContent(page, metas, merged)
   const withImages = useMemo(() => withMediaUrls(content, mediaUrl), [content, mediaUrl])
   const { content: previewContent, documents } = useContentWithDocuments(
     page,

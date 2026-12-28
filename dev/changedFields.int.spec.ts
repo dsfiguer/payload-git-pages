@@ -32,6 +32,8 @@ const content = (hero: Record<string, unknown>, seoTitle = 'Home'): StoredConten
   seo: { title: seoTitle },
 })
 
+const NOTHING = { fields: [], moved: [], movedRows: [], rows: [], sections: [] }
+
 const rows = (...titles: string[]) => titles.map((title) => ({ id: title, title }))
 const changes = (published: StoredContent, current: StoredContent) =>
   changedFields(page, shapes, published, current)
@@ -42,15 +44,15 @@ test('nothing is changed between equal content, however an empty value is writte
       content({ heading: 'A', items: [] }),
       content({ heading: 'A', items: null, link: { url: '' }, show: false, text: null }),
     ),
-  ).toEqual({ fields: [], rows: [], sections: [] })
+  ).toEqual(NOTHING)
 })
 
 test('names each changed field by its path, and its section', () => {
   const published = content({ heading: 'A', link: { url: '/a' } })
 
   expect(changes(published, content({ heading: 'B', link: { url: '/b' } }, 'New'))).toEqual({
+    ...NOTHING,
     fields: ['sections.hero.heading', 'sections.hero.link.url', 'seo.title'],
-    rows: [],
     sections: ['hero', 'seo'],
   })
 })
@@ -66,16 +68,35 @@ test('sees a change of formatting alone in rich text', () => {
 test('matches list items by id, so adding one at the top marks only that one', () => {
   expect(
     changes(content({ items: rows('a', 'b') }), content({ items: rows('new', 'a', 'b') })),
-  ).toEqual({ fields: [], rows: ['sections.hero.items.0'], sections: ['hero'] })
+  ).toEqual({ ...NOTHING, rows: ['sections.hero.items.0'], sections: ['hero'] })
 })
 
-test('marks the list when an item was removed or moved', () => {
-  const published = content({ items: rows('a', 'b') })
+test('marks the list when an item was removed', () => {
+  expect(changes(content({ items: rows('a', 'b') }), content({ items: rows('b') }))).toEqual({
+    ...NOTHING,
+    fields: ['sections.hero.items'],
+    sections: ['hero'],
+  })
+})
 
-  expect(changes(published, content({ items: rows('b') })).fields).toEqual(['sections.hero.items'])
-  expect(changes(published, content({ items: rows('b', 'a') })).fields).toEqual([
-    'sections.hero.items',
-  ])
+test('marks a moved item with the place it had', () => {
+  const published = content({ items: rows('a', 'b', 'c') })
+
+  expect(changes(published, content({ items: rows('c', 'a', 'b') }))).toEqual({
+    ...NOTHING,
+    movedRows: [{ path: 'sections.hero.items.0', was: 3 }],
+    sections: ['hero'],
+  })
+})
+
+test('marks a moved section with the place it had, and one that stayed not at all', () => {
+  const published = content({ heading: 'A' })
+
+  expect(changes(published, { ...published, order: ['note', 'hero'] })).toEqual({
+    ...NOTHING,
+    moved: [{ id: 'hero', was: 1 }],
+  })
+  expect(changes(published, { ...published, order: ['hero', 'note'] })).toEqual(NOTHING)
 })
 
 test('marks a changed field inside a list item at its current position', () => {

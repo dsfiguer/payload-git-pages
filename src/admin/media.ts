@@ -71,6 +71,5 @@ export const withMediaUrls = (
       ...content.seo,
       image: content.seo.image && { ...content.seo.image, src: toUrl(content.seo.image.src) },
     },
-    ...(content.theme ? { theme: content.theme } : {}),
   }
 }

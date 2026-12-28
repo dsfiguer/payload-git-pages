@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PageState } from '../pages/queries.js'
 import { shownOrder, shownSections } from '../shared/order.js'
 import type { FocusTarget } from '../shared/previewProtocol.js'
-import type { DocumentContent, PreviewBreakpoint, SiteDocument, Theme } from '../types.js'
+import type { DocumentContent, PreviewBreakpoint, SiteDocument } from '../types.js'
 import {
   CANCEL_RESTORE_MODAL,
   DISCARD_MODAL,
@@ -18,7 +18,7 @@ import { ChangeHighlights } from './ChangeHighlights.js'
 import { ConnectionNotices } from './ConnectionNotices.js'
 import { EditorBanners, type RestoredVersion } from './EditorBanners.js'
 import { EditorControls } from './EditorControls.js'
-import { LocaleSwitch, ThemeSwitch } from './EditorSwitches.js'
+import { LocaleSwitch } from './EditorSwitches.js'
 import { useT } from './editorText.js'
 import { LeaveGuard } from './LeaveGuard.js'
 import { type EditorTab, PageForm } from './PageForm.js'
@@ -130,10 +130,10 @@ function EditorBody({
   // A restored version is a change until it is saved.
   const unchanged = !modified && !restoredFrom
 
-  // The theme and the section order are not form fields. The editor's change is held until the
+  // The section order is not a form field. The editor's change is held until the
   // next page state lands (a save) and then dropped if the form is clean again; a reload
   // (restore, discard, cancel restore) drops it whatever the form says.
-  const [pageChange, setPageChange] = useState<{ order?: string[]; theme?: Theme }>({})
+  const [pageChange, setPageChange] = useState<{ order?: string[] }>({})
   const dropPageChange = useCallback((): void => setPageChange({}), [])
   const { onLeave, refresh, refreshing } = useRefresh(
     initialState,
@@ -146,18 +146,6 @@ function EditorBody({
     if (!modified) {
       setPageChange({})
     }
-  }
-  const savedTheme = state.content.theme ?? state.themeDefault
-  const theme = state.themeEnabled ? (pageChange.theme ?? savedTheme) : undefined
-  const { themeDefault } = state
-  // The same object while nothing changed, so the preview is not sent the same content again.
-  const themeSetting = useMemo(
-    () => (theme ? { defaultValue: themeDefault, value: theme } : undefined),
-    [theme, themeDefault],
-  )
-  const changeTheme = (next: Theme): void => {
-    setPageChange((current) => ({ ...current, theme: next }))
-    setModified(true)
   }
   const storedOrder = pageChange.order ?? state.content.order
   const order = useMemo(() => shownOrder(page, storedOrder), [page, storedOrder])
@@ -174,7 +162,6 @@ function EditorBody({
     order,
     page,
     stored: state.content,
-    theme: themeSetting,
   })
 
   // Switch to the tab holding `path`, expanding its section if collapsed.
@@ -262,7 +249,6 @@ function EditorBody({
     seoOffered,
     serverErrors,
     state,
-    theme,
   })
   const busy = actions.saving || refreshing
 
@@ -301,13 +287,6 @@ function EditorBody({
         <h1>{page.label}</h1>
         <div className="pb-doc-header__tools">
           <LocaleSwitch />
-          {theme && (
-            <ThemeSwitch
-              disabled={busy || !canEdit || !editable}
-              onChange={changeTheme}
-              theme={theme}
-            />
-          )}
           <nav className="pb-doc-tabs">
             <button aria-current={view === 'edit'} onClick={() => setView('edit')} type="button">
               {t('edit')}
@@ -406,7 +385,6 @@ function EditorBody({
           page={page}
           previewUrl={previewUrl}
           sections={metas}
-          themeDefault={state.themeEnabled ? state.themeDefault : undefined}
         />
       )}
 
@@ -420,6 +398,7 @@ function EditorBody({
           changes={
             <ChangeHighlights
               locale={locale}
+              order={order}
               page={page}
               published={state.published}
               sectionShapes={sectionShapes}

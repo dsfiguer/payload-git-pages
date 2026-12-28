@@ -11,7 +11,6 @@ import {
   MAX_REFERENCES_PER_REQUEST,
   type References,
 } from '../shared/references.js'
-import { isTheme } from '../shared/theme.js'
 import type { DocumentKind } from '../types.js'
 
 /** The largest JSON body accepted; page content is far smaller. */
@@ -174,8 +173,8 @@ export const parsePublishAt = (body: JsonObject): string => {
 }
 
 /**
- * The page data, shas and locale of a draft, publish or schedule body. `order` is optional. A page's data has `seo`
- * and may have `theme`; a global's has neither, and they are ignored if sent.
+ * The page data, shas and locale of a draft, publish or schedule body. `order` is optional. A page's data has `seo`;
+ * a global's has none, and it is ignored if sent.
  */
 export const parseSaveInput = (
   req: PayloadRequest,
@@ -190,8 +189,7 @@ export const parseSaveInput = (
     !isObject(data) ||
     !isObject(data.sections) ||
     !(data.order === undefined || isOrder(data.order)) ||
-    (kind === 'page' &&
-      (!isObject(data.seo) || !(data.theme === undefined || isTheme(data.theme)))) ||
+    (kind === 'page' && !isObject(data.seo)) ||
     !isShaOrNull(expectedSha) ||
     !localeValid ||
     (from !== undefined && !isCommitSha(from))
@@ -203,7 +201,6 @@ export const parseSaveInput = (
       ...(isOrder(data.order) ? { order: data.order } : {}),
       sections: asObject(data.sections),
       ...(kind === 'page' ? { seo: asObject(data.seo) } : {}),
-      ...(kind === 'page' && isTheme(data.theme) ? { theme: data.theme } : {}),
     },
     expectedDraftSha: parseExpectedDraftSha(body),
     expectedSha,

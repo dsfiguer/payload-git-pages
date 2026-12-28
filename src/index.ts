@@ -30,7 +30,6 @@ export type {
   PageUrlFunction,
   PreviewOptions,
   ScheduleOptions,
-  ThemeOption,
 } from './options.js'
 export type { GitPagesTranslations } from './translations.js'
 export type {
@@ -43,7 +42,6 @@ export type {
   PreviewBreakpoint,
   SectionDefinition,
   Seo,
-  Theme,
 } from './types.js'
 
 const clientPaths = {

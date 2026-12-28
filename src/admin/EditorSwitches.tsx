@@ -13,8 +13,6 @@ import {
 import { usePathname, useRouter, useSearchParams } from 'next/navigation.js'
 import React, { useEffect, useTransition } from 'react'
 
-import { THEMES } from '../shared/theme.js'
-import type { Theme } from '../types.js'
 import { useT } from './editorText.js'
 import { navTextFor } from './navText.js'
 
@@ -85,39 +83,5 @@ export function LocaleSwitch(): React.JSX.Element | null {
       )}
       size="fit-content"
     />
-  )
-}
-
-/** The page's light/dark setting as two buttons. */
-export function ThemeSwitch({
-  disabled,
-  onChange,
-  theme,
-}: {
-  disabled: boolean
-  onChange: (theme: Theme) => void
-  theme: Theme
-}): React.JSX.Element {
-  const t = useT()
-  return (
-    // A fieldset would bring its own border and padding.
-    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
-    <div aria-label={t('themeLabel')} className="pb-switch pb-switch--segments" role="group">
-      {THEMES.map((option) => (
-        <button
-          aria-pressed={theme === option}
-          disabled={disabled}
-          key={option}
-          onClick={() => {
-            if (option !== theme) {
-              onChange(option)
-            }
-          }}
-          type="button"
-        >
-          {t(option === 'light' ? 'themeLight' : 'themeDark')}
-        </button>
-      ))}
-    </div>
   )
 }

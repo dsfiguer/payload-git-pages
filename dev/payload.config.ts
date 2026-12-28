@@ -20,7 +20,6 @@ import {
   pages,
   sections,
   siteRoot,
-  theme,
 } from './gitPages.js'
 import { databaseAdapter } from './helpers/databaseAdapter.js'
 import { temporaryDirectory } from './helpers/temporaryDirectory.js'
@@ -65,7 +64,6 @@ const gitPagesOptions: GitPagesOptions = {
   // The scheduler sends this secret to /api/git-pages/publish-due.
   schedule: { secret: process.env.GIT_PAGES_CRON_SECRET ?? 'dev-only-schedule-secret' },
   sections,
-  theme,
 }
 
 /** Uploads kept by Payload, next to the images the plugin keeps in git. */

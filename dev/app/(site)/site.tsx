@@ -8,7 +8,6 @@ import type { ImageValue } from '@dsfiguer/payload-git-pages'
 import {
   createSite,
   type SectionComponentProps,
-  type SiteLayoutProps,
 } from '@dsfiguer/payload-git-pages/site-client'
 import { RichText } from '@payloadcms/richtext-lexical/react'
 import React, { useState } from 'react'
@@ -205,21 +204,6 @@ const Contact = ({
   </section>
 )
 
-const themeStyles = {
-  dark: { background: '#111827', color: '#f9fafb', minHeight: '100vh' },
-  light: { background: '#ffffff', color: '#111827', minHeight: '100vh' },
-} as const
-
-const ThemedMain = ({ children, content }: SiteLayoutProps) => {
-  const theme = content.theme ?? 'light'
-  return (
-    <main className={`theme-${theme}`} style={themeStyles[theme]}>
-      <style>{'.theme-dark a { color: #93c5fd; }'}</style>
-      {children}
-    </main>
-  )
-}
-
 const site = createSite<typeof sections>({
   components: {
     callout: Callout,
@@ -228,7 +212,6 @@ const site = createSite<typeof sections>({
     menu: Menu,
     'services-list': ServicesList,
   },
-  layout: ThemedMain,
 })
 
 export const SitePage = site.Page

@@ -621,3 +621,13 @@ test('an object in a text field that was never stored by language is not read as
   })
   expect((await loadPage({ payload, slug: 'news' }))?.content.sections.body?.note).toBe('')
 })
+
+test('the light/dark setting a page stored earlier is dropped, not reported', async () => {
+  const file = path.join(rootDir, 'content/pages/home.json')
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  await fs.writeFile(file, JSON.stringify({ sections: { hero: { heading: 'Old' } }, theme: 'dark' }))
+  const { body } = await request('GET', '/pages/home')
+
+  expect(body).toMatchObject({ orphaned: [] })
+  expect(body.content).not.toHaveProperty('theme')
+})

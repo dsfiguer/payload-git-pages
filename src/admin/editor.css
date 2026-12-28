@@ -254,7 +254,7 @@
   text-align: center;
 }
 
-/* Locale and theme switches next to the tabs. */
+/* The language switch next to the tabs. */
 .pb-doc-header__tools {
   align-items: center;
   display: flex;

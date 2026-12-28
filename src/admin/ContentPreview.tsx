@@ -2,7 +2,7 @@
 
 import React, { useMemo, useRef } from 'react'
 
-import type { PreviewBreakpoint, SiteDocument, StoredContent, Theme } from '../types.js'
+import type { PreviewBreakpoint, SiteDocument, StoredContent } from '../types.js'
 import { usePageContent, useSectionShapes } from './clientSections.js'
 import { useMediaUrl, withMediaUrls } from './media.js'
 import { usePreviewBridge } from './previewBridge.js'
@@ -19,7 +19,6 @@ export function ContentPreview({
   page,
   previewUrl,
   sections,
-  themeDefault,
 }: {
   breakpoints: PreviewBreakpoint[]
   content: StoredContent
@@ -28,12 +27,10 @@ export function ContentPreview({
   page: SiteDocument
   previewUrl: string
   sections: readonly SectionMeta[]
-  /** Set on a page with a light/dark setting: the version then shows its theme or this default. */
-  themeDefault: Theme | undefined
 }): React.JSX.Element {
   const frame = useRef<HTMLIFrameElement>(null)
   const mediaUrl = useMediaUrl(mediaPublicPath, { absolute: true })
-  const shown = usePageContent(page, sections, content, themeDefault)
+  const shown = usePageContent(page, sections, content)
   const withImages = useMemo(() => withMediaUrls(shown, mediaUrl), [shown, mediaUrl])
   const shapes = useSectionShapes(page, sections)
   const { content: previewContent } = useContentWithDocuments(page, shapes, withImages)

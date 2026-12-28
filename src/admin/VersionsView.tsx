@@ -20,7 +20,7 @@ import type { VersionListing } from '../pages/queries.js'
 import { changedReferences, diffPage } from '../shared/diff.js'
 import { defaultComparison } from '../shared/versionComparison.js'
 import type { GitPagesKey } from '../translations.js'
-import type { PreviewBreakpoint, SiteDocument, StoredContent, Theme } from '../types.js'
+import type { PreviewBreakpoint, SiteDocument, StoredContent } from '../types.js'
 import { getJson, useApiUrls } from './api.js'
 import { useLocalization, useSectionShapes } from './clientSections.js'
 import { ContentPreview } from './ContentPreview.js'
@@ -53,7 +53,6 @@ export function VersionsView({
   page,
   previewUrl,
   sections,
-  themeDefault,
 }: {
   breakpoints: PreviewBreakpoint[]
   /** A save is running: its result would replace a version restored meanwhile. */
@@ -66,8 +65,6 @@ export function VersionsView({
   page: SiteDocument
   previewUrl: null | string
   sections: readonly SectionMeta[]
-  /** The default theme of a page with a light/dark setting; undefined on a page without one. */
-  themeDefault: Theme | undefined
 }): React.JSX.Element {
   const t = useT()
   const { i18n, t: payloadT } = useTranslation()
@@ -361,7 +358,6 @@ export function VersionsView({
             page={page}
             previewUrl={previewUrl}
             sections={sections}
-            themeDefault={themeDefault}
           />
         ) : (
           <p className="pb-versions__empty">{t('noPreviewURL')}</p>

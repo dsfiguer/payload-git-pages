@@ -25,11 +25,10 @@ import { asObject, isObject, type JsonObject } from '../shared/objects.js'
 import { orderToStore } from '../shared/order.js'
 import { isReferenceField } from '../shared/references.js'
 import { seoFields } from '../shared/seo.js'
-import { documentTheme } from '../shared/theme.js'
 import { keepUnknownData } from '../shared/unknownData.js'
 import { checkValueShape, emptyRowCounts } from '../shared/valueShape.js'
 import { gitPagesEn, gitPagesT } from '../translations.js'
-import type { SiteDocument, StoredContent, Theme } from '../types.js'
+import type { SiteDocument, StoredContent } from '../types.js'
 
 /** The request's language and user, so Payload's messages and hooks see the editor. */
 export type RequestContext = Pick<PayloadRequest, 'i18n' | 'user'>
@@ -41,8 +40,6 @@ export type PageData = {
   seo?: JsonObject
   /** Not a field: the section ids as the editor shows them. */
   order?: string[]
-  /** Not a field: the engine never validates it; it is kept when the page has a theme setting. */
-  theme?: Theme
 }
 
 export type MergeInput = {
@@ -387,15 +384,6 @@ export const createFieldEngine = (payload: Payload, options: ResolvedOptions): F
     const order = orderToStore(page, data.order, stored.order)
     if (order) {
       result.order = order
-    }
-    const setting = documentTheme(page, options.theme)
-    // Posting the value the page already shows stores nothing, so an untouched switch makes no draft.
-    const theme =
-      setting && data.theme !== undefined && data.theme !== (stored.theme ?? setting.defaultValue)
-        ? data.theme
-        : stored.theme
-    if (theme) {
-      result.theme = theme
     }
     return { errors: [], stored: result }
   }

@@ -126,9 +126,6 @@ export const pagePath = ({ locale, slug }: { locale: null | string; slug: string
 
 export const mediaDir = 'public/content-media'
 
-/** Every page has a light/dark setting; the site renders it as the page's colours. */
-export const theme = true
-
 /** The site's `createSite<typeof sections>` asks for one component per slug listed here. */
 export const sections = [hero, servicesList, callout, menu, contact]
 

@@ -5,7 +5,6 @@ import { flattenGlobal, flattenPage } from '../shared/content.js'
 import type { SectionShape } from '../shared/fields.js'
 import type { LocaleOptions } from '../shared/locales.js'
 import { siteContent } from '../shared/siteValues.js'
-import { pageTheme, resolveThemeOption, type ThemeOption } from '../shared/theme.js'
 import type {
   GlobalContent,
   GlobalDefinition,
@@ -16,15 +15,13 @@ import type {
 } from '../types.js'
 
 export { sectionAttrs } from '../shared/sectionAttrs.js'
-export type { LocaleOptions, ThemeOption }
+export type { LocaleOptions }
 
 export type GetPageOptions = {
   /** The locale to read; needs `localization`, which may be false. Without both, values are returned as stored. */
   locale?: string
   /** Payload's `localization`; false when the site has none. */
   localization?: Localization
-  /** The plugin's `theme` option. With it on, the result has the page's `theme`. */
-  theme?: ThemeOption
 }
 
 const localeOptionsOf = (
@@ -43,9 +40,7 @@ const localeOptionsOf = (
  * `localization: false`, what was stored by language before is read in
  * `options.locale` if given, else in the language with the most values.
  * Missing fields get their `defaultValue` or an empty value, and a value that does not fit its
- * field is read as one that does, or as empty. With `options.theme` (the plugin's
- * option) the result also has the page's `theme`: its stored value, else the default; pages with
- * `theme: false` have none.
+ * field is read as one that does, or as empty.
  */
 export const getPage = (
   page: PageDefinition,
@@ -62,7 +57,6 @@ export const getPage = (
       sections,
       raw,
       localeOptions,
-      pageTheme(page, resolveThemeOption(options?.theme)),
     ),
     localeOptions === undefined,
   )
@@ -77,7 +71,7 @@ export type GetGlobalOptions = {
 
 /**
  * One locale of a global; `raw` is the global's JSON file. Reads as `getPage` does, without
- * `seo` and `theme`.
+ * `seo`.
  */
 export const getGlobal = (
   global: GlobalDefinition,

@@ -33,7 +33,8 @@ const useOneLanguage = (
       const shape = shapes.find(({ slug }) => slug === type)
       sections[id] = shape ? read(shape.fields, stored.sections[id]) : {}
     }
-    return page.kind === 'page' ? { sections, seo: read(seoFields, stored.seo) } : { sections }
+    const out = { sections, ...(stored.order ? { order: stored.order } : {}) }
+    return page.kind === 'page' ? { ...out, seo: read(seoFields, stored.seo) } : out
   }, [locale, localization, page, shapes, stored])
 }
 
@@ -54,21 +55,32 @@ const rowSelector = (path: string): string => {
   return `[id="${parts.join('-')}-row-${index}"]`
 }
 
+// Only this row's own header: a row can hold lists with rows of their own.
+const rowHeader = (path: string): string =>
+  `${rowSelector(path)} > .collapsible > .collapsible__toggle-wrap .collapsible__header-wrap`
+
+const sectionHeader = (id: string): string =>
+  `[data-section-panel="${id}"] > .collapsible > .collapsible__toggle-wrap .collapsible__header-wrap`
+
 const scoped = (selectors: string[]): string =>
   selectors.map((selector) => `.git-pages-editor ${selector}`).join(',\n')
 
 /**
- * Tints the fields that differ from the published page, and labels the sections holding them. A
+ * Tints the fields that differ from the published page, and labels the sections that changed or
+ * moved. A
  * style sheet, because Payload renders the fields and they come and go with rows and sections.
  */
 export function ChangeHighlights({
   locale,
+  order,
   page,
   published,
   sectionShapes,
   values,
 }: {
   locale: null | string
+  /** The section ids as the editor shows them. */
+  order: string[]
   page: SiteDocument
   /** The live page, every language; null when it was never published. */
   published: null | StoredContent
@@ -79,34 +91,38 @@ export function ChangeHighlights({
   const t = useT()
   const before = useOneLanguage(page, sectionShapes, published, locale)
   const changes = useMemo(
-    () => before && changedFields(page, sectionShapes, before, values),
-    [before, page, sectionShapes, values],
+    () => before && changedFields(page, sectionShapes, before, { ...values, order }),
+    [before, order, page, sectionShapes, values],
   )
-  if (!changes || changes.sections.length === 0) {
+  if (!changes || changes.sections.length + changes.moved.length === 0) {
     return null
   }
   const targets = [...changes.fields.flatMap(fieldSelectors), ...changes.rows.map(rowSelector)]
-  const headings = changes.sections
-    .filter((id) => id !== 'seo')
-    .map(
-      (id) =>
-        `[data-section-panel="${id}"] > .collapsible > .collapsible__toggle-wrap .collapsible__header-wrap`,
-    )
-  const badge = JSON.stringify(t('changedBadge'))
+  const badge = (header: string, words: string[]): string =>
+    `${scoped([`${header}::after`])} {
+  background: var(--theme-warning-200);
+  border-radius: var(--style-radius-s);
+  content: ${JSON.stringify(words.join(' · '))};
+  margin-inline-start: 8px;
+  padding: 0 6px;
+  white-space: nowrap;
+}`
   const css = [
-    `${scoped(targets)} {
+    targets.length > 0 &&
+      `${scoped(targets)} {
   background: var(--theme-warning-100);
   border-radius: var(--style-radius-s);
   box-shadow: 0 0 0 4px var(--theme-warning-100), -7px 0 0 4px var(--theme-warning-500);
 }`,
-    headings.length > 0 &&
-      `${scoped(headings.map((selector) => `${selector}::after`))} {
-  background: var(--theme-warning-200);
-  border-radius: var(--style-radius-s);
-  content: ${badge};
-  margin-inline-start: 8px;
-  padding: 0 6px;
-}`,
+    ...page.sections.map(({ id }) => {
+      const moved = changes.moved.find((entry) => entry.id === id)
+      const words = [
+        ...(changes.sections.includes(id) ? [t('changedBadge')] : []),
+        ...(moved ? [t('movedBadge', { n: moved.was })] : []),
+      ]
+      return words.length > 0 && badge(sectionHeader(id), words)
+    }),
+    ...changes.movedRows.map(({ path, was }) => badge(rowHeader(path), [t('movedBadge', { n: was })])),
     changes.sections.includes('seo') &&
       `.git-pages-editor .pb-tabs [role='tab'][id$='-tab-seo']::after {
   color: var(--theme-warning-500);
