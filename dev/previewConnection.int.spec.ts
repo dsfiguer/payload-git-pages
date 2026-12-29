@@ -185,6 +185,47 @@ describe('who the preview listens and talks to', () => {
   })
 })
 
+describe('how allowed origins are written', () => {
+  test.each([
+    `${ADMIN}/`,
+    `${ADMIN}/admin`,
+    'HTTPS://Admin.Test',
+    `${ADMIN}:443`,
+  ])('allows the origin of the entry %s', (entry) => {
+    client.connectPreview(vi.fn<OnContent>(), [entry])
+
+    expect(parent.postMessage.mock.calls).toEqual([[{ type: 'git-pages:ready' }, ADMIN]])
+  })
+
+  test('connects the hooks of a site whose entry has a trailing slash', () => {
+    const onContent = vi.fn<OnContent>()
+    client.subscribePreview(onContent, [`${ADMIN}/`])
+
+    receive(content('home', 'a'))
+
+    expect(onContent.mock.calls).toEqual([[content('home', 'a')]])
+  })
+
+  const unusable = ['', '*', 'admin.test', '//admin.test', 'admin.test:443', 'https://']
+
+  test('allows nothing for an entry that names no origin, and does not throw', () => {
+    expect(client.connectPreview(vi.fn<OnContent>(), unusable)).toBeUndefined()
+    expect(parent.postMessage).not.toHaveBeenCalled()
+  })
+
+  test('keeps the usable entries of a list that has unusable ones', () => {
+    client.connectPreview(vi.fn<OnContent>(), [...unusable, `${ADMIN}/`])
+
+    expect(readyCount()).toBe(1)
+  })
+
+  test('never matches one opaque origin to another', () => {
+    doc.referrer = 'data:text/html,editor'
+
+    expect(client.connectPreview(vi.fn<OnContent>(), ['file:///admin', 'null'])).toBeUndefined()
+  })
+})
+
 describe('the shared connection', () => {
   test('serves several subscribers over one connection and reconnects after the last leaves', () => {
     const first = vi.fn<OnContent>()

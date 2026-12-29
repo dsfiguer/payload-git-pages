@@ -436,6 +436,29 @@ You can move `localized` between a list or group and the fields inside it later.
 - From the fields to the list: each language gets its own copy of the rows.
 - From the list to its fields: rows of two languages belong together when they have the same `id`, or the same place in lists of the same length and block types. Other rows show the default language, and the next save drops their translations.
 
+### Change or translate the admin text
+
+The plugin's admin text is English only, whatever language the admin uses. To change or translate it, set strings under `git-pages` in `i18n.translations` of the Payload config. A string you leave out stays in the plugin's English. The `GitPagesTranslations` type from `@dsfiguer/payload-git-pages` lists every key:
+
+```ts
+const spanish: Partial<GitPagesTranslations> = {
+  errorNotFound: 'No existe la página {{slug}}.',
+  saveDraft: 'Guardar borrador',
+}
+```
+
+Keep placeholders such as `{{slug}}`. Pass the strings for each language to `buildConfig`, with `en` and `es` imported from `payload/i18n/en` and `payload/i18n/es`:
+
+```ts
+i18n: {
+  supportedLanguages: { en, es },
+  translations: {
+    en: { 'git-pages': { saveDraft: 'Save for later' } },
+    es: { 'git-pages': spanish },
+  },
+},
+```
+
 ### See what a draft changes
 
 The editor tints each field that differs from the published page, including edits that are not saved yet, and marks its section "Changed". In a list, an added item is tinted, and the list itself when an item was removed. A section or list item that was moved is marked "Moved" with the place it had. It compares the language you are editing. A page that was never published has nothing to compare with.
@@ -541,7 +564,7 @@ github: { branch: 'main', dir: 'apps/site', repo: 'acme/site', token },
 schedule: { secret },
 ```
 
-Have a scheduler call `/api/git-pages/publish-due` with GET or POST and the header `Authorization: Bearer <secret>`. Each call publishes every draft that is due, checking each as the user who last scheduled or saved it, so a `validate` function sees them as `req.user`. If that user no longer exists, the page needs review. When a field's `validate` function throws, that page is listed under `skipped` in the answer and the error is in the server log. The other pages go live, and the next call tries the skipped one again.
+Have a scheduler call `/api/git-pages/publish-due` with GET or POST and the header `Authorization: Bearer <secret>`. Each call publishes every draft that is due, checking each as the user who last scheduled or saved it, so a `validate` function sees them as `req.user`. If that user no longer exists, or may no longer publish the page (the admin collection's access, or `access` for `edit` and `publish`), the page needs review, and a save by someone who may publish it brings it back, unless the live page has changed as well: then schedule or publish it again. publish-due has no editor request, so an `access` function gets a `req` with that user and no headers or cookies. When an `access` or `validate` function throws, that page is listed under `skipped` in the answer and the error is in the server log. The other pages go live, and the next call tries the skipped one again. On local files, a page that cannot be written is listed and logged the same way.
 
 To schedule a change, an editor chooses "Publish…", then "Later" and a time.
 
@@ -601,7 +624,7 @@ Commits carry the editor's name and email by default. To commit as the token's o
 author: () => null,
 ```
 
-Drafts, scheduled changes and uploaded images are commits too. A public repo shows them before they go live, and draft files hold the editor's name. Use a private repo for unpublished content.
+Drafts, scheduled changes and uploaded images are commits too. A public repo shows them before they go live. A draft file holds the editor's name. Unless `author` returns `null`, it also holds the commit author's name and email, which are the editor's by default. A scheduled draft also holds the user's id and collection. Use a private repo for unpublished content.
 
 ### Skip builds for drafts and images
 
@@ -675,7 +698,7 @@ The page loaded, but it did not report its sections. Check these causes, then ch
 
 - The page does not use `GitPage`, or the global is not rendered with `GitGlobal` on its preview page. A site with its own renderer must call `useConnectedSections`.
 - `preview.url` returns the address of another page, or one that does not exist. Open the URL in a browser tab and check that it shows the page you are editing.
-- The admin is on another origin that `allowedOrigins` does not list. Add its origin, such as `https://admin.example.com`, without a path.
+- The admin is on another origin that `allowedOrigins` does not list. Add its origin, such as `https://admin.example.com`. Include `https://` or `http://`; a path or trailing slash is ignored.
 - The admin is served with `Referrer-Policy: no-referrer`. The page uses the referrer to learn which admin framed it. Use `strict-origin-when-cross-origin`. On two origins, `same-origin` hides the referrer too.
 - The browser refuses to frame the site. Look for the refusal in the browser console. Remove `X-Frame-Options: DENY` from the site's responses, or `SAMEORIGIN` when the admin is on another origin. With a Content Security Policy, allow the admin in the site's `frame-ancestors` and the site in the admin's `frame-src`.
 

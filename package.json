@@ -18,7 +18,8 @@
     "url": "git+https://github.com/dsfiguer/payload-git-pages.git"
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "type": "module",
   "main": "./src/index.ts",

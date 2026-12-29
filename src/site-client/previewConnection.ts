@@ -35,6 +35,19 @@ const leavesPage = (url: null | URL): boolean => {
   return !(sameDocument && url.href.includes('#'))
 }
 
+/**
+ * The origin a list entry names, so "https://admin.test/" matches that admin; null for an entry
+ * without one. Opaque origins all read "null", so they name no origin either.
+ */
+const originOf = (entry: string): null | string => {
+  try {
+    const { origin } = new URL(entry)
+    return origin === 'null' ? null : origin
+  } catch {
+    return null
+  }
+}
+
 /** Clicks and targets that open elsewhere or download, so the frame stays where it is. */
 const staysInFrame = (event: MouseEvent, link: Element): boolean =>
   event.ctrlKey ||
@@ -70,7 +83,7 @@ export const connectPreview = (
   } catch {
     return undefined
   }
-  if (!allowedOrigins.includes(editorOrigin)) {
+  if (!allowedOrigins.some((entry) => originOf(entry) === editorOrigin)) {
     return undefined
   }
   const post = (message: FromPreview): void => window.parent.postMessage(message, editorOrigin)
