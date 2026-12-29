@@ -5,12 +5,15 @@
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-import type { ToPreview } from '../src/shared/previewProtocol.js'
+import type { FromPreview, ToPreview } from '../src/shared/previewProtocol.js'
+import type * as Client from '../src/site-client/previewConnection.js'
 
 const SITE = 'https://site.test'
 const ADMIN = 'https://admin.test'
 
 type Handler = (event: unknown) => void
+type PostMessage = (message: FromPreview, origin: string) => void
+type OnContent = (message: ToPreview) => void
 
 class FakeTarget {
   private handlers = new Map<string, Set<Handler>>()
@@ -24,7 +27,7 @@ class FakeTarget {
   }
 
   emit(type: string, event: unknown): void {
-    for (const handler of [...(this.handlers.get(type) ?? [])]) {
+    for (const handler of this.handlers.get(type) ?? []) {
       handler(event)
     }
   }
@@ -58,13 +61,13 @@ class FakeElement {
 
 class FakeForm extends FakeElement {}
 
-let parent: { postMessage: ReturnType<typeof vi.fn> }
+let parent: { postMessage: ReturnType<typeof vi.fn<PostMessage>> }
 let page: FakeTarget & { location: URL; parent: unknown }
 let doc: FakeTarget & { baseURI: string; querySelector: () => null; referrer: string }
-let client: typeof import('../src/site-client/previewConnection.js')
+let client: typeof Client
 
 beforeEach(async () => {
-  parent = { postMessage: vi.fn() }
+  parent = { postMessage: vi.fn<PostMessage>() }
   page = Object.assign(new FakeTarget(), { location: new URL(`${SITE}/about?x=1`), parent })
   doc = Object.assign(new FakeTarget(), {
     baseURI: `${SITE}/about?x=1`,
@@ -92,6 +95,7 @@ afterEach(() => {
 })
 
 const content = (slug: string, title: string, kind: 'global' | 'page' = 'page'): ToPreview => ({
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- only the title is read here
   content: { sections: { hero: { title } }, ...(kind === 'page' && { seo: {} }) } as never,
   target: { kind, slug },
   type: 'git-pages:content',
@@ -104,7 +108,7 @@ const readyCount = (): number =>
   parent.postMessage.mock.calls.filter(([message]) => message.type === 'git-pages:ready').length
 
 const click = (target: FakeElement, keys: Record<string, boolean> = {}) => {
-  const event = { preventDefault: vi.fn(), target, ...keys }
+  const event = { preventDefault: vi.fn<() => void>(), target, ...keys }
   doc.emit('click', event)
   return event
 }
@@ -115,7 +119,7 @@ const submit = (
 ) => {
   const event = {
     defaultPrevented: handled,
-    preventDefault: vi.fn(),
+    preventDefault: vi.fn<() => void>(),
     submitter: submitter ? new FakeElement('button', submitter) : null,
     target: new FakeForm('form', form),
   }
@@ -128,11 +132,11 @@ const link = (href: string, attributes: Record<string, string> = {}) =>
 
 describe('who the preview listens and talks to', () => {
   test('ignores messages from a wrong origin or a wrong source window', () => {
-    const onContent = vi.fn()
+    const onContent = vi.fn<OnContent>()
     client.connectPreview(onContent, [ADMIN])
 
     receive(content('home', 'evil'), { origin: 'https://evil.test' })
-    receive(content('home', 'evil'), { source: { postMessage: vi.fn() } })
+    receive(content('home', 'evil'), { source: { postMessage: vi.fn<PostMessage>() } })
     receive({ type: 'git-pages:content' })
 
     expect(onContent).not.toHaveBeenCalled()
@@ -144,7 +148,7 @@ describe('who the preview listens and talks to', () => {
   })
 
   test('posts to the framing origin only, never to any origin', () => {
-    client.connectPreview(vi.fn(), [ADMIN])
+    client.connectPreview(vi.fn<OnContent>(), [ADMIN])
     receive(content('home', 'a'))
     click(link('/other'))
 
@@ -172,8 +176,8 @@ describe('who the preview listens and talks to', () => {
   ])('sends nothing and listens to nothing when %s', (_, arrange) => {
     const origins = arrange()
 
-    expect(client.connectPreview(vi.fn(), origins)).toBeUndefined()
-    client.subscribePreview(vi.fn(), origins)
+    expect(client.connectPreview(vi.fn<OnContent>(), origins)).toBeUndefined()
+    client.subscribePreview(vi.fn<OnContent>(), origins)
     client.reportSections({ sectionIds: ['hero'], target: { kind: 'page', slug: 'home' } })
 
     expect(parent.postMessage).not.toHaveBeenCalled()
@@ -183,8 +187,8 @@ describe('who the preview listens and talks to', () => {
 
 describe('the shared connection', () => {
   test('serves several subscribers over one connection and reconnects after the last leaves', () => {
-    const first = vi.fn()
-    const second = vi.fn()
+    const first = vi.fn<OnContent>()
+    const second = vi.fn<OnContent>()
     const leaveFirst = client.subscribePreview(first, [ADMIN])
     const leaveSecond = client.subscribePreview(second, [ADMIN])
 
@@ -202,7 +206,7 @@ describe('the shared connection', () => {
     leaveSecond()
     expect([page.count('message'), page.count('submit'), doc.count('click')]).toEqual([0, 0, 0])
 
-    const third = vi.fn()
+    const third = vi.fn<OnContent>()
     client.subscribePreview(third, [ADMIN])
     expect(readyCount()).toBe(2)
     receive(content('home', 'c'))
@@ -210,12 +214,12 @@ describe('the shared connection', () => {
   })
 
   test('gives a late subscriber the latest content of each page and global', () => {
-    const leaveFirst = client.subscribePreview(vi.fn(), [ADMIN])
+    const leaveFirst = client.subscribePreview(vi.fn<OnContent>(), [ADMIN])
     receive(content('home', 'old'))
     receive(content('home', 'new'))
     receive(content('header', 'menu', 'global'))
 
-    const late = vi.fn()
+    const late = vi.fn<OnContent>()
     const leaveLate = client.subscribePreview(late, [ADMIN])
     expect(late.mock.calls).toEqual([
       [content('home', 'new')],
@@ -225,8 +229,8 @@ describe('the shared connection', () => {
     // Once all have left, what the editor sent is out of date and is not replayed.
     leaveFirst()
     leaveLate()
-    client.subscribePreview(vi.fn(), [ADMIN])
-    const next = vi.fn()
+    client.subscribePreview(vi.fn<OnContent>(), [ADMIN])
+    const next = vi.fn<OnContent>()
     client.subscribePreview(next, [ADMIN])
     expect(next).not.toHaveBeenCalled()
   })
@@ -234,7 +238,7 @@ describe('the shared connection', () => {
 
 describe('opening a section from the preview', () => {
   test('takes clicks in a section, only once the editor has answered', () => {
-    client.connectPreview(vi.fn(), [ADMIN])
+    client.connectPreview(vi.fn<OnContent>(), [ADMIN])
     const button = new FakeElement('button', {}, new FakeElement('div', { 'data-section': 'hero' }))
 
     expect(click(button).preventDefault).not.toHaveBeenCalled()
@@ -251,7 +255,7 @@ describe('opening a section from the preview', () => {
 
 describe('leaving the previewed page', () => {
   test('blocks link clicks and reports them, only once the editor has answered', () => {
-    const editor = client.connectPreview(vi.fn(), [ADMIN])
+    const editor = client.connectPreview(vi.fn<OnContent>(), [ADMIN])
     expect(click(link('/other')).preventDefault).not.toHaveBeenCalled()
 
     receive(content('home', 'a'))
@@ -273,7 +277,7 @@ describe('leaving the previewed page', () => {
   })
 
   test('leaves clicks that keep the frame where it is', () => {
-    client.connectPreview(vi.fn(), [ADMIN])
+    client.connectPreview(vi.fn<OnContent>(), [ADMIN])
     receive(content('home', 'a'))
     parent.postMessage.mockClear()
 
@@ -294,7 +298,7 @@ describe('leaving the previewed page', () => {
   })
 
   test('blocks form submits and reports them, only once the editor has answered', () => {
-    const editor = client.connectPreview(vi.fn(), [ADMIN])
+    const editor = client.connectPreview(vi.fn<OnContent>(), [ADMIN])
     expect(submit({ action: '/send' }).preventDefault).not.toHaveBeenCalled()
 
     receive(content('home', 'a'))
@@ -313,7 +317,7 @@ describe('leaving the previewed page', () => {
   })
 
   test('leaves submits that the page handles or that do not move the frame', () => {
-    client.connectPreview(vi.fn(), [ADMIN])
+    client.connectPreview(vi.fn<OnContent>(), [ADMIN])
     receive(content('home', 'a'))
     parent.postMessage.mockClear()
 

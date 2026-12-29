@@ -285,7 +285,9 @@ test.each<[string, () => Promise<{ collection: string; id: number | string }>]>(
     async () => {
       const { id } = await payload.create({
         // Not in the generated types of the dev app, which the spec is checked against.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         collection: 'notes' as CollectionSlug,
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         data: { text: 'Note' } as never,
       })
       return { collection: 'notes', id }
@@ -295,7 +297,9 @@ test.each<[string, () => Promise<{ collection: string; id: number | string }>]>(
     'a collection whose users cannot open the admin',
     async () => {
       const { id } = await payload.create({
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above
         collection: 'customers' as CollectionSlug,
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
         data: { email: `customer-s${slot}@example.test`, password: 'test' } as never,
       })
       return { collection: 'customers', id }

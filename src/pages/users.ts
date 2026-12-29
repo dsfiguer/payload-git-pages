@@ -14,6 +14,8 @@ export const loadUser = async (
   payload: Payload,
   { collection, id }: UserRef,
 ): Promise<PayloadRequest['user']> => {
+  // A host's generated types narrow the slug; the plugin's own leave it a string.
+  // oxlint-disable-next-line typescript/no-unnecessary-type-assertion
   const slug = collection as CollectionSlug
   const target = collection === payload.config.admin.user ? payload.collections[slug] : undefined
   const auth = target?.config.auth
@@ -31,6 +33,6 @@ export const loadUser = async (
   if (!user || (auth.verify && !('_verified' in user && user._verified))) {
     return null
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a document of an auth collection is a user
+  // oxlint-disable-next-line typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion -- a document of an auth collection is a user
   return { ...user, collection } as PayloadRequest['user']
 }
