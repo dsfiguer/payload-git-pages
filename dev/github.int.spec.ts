@@ -180,6 +180,109 @@ test.each([
   },
 )
 
+/**
+ * A GitHub whose ref update moves the branch to `head` (null: leaves it) and whose answer to it
+ * is then `answer`: a lost connection, a timeout or a 5xx.
+ */
+const unansweredUpdate = (
+  head: null | string,
+  answer: () => Response,
+  overrides: Record<string, () => Response> = {},
+) => {
+  let branchHead = 'head-sha'
+  return fakeGitHub({
+    'GET /git/ref/heads/release/site': () => json({ object: { sha: branchHead } }),
+    'PATCH /git/refs/heads/release/site': () => {
+      branchHead = head ?? branchHead
+      return answer()
+    },
+    ...overrides,
+  })
+}
+
+const dropped = (): Response => {
+  throw new TypeError('fetch failed')
+}
+const timedOut = (): Response => {
+  throw new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+}
+const serverError = (): Response => json({ message: 'Server Error' }, 502)
+const compared = (status: string) => () => json({ status })
+
+test.each([
+  ['the connection drops', dropped],
+  ['the request times out', timedOut],
+  ['GitHub answers 502', serverError],
+])('a ref update that was applied is a success when %s', async (_, answer) => {
+  const { sent, storage } = unansweredUpdate('commit-sha', answer)
+
+  await expect(storage.commit(change)).resolves.toBe('commit-sha')
+  expect(sent('POST', '/git/commits')).toHaveLength(1)
+  expect(sent('PATCH', '/git/refs/heads/release/site')).toHaveLength(1)
+})
+
+test.each([
+  ['the connection drops', dropped],
+  ['GitHub answers 502', serverError],
+])(
+  'an applied ref update with a later commit on top is a success when %s',
+  async (_, answer) => {
+    const { sent, storage } = unansweredUpdate('later-sha', answer, {
+      'GET /compare/commit-sha...later-sha': compared('ahead'),
+    })
+
+    await expect(storage.commit(change)).resolves.toBe('commit-sha')
+    expect(sent('POST', '/git/commits')).toHaveLength(1)
+    expect(sent('PATCH', '/git/refs/heads/release/site')).toHaveLength(1)
+  },
+)
+
+test.each([
+  ['the branch did not move', null, {}],
+  [
+    'the branch moved to a commit without it',
+    'other-sha',
+    { 'GET /compare/commit-sha...other-sha': compared('diverged') },
+  ],
+  [
+    'the comparison with the new head fails',
+    'other-sha',
+    { 'GET /compare/commit-sha...other-sha': dropped },
+  ],
+])('a lost ref update stays an error when %s', async (_, head, overrides) => {
+  const { sent, storage } = unansweredUpdate(head, dropped, overrides)
+
+  await expect(storage.commit(change)).rejects.toMatchObject({
+    cause: { message: 'fetch failed' },
+    code: 'upstream',
+  })
+  expect(sent('POST', '/git/commits')).toHaveLength(1)
+  expect(sent('PATCH', '/git/refs/heads/release/site')).toHaveLength(1)
+})
+
+test.each([
+  ['the connection drops', dropped, 'fetch failed'],
+  ['GitHub answers 502', serverError, 'GitHub answered 502: Server Error'],
+])(
+  'when %s and the branch cannot be read back, the error is that of the ref update',
+  async (_, answer, cause) => {
+    let reads = 0
+    const { storage } = fakeGitHub({
+      'GET /git/ref/heads/release/site': () =>
+        ++reads === 1
+          ? json({ object: { sha: 'head-sha' } })
+          : json({ message: 'API rate limit exceeded' }, 403, { 'retry-after': '30' }),
+      'PATCH /git/refs/heads/release/site': answer,
+    })
+
+    await expect(storage.commit(change)).rejects.toMatchObject({
+      cause: { message: cause },
+      code: 'upstream',
+    })
+    expect(reads).toBe(2)
+  },
+)
+
 test('github.author decides the commit author', async () => {
   const user = {
     collection: 'users' as const,

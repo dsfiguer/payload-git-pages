@@ -324,6 +324,48 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
       }
     }
 
+    /** Whether the branch is at `commit` or a descendant of it; false too when that cannot be read. */
+    const branchContains = async (commit: string, parent: string): Promise<boolean> => {
+      try {
+        const head = await headSha()
+        if (head === commit || head === parent) {
+          return head === commit
+        }
+        const url = `${api}/compare/${commit}...${head}?per_page=1`
+        return asObject(await call('GET', url)).status === 'ahead'
+      } catch {
+        // Dropped on purpose: the caller reports the ref update's own error, not this one.
+        return false
+      }
+    }
+
+    /**
+     * Points the branch at `commit`, made on `parent`, without forcing it. False when the branch
+     * moved first. A lost or 5xx answer can follow an update that GitHub did apply, so the branch
+     * is read back before that counts as a failure.
+     */
+    const updateBranch = async (commit: string, parent: string): Promise<boolean> => {
+      let response: Response
+      try {
+        response = await request('PATCH', `${api}/git/refs/heads/${encodePath(branch)}`, {
+          force: false,
+          sha: commit,
+        })
+      } catch (error) {
+        if (await branchContains(commit, parent)) {
+          return true
+        }
+        throw error
+      }
+      if (response.ok || (response.status >= 500 && (await branchContains(commit, parent)))) {
+        return true
+      }
+      if (await isRace(response, branch)) {
+        return false
+      }
+      throw await failure(response)
+    }
+
     return {
       async commit({ author, checkLfs, expect, files, message, quiet }) {
         if (checkLfs) {
@@ -371,16 +413,9 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
             }),
           )
           const commitSha = requireText(created.sha, 'commit sha')
-          // Not forced: if the branch moved since `head`, GitHub refuses and we try again.
-          const response = await request('PATCH', `${api}/git/refs/heads/${encodePath(branch)}`, {
-            force: false,
-            sha: commitSha,
-          })
-          if (response.ok) {
+          // False: the branch moved since `head`, so build the commit again on the new one.
+          if (await updateBranch(commitSha, head)) {
             return commitSha
-          }
-          if (!(await isRace(response, branch))) {
-            throw await failure(response)
           }
         }
         throw new GitPagesError('branch-busy')
