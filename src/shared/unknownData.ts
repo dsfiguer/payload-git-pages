@@ -37,20 +37,6 @@ export const withoutUnknownRows = (
   return out
 }
 
-const withoutEmpty = (value: unknown): unknown => {
-  if (Array.isArray(value)) {
-    return value.length > 0 ? value.map(withoutEmpty) : undefined
-  }
-  if (isObject(value)) {
-    const entries = Object.entries(value).flatMap(([key, entry]) => {
-      const kept = withoutEmpty(entry)
-      return kept === undefined ? [] : [[key, kept]]
-    })
-    return entries.length > 0 ? Object.fromEntries(entries) : undefined
-  }
-  return value === null || value === '' || value === false ? undefined : value
-}
-
 /**
  * Whether each value in `value` is the one the form starts with. A localized field's value is
  * one per locale here, and each has to be.
