@@ -17,8 +17,9 @@ jobs:
     name: tag and release
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 75 # waits for CI on the same commit
     permissions:
+      checks: read # read the result of CI
       contents: write # create the tag and GitHub release
     outputs:
       tag: ${{ steps.release.outputs.tag }}
@@ -65,6 +66,17 @@ jobs:
           ' CHANGELOG.md > notes.md
           if ! grep -q '[^[:space:]]' notes.md; then
             echo "::error::CHANGELOG.md has no section for version $version"
+            exit 1
+          fi
+          result=pending
+          for _ in $(seq 240); do
+            result="$(gh api "repos/$REPO/commits/$SHA/check-runs?check_name=ci&filter=latest" \
+              --jq '.check_runs[0] | if .status == "completed" then .conclusion else "pending" end')" || result=pending
+            [ "$result" = pending ] || break
+            sleep 15
+          done
+          if [ "$result" != success ]; then
+            echo "::error::CI is $result for $SHA, so $tag is not released. Once CI passes, run this workflow manually on main."
             exit 1
           fi
           gh release create "$tag" --repo "$REPO" --target "$SHA" --title "$tag" --notes-file notes.md
