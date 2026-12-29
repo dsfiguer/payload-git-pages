@@ -570,6 +570,186 @@ test('saving a blocked draft without a change clears the block', async () => {
   expect((await publishDue()).body).toMatchObject({ published: ['home'] })
 })
 
+test('a hand-written draft whose publish time has no time zone is unreadable, and left alone', async () => {
+  await writePage('home', { sections: { hero: { heading: 'Old' } }, seo: {} })
+  await fs.mkdir(path.dirname(draftOf('home')), { recursive: true })
+  await fs.writeFile(
+    draftOf('home'),
+    JSON.stringify({
+      content: { sections: { hero: { heading: 'New' } }, seo: {} },
+      publishAt: '2000-01-01T00:00:00',
+    }),
+  )
+
+  const { body } = await request('GET', '/pages/home')
+  expect(body).toMatchObject({ draft: null, draftSha: expect.any(String), status: 'draft' })
+  expect((await publishDue()).body).toMatchObject({ published: [], skipped: ['home'] })
+  expect(await readJson(fileOf('home'))).toMatchObject({ sections: { hero: { heading: 'Old' } } })
+})
+
+/** Changes the draft file by hand, as a run that found the draft invalid would have. */
+const markInvalid = async (slug: string): Promise<void> => {
+  const draft = await fs.readFile(draftOf(slug), 'utf8')
+  await fs.writeFile(
+    draftOf(slug),
+    draft.replace('"blocked": null', '"blocked": { "reason": "invalid", "summary": "Old rule" }'),
+  )
+}
+
+test.each([
+  ['the live page changed', async () => void (await publishDue())],
+  ['it was invalid and the live page then changed', () => markInvalid('home')],
+])(
+  'saving a draft blocked because %s keeps it blocked until it is scheduled again',
+  async (_, block) => {
+    await writePage('home', { sections: { hero: { heading: 'Old' } }, seo: {} })
+    await schedule('home', 'Scheduled')
+    await writePage('home', { sections: { hero: { heading: 'Changed outside' } }, seo: {} })
+    await block()
+
+    const saved = await request('POST', '/pages/home/draft', await saveBody('home', 'Edited'))
+
+    expect(saved.body).toMatchObject({ draft: { blocked: { reason: 'changed' } }, saved: true })
+    expect((await request('GET', '/pages/home')).body).toMatchObject({ status: 'needs-review' })
+    const again = await request('POST', '/pages/home/draft', await saveBody('home', 'Edited'))
+    expect(again.body).toMatchObject({ draft: { blocked: { reason: 'changed' } }, saved: false })
+    expect((await publishDue()).body).toMatchObject({ blocked: ['home'], published: [] })
+    expect(await readJson(fileOf('home'))).toMatchObject({
+      sections: { hero: { heading: 'Changed outside' } },
+    })
+
+    await schedule('home', 'Edited')
+    expect((await publishDue()).body).toMatchObject({ published: ['home'] })
+  },
+)
+
+const menuFile = path.join(rootDir, 'content/globals/menu.json')
+const menuDraft = path.join(rootDir, 'content/globals/_drafts/menu.json')
+
+/** Schedules About, Home and the menu global, which has a live file already. */
+const scheduleAll = async (): Promise<void> => {
+  await fs.mkdir(path.dirname(menuFile), { recursive: true })
+  await fs.writeFile(menuFile, JSON.stringify({ sections: { hero: { heading: 'Old' } } }))
+  await schedule('about', 'New about')
+  await schedule('home', 'New home')
+  const { body } = await request('GET', '/globals/menu')
+  const scheduled = await request('POST', '/globals/menu/schedule', {
+    data: { sections: { hero: { heading: 'New menu' } } },
+    expectedDraftSha: body.draftSha,
+    expectedSha: body.sha,
+    publishAt,
+  })
+  expect(scheduled.status).toBe(200)
+}
+
+/** Takes away write access to `folder` until the returned function runs or the test ends. */
+const lockFolder = async (folder: string): Promise<() => Promise<void>> => {
+  const unlock = () => fs.chmod(folder, 0o755)
+  await fs.chmod(folder, 0o555)
+  onTestFinished(unlock)
+  return unlock
+}
+
+/** The slugs `hooks.afterPublish` runs for during this test. */
+const publishedHooks = (): string[] => {
+  const { hooks } = getRuntime(payload.config).options
+  const { afterPublish } = hooks
+  const slugs: string[] = []
+  hooks.afterPublish = ({ slug }) => void slugs.push(slug)
+  onTestFinished(() => {
+    hooks.afterPublish = afterPublish
+  })
+  return slugs
+}
+
+const exists = (file: string): Promise<boolean> =>
+  fs.access(file).then(
+    () => true,
+    () => false,
+  )
+
+test('on local files, a page that cannot be written does not hold back the others', async () => {
+  const logged = muteErrors()
+  const hooked = publishedHooks()
+  await scheduleAll()
+  const unlock = await lockFolder(path.dirname(menuFile))
+
+  expect(await publishDue()).toMatchObject({
+    body: { published: ['about', 'home'], skipped: ['menu'] },
+    status: 200,
+  })
+  expect(hooked).toEqual(['about', 'home'])
+  expect(await exists(draftOf('about'))).toBe(false)
+  expect(await exists(draftOf('home'))).toBe(false)
+  expect(await exists(menuDraft)).toBe(true)
+  expect(logged).toHaveBeenCalledWith(
+    expect.objectContaining({ msg: expect.stringContaining('global "menu"') }),
+  )
+
+  // Nothing but the unwritable one left: the run fails, so the scheduler that calls it notices.
+  expect(await publishDue()).toMatchObject({ body: { code: 'write-denied' }, status: 503 })
+
+  await unlock()
+  expect((await publishDue()).body).toMatchObject({ published: ['menu'], skipped: [] })
+  expect(hooked).toEqual(['about', 'home', 'menu'])
+})
+
+test('on local files, every page a run cannot write is logged', async () => {
+  const logged = muteErrors()
+  await scheduleAll()
+  await lockFolder(path.dirname(fileOf('home')))
+  await lockFolder(path.dirname(menuFile))
+
+  expect((await publishDue()).status).toBe(503)
+  for (const document of ['page "about"', 'page "home"', 'global "menu"']) {
+    expect(logged).toHaveBeenCalledWith(
+      expect.objectContaining({
+        msg: expect.stringContaining(`Writing the scheduled ${document} failed`),
+      }),
+    )
+  }
+})
+
+test('on local files, two runs at once publish each page once', async () => {
+  muteErrors()
+  const hooked = publishedHooks()
+  await scheduleAll()
+  // Each call restores the clock it found, so two at once would leave the later one behind.
+  const runtime = getRuntime(payload.config)
+  const { clock } = runtime
+  onTestFinished(() => {
+    runtime.clock = clock
+  })
+
+  await Promise.all([publishDue(), publishDue()])
+
+  expect(hooked.filter((slug) => slug === 'about')).toHaveLength(1)
+  expect(hooked.filter((slug) => slug === 'home')).toHaveLength(1)
+  expect(hooked.filter((slug) => slug === 'menu')).toHaveLength(1)
+})
+
+test('on local files, a page written while its draft cannot be removed is published once', async () => {
+  const logged = muteErrors()
+  const hooked = publishedHooks()
+  await scheduleAll()
+  const unlock = await lockFolder(path.dirname(menuDraft))
+
+  expect((await publishDue()).body).toMatchObject({ published: ['about', 'home', 'menu'] })
+  expect(await readJson(menuFile)).toMatchObject({ sections: { hero: { heading: 'New menu' } } })
+  expect(hooked).toEqual(['about', 'home', 'menu'])
+  expect(logged).toHaveBeenCalledWith(
+    expect.objectContaining({
+      msg: expect.stringContaining('global "menu" went live, but its draft could not be removed'),
+    }),
+  )
+  expect((await publishDue()).status).toBe(503)
+
+  await unlock()
+  // The live file already holds the draft, which is no reason for a review.
+  expect((await publishDue()).body).toMatchObject({ blocked: [], published: ['menu'] })
+  expect(await exists(menuDraft)).toBe(false)
+})
+
 test('an access function that answers something other than true refuses', async () => {
   accessAnswer = { author: { equals: 1 } }
 

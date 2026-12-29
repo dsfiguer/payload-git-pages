@@ -1,5 +1,6 @@
-import type { Payload, PayloadRequest } from 'payload'
+import { createLocalReq, type Payload, type PayloadRequest } from 'payload'
 
+import { accessArgs, canAccess, isAllowed } from '../access.js'
 import type { CommitAuthorFunction, ResolvedOptions } from '../options.js'
 import type { FieldEngine, RequestContext } from '../payload/fieldEngine.js'
 import type { Runtime } from '../runtime.js'
@@ -30,8 +31,21 @@ export type PageDeps = {
   localization: Localization
   /** The stored user `ref` names, or null when there is none to validate as; see `loadUser`. */
   loadUser: (ref: UserRef) => Promise<PayloadRequest['user']>
-  /** Logs that a scheduled page or global was left alone because a field's validate or hook threw. */
+  /**
+   * Logs that a scheduled page or global was left alone because checking it threw: an access
+   * function, or a field's validate or hook.
+   */
   logCheckFailure: (page: Pick<SiteDocument, 'kind' | 'slug'>, error: unknown) => void
+  /** Logs that publish-due put a page or global live on local files but kept its draft. */
+  logDraftLeft: (page: Pick<SiteDocument, 'kind' | 'slug'>, error: unknown) => void
+  /** Logs that publish-due could not write a page or global. */
+  logWriteFailure: (page: Pick<SiteDocument, 'kind' | 'slug'>, error: unknown) => void
+  /**
+   * Whether `user` may publish `page` now, as the publish and schedule endpoints require: the
+   * admin panel's gate, then `access` for both `edit` and `publish`. A throwing access function
+   * throws.
+   */
+  mayPublish: (page: SiteDocument, user: NonNullable<PayloadRequest['user']>) => Promise<boolean>
   options: ResolvedOptions
   /**
    * The request's language and user, for Payload's validation messages and field hooks; none for
@@ -108,6 +122,25 @@ export const createPageDeps = (
       err: error,
       msg: `[@dsfiguer/payload-git-pages] Checking the scheduled ${kind} "${slug}" threw. It was not published; the next publish-due run tries again.`,
     })
+  },
+  logDraftLeft: ({ kind, slug }, error) => {
+    payload.logger.error({
+      err: error,
+      msg: `[@dsfiguer/payload-git-pages] The scheduled ${kind} "${slug}" went live, but its draft could not be removed. The next publish-due run tries again.`,
+    })
+  },
+  logWriteFailure: ({ kind, slug }, error) => {
+    payload.logger.error({
+      err: error,
+      msg: `[@dsfiguer/payload-git-pages] Writing the scheduled ${kind} "${slug}" failed. The next publish-due run tries again.`,
+    })
+  },
+  mayPublish: async (page, user) => {
+    const req = await createLocalReq({ user }, payload)
+    return (
+      (await canAccess(runtime.options, accessArgs('edit', page, req))) &&
+      (await isAllowed(runtime.options, accessArgs('publish', page, req)))
+    )
   },
   options: runtime.options,
   request: validationRequest

@@ -7,7 +7,10 @@ import { isOrder } from './order.js'
 /** Why a scheduled draft did not go live when due. */
 export type BlockedReason = 'changed' | 'invalid'
 
-/** Set by the scheduler; cleared when the draft is saved, scheduled again or published. */
+/**
+ * Set by the scheduler; cleared when the draft is scheduled again or published, and by a save
+ * unless the live page changed since the draft was started.
+ */
 export type Blocked = {
   reason: BlockedReason
   /** `invalid`: what was wrong, in the field engine's words. */
@@ -28,14 +31,25 @@ export type DraftFile = {
   content: StoredContent
   /** The editor's change note for the publish commit; '' when none. */
   note: string
-  /** ISO UTC when scheduled; null for a plain draft. */
+  /** ISO UTC when scheduled; null for a plain draft. A file may give another offset. */
   publishAt: null | string
   /**
-   * Who set the schedule; publish-due validates as this user. Null for a plain draft, and in a
-   * hand-written or older file.
+   * Who set the schedule or saved it last; publish-due checks their publish access and validates
+   * as them. Null for a plain draft, and in a hand-written or older file.
    */
   scheduledBy: null | UserRef
 }
+
+// An ISO 8601 date and time that ends in `Z` or an offset.
+const ZONED_TIME =
+  /^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/
+
+/**
+ * The epoch milliseconds of a time with its zone; NaN for anything else. Without a zone,
+ * `Date.parse` would read the time in the server's own.
+ */
+export const parseZonedTime = (value: string): number =>
+  ZONED_TIME.test(value) ? Date.parse(value) : Number.NaN
 
 const isBlocked = (value: unknown): value is Blocked =>
   isObject(value) &&
@@ -68,7 +82,7 @@ export const parseDraft = (raw: unknown): DraftFile | null => {
     publishAt = null,
     scheduledBy = null,
   } = raw
-  const time = typeof publishAt === 'string' ? Date.parse(publishAt) : Number.NaN
+  const time = typeof publishAt === 'string' ? parseZonedTime(publishAt) : Number.NaN
   if (
     (publishAt !== null && Number.isNaN(time)) ||
     !(author === null || isAuthor(author)) ||

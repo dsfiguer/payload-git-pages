@@ -20,7 +20,7 @@ const bearerToken = (header: string | null): string =>
 
 /**
  * `GET|POST /publish-due` with `Authorization: Bearer <schedule.secret>`: publishes every due
- * scheduled draft in one commit. Called by the site's scheduler, not by a user, so only the
+ * scheduled draft, in one commit on GitHub. Called by the site's scheduler, not by a user, so only the
  * secret authorizes it. GET too: Vercel's cron calls its path with GET.
  */
 export const cronEndpoints = (): Endpoint[] =>

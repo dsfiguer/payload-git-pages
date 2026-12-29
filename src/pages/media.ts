@@ -1,7 +1,6 @@
-import { createHash } from 'node:crypto'
-
 import { GitPagesError } from '../errors.js'
 import { isPlainFilename } from '../shared/layout.js'
+import { contentNameOf } from '../storage/contentName.js'
 import type { Actor, PageDeps } from './deps.js'
 
 type OutputFormat = 'avif' | 'gif' | 'jpeg' | 'png' | 'webp'
@@ -93,7 +92,7 @@ export const uploadImage = async (
     output = new Uint8Array(processed.data)
     ;({ height, width } = processed.info)
   }
-  const filename = `${createHash('sha256').update(output).digest('hex').slice(0, 16)}.${target.extension}`
+  const filename = `${contentNameOf(output)}.${target.extension}`
   const path = deps.layout.mediaFile(filename)
   // The folder's listing, not a read: that would download the whole image from GitHub.
   if (!(await deps.storage.list(deps.layout.mediaDir)).includes(filename)) {

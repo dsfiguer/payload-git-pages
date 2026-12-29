@@ -12,7 +12,7 @@ import {
   RAW_NOTE_MAX_LENGTH,
 } from '../shared/commitMessage.js'
 import { normalizePage, parseContentBytes, serializeContent } from '../shared/content.js'
-import { type DraftFile, serializeDraft } from '../shared/draftFile.js'
+import { type DraftFile, parseZonedTime, serializeDraft } from '../shared/draftFile.js'
 import type { DraftState } from '../shared/status.js'
 import { blobSha } from '../storage/blobSha.js'
 import type { FileChange } from '../storage/port.js'
@@ -139,6 +139,8 @@ const putFile = (path: string, bytes: Uint8Array | null): FileChange => ({ bytes
  * validated; a scheduled one is, as it goes live on its own. Content equal to the live page
  * removes the draft. `saved` is false when nothing changed. Replacing a scheduled draft needs
  * `canPublish` (the user's publish access), else `forbidden`.
+ * A draft the scheduler blocked stays blocked, as `changed`, when the live page is not the one it
+ * was started from: a save does not show that change, so only scheduling or publishing may go over it.
  */
 export const saveDraft = async (
   deps: PageDeps,
@@ -167,17 +169,23 @@ export const saveDraft = async (
     await deps.storage.commit({ ...base, files: [putFile(draftPath, null)] })
     return { draft: null, saved: true }
   }
-  // A restored version drops a schedule, and any save clears a block, also when the content is the same.
-  const settled = draft !== null && !draft.blocked && !(input.from && draft.publishAt !== null)
+  // A restored version starts a fresh plain draft: an old schedule and note do not carry over.
+  const kept = input.from ? null : draft
+  const blocked: DraftFile['blocked'] =
+    kept?.blocked && kept.base !== live.contentSha ? { reason: 'changed' } : null
+  // A restored version drops a schedule, and a save that lifts or changes a block writes it, also
+  // when the content is the same.
+  const settled =
+    draft !== null &&
+    draft.blocked?.reason === blocked?.reason &&
+    !(input.from && draft.publishAt !== null)
   if (draftSha && settled && serializeContent(draft.content) === json) {
     return { draft: draftStateOf(draft, draftSha, live.contentSha), saved: false }
   }
-  // A restored version starts a fresh plain draft: an old schedule and note do not carry over.
-  const kept = input.from ? null : draft
   const file: DraftFile = {
     author: actor.author ?? null,
     base: kept ? kept.base : live.contentSha,
-    blocked: null,
+    blocked,
     by: actor.name,
     content,
     note: kept?.note ?? '',
@@ -240,8 +248,12 @@ export const schedulePage = async (
   if (!deps.options.schedule) {
     throw new GitPagesError('scheduling-off')
   }
-  const time = Date.parse(input.publishAt)
-  if (Number.isNaN(time) || time <= deps.clock().getTime()) {
+  const time = parseZonedTime(input.publishAt)
+  // The editor always sends one with a zone, so this is a request made some other way.
+  if (Number.isNaN(time)) {
+    throw new GitPagesError('bad-request')
+  }
+  if (time <= deps.clock().getTime()) {
     throw new GitPagesError('past-time')
   }
   const note = checkedNote(input.note)

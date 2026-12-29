@@ -395,6 +395,36 @@ test.each([
   expect(await exists(draftFile)).toBe(false)
 })
 
+test.each(['2999-01-01T00:00', '2999-01-01 00:00:00', '2999-01-01', 'January 1, 2999 00:00'])(
+  'a schedule time without a time zone (%s) is refused and nothing is stored',
+  async (publishAt) => {
+    const result = await request(
+      'POST',
+      '/pages/home/schedule',
+      await saveBody({ heading: 'Hi' }, { note: '', publishAt }),
+    )
+
+    expect(result).toMatchObject({ body: { code: 'bad-request' }, status: 400 })
+    expect(await exists(draftFile)).toBe(false)
+  },
+)
+
+test.each(['2999-01-01T02:00:00+02:00', '2998-12-31T19:00-05:00', '2999-01-01T00:00Z'])(
+  'a schedule time with a time zone (%s) is stored as UTC',
+  async (publishAt) => {
+    const result = await request(
+      'POST',
+      '/pages/home/schedule',
+      await saveBody({ heading: 'Hi' }, { note: '', publishAt }),
+    )
+
+    expect(result).toMatchObject({
+      body: { draft: { publishAt: '2999-01-01T00:00:00.000Z' } },
+      status: 200,
+    })
+  },
+)
+
 test('unscheduling needs publish access only', async () => {
   await request(
     'POST',

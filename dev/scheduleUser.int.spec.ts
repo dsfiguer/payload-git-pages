@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
-import { gitPages } from '@dsfiguer/payload-git-pages'
+import { type AccessArgs, gitPages } from '@dsfiguer/payload-git-pages'
 import { loadDraft } from '@dsfiguer/payload-git-pages/server'
 import {
   buildConfig,
@@ -12,7 +12,7 @@ import {
   type PayloadRequest,
 } from 'payload'
 import sharp from 'sharp'
-import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 
 import { getRuntime } from '../src/runtime.js'
 import { databaseAdapter } from './helpers/databaseAdapter.js'
@@ -22,17 +22,28 @@ const rootDir = path.join(temporaryDirectory, 'schedule-user-site')
 const scheduleSecret = 'schedule-user-secret'
 const slot = process.env.PPW_SLOT ?? '0'
 const gone = 'the user who scheduled it can no longer be found'
+const refused = 'the user who scheduled it can no longer publish it'
+
+/** The `access` option's answer, and the email the admin panel turns away; reset before each test. */
+let accessRule: (args: AccessArgs) => boolean = () => true
+let adminRefused: null | string = null
 
 const config = buildConfig({
   // A collection without auth, so a draft file can name one.
   collections: [
     { slug: 'notes', fields: [{ name: 'text', type: 'text' }] },
-    { slug: 'users', auth: true, fields: [] },
+    {
+      slug: 'users',
+      access: { admin: ({ req }) => req.user?.email !== adminRefused },
+      auth: true,
+      fields: [],
+    },
     { slug: 'customers', auth: true, fields: [] },
   ],
   db: databaseAdapter({ postgresSchema: 'schedule_user' }),
   plugins: [
     gitPages({
+      access: (args) => accessRule(args),
       pages: [
         { slug: 'home', label: 'Home', sections: [{ id: 'hero', type: 'hero' }] },
         { slug: 'about', label: 'About', sections: [{ id: 'hero', type: 'hero' }] },
@@ -168,6 +179,8 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
+  accessRule = () => true
+  adminRefused = null
   await fs.rm(rootDir, { force: true, recursive: true })
   await fs.mkdir(path.join(rootDir, 'content/pages'), { recursive: true })
 })
@@ -346,4 +359,94 @@ test('an SEO error found at the due time names the SEO tab', async () => {
   expect(await draftStateOf('home')).toMatchObject({
     blocked: { summary: expect.stringMatching(/^Home: SEO → Canonical URL: /) },
   })
+})
+
+/** Alice schedules Home, Bob schedules About. */
+const scheduleBoth = async (): Promise<void> => {
+  await schedule(alice, 'home', 'Hello')
+  await schedule(bob, 'about', 'Other')
+}
+
+test.each<[string, () => void]>([
+  [
+    'edit access',
+    () => {
+      accessRule = ({ action, req }) => !(action === 'edit' && req.user?.email === alice.email)
+    },
+  ],
+  [
+    'publish access',
+    () => {
+      accessRule = ({ action, req }) => !(action === 'publish' && req.user?.email === alice.email)
+    },
+  ],
+  [
+    'access to the admin panel',
+    () => {
+      adminRefused = alice.email
+    },
+  ],
+])('a draft whose scheduler lost %s needs review and is not published', async (_, revoke) => {
+  await scheduleBoth()
+  // Also invalid by now: access is what is reported, as it is checked first.
+  const draft = await readJson(draftFile('home'))
+  await writeDraft('home', { ...draft, content: contentOf(`For ${bob.email}`) })
+  revoke()
+
+  expect(await publishDue()).toMatchObject({ invalid: ['home'], published: ['about'], skipped: [] })
+  await expect(fs.access(liveFile('home'))).rejects.toThrow('ENOENT')
+  expect(await draftStateOf('home')).toMatchObject({
+    blocked: { reason: 'invalid', summary: refused },
+  })
+})
+
+test('a scheduler who may still publish that page is enough, whatever else is refused', async () => {
+  await schedule(alice, 'home', 'Hello')
+  accessRule = ({ action, kind, page, req }) =>
+    req.user?.email !== alice.email ||
+    (action !== 'read' && kind === 'page' && page?.slug === 'home')
+
+  expect(await publishDue()).toMatchObject({ invalid: [], published: ['home'] })
+})
+
+test('an access function that throws leaves that page for the next run and publishes the others', async () => {
+  const logged = vi.spyOn(payload.logger, 'error').mockImplementation(() => {})
+  onTestFinished(() => logged.mockRestore())
+  await scheduleBoth()
+  accessRule = ({ req }) => {
+    if (req.user?.email === alice.email) {
+      throw new Error('The directory is down')
+    }
+    return true
+  }
+
+  expect(await publishDue()).toMatchObject({ invalid: [], published: ['about'], skipped: ['home'] })
+  await expect(fs.access(liveFile('home'))).rejects.toThrow('ENOENT')
+  expect((await readJson(draftFile('home'))).blocked).toBeNull()
+  expect(logged).toHaveBeenCalledWith(
+    expect.objectContaining({ msg: expect.stringContaining('page "home"') }),
+  )
+
+  accessRule = () => true
+  expect(await publishDue()).toMatchObject({ published: ['home'], skipped: [] })
+})
+
+test('a save by another publisher brings back a page whose scheduler lost access', async () => {
+  await schedule(alice, 'home', 'Hello')
+  accessRule = ({ req }) => req.user?.email !== alice.email
+  expect(await publishDue()).toMatchObject({ invalid: ['home'] })
+
+  expect(await post(bob, 'home', 'draft', 'Hello')).toMatchObject({
+    body: { draft: { blocked: null }, saved: true },
+    status: 200,
+  })
+
+  expect(await publishDue()).toMatchObject({ published: ['home'] })
+})
+
+test('a draft without a scheduler is published whatever `access` says of users', async () => {
+  await writeDraft('home', { content: contentOf('Hello') })
+  accessRule = () => false
+
+  expect(await publishDue()).toMatchObject({ invalid: [], published: ['home'] })
 })

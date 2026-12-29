@@ -1,11 +1,15 @@
 import { createHash } from 'node:crypto'
+import path from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 import { GitPagesError } from '../errors.js'
 import type { GitHubTokenOption } from '../options.js'
 import { TOKEN_PATTERN } from '../shared/constants.js'
 import { asObject } from '../shared/objects.js'
+import { contentNameOf } from './contentName.js'
 import { type AttributesFile, isLfsTracked } from './gitattributes.js'
 import type { CommitInfo, CommitInput, StoragePort, StoredFile } from './port.js'
+import { createSizedCache } from './sizedCache.js'
 
 export type GitHubStorageOptions = {
   /** REST API base, without a trailing slash. */
@@ -18,16 +22,28 @@ export type GitHubStorageOptions = {
   repo: string
   skipCi: boolean
   token: GitHubTokenOption
+  /** Replaces the timer between tries of a commit, for tests. */
+  wait?: (milliseconds: number) => Promise<void>
 }
 
 const ATTRIBUTES_FILE = '.gitattributes'
 
 const RETRIES_ON_RACE = 3
+const RETRY_BASE_MS = 250
 const REQUEST_TIMEOUT_MS = 30_000
 const BRANCH_CONFIRM_TTL_MS = 60_000
 const CACHE_MAX_ENTRIES = 500
 const CACHE_MAX_LENGTH = 16 * 1024 * 1024
 const CACHE_MAX_BODY_LENGTH = 256 * 1024
+const IMAGE_CACHE_MAX_BYTES = 32 * 1024 * 1024
+
+/** Doubles with each try; half of it random, so saves that collided spread out. */
+const retryDelayMs = (attempt: number): number =>
+  RETRY_BASE_MS * 2 ** (attempt - 1) * (0.5 + Math.random() / 2)
+
+/** Named by its own bytes, as uploaded images are, so the name never means other bytes. */
+const isNamedByContent = (relative: string, bytes: Uint8Array): boolean =>
+  path.posix.basename(relative).startsWith(`${contentNameOf(bytes)}.`)
 
 const fromBase64 = (base64: string): Uint8Array =>
   new Uint8Array(Buffer.from(base64.replace(/\s/g, ''), 'base64'))
@@ -94,31 +110,22 @@ const rowsOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []
  * The cache is keyed by a hash of the token, so one token's cached reads never serve another's;
  * the oldest entries go first past CACHE_MAX_ENTRIES, or once the bodies pass CACHE_MAX_LENGTH
  * together, and a body over CACHE_MAX_BODY_LENGTH (an image) is not kept.
+ * A file named by its content is kept as bytes instead, up to IMAGE_CACHE_MAX_BYTES in all, and
+ * read without asking GitHub, whatever the token: it cannot have changed.
  */
 export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort => {
   const { branch, dir, repo, skipCi, token } = options
   const doFetch = options.fetch ?? globalThis.fetch.bind(globalThis)
+  const wait = options.wait ?? ((milliseconds: number) => sleep(milliseconds))
   const api = `${options.apiUrl}/repos/${repo}`
   const inRepo = (relative: string): string => [dir, relative].filter(Boolean).join('/')
-  const cache = new Map<string, CachedBody>()
-  let cacheLength = 0
+  const cache = createSizedCache<CachedBody>(
+    ({ body }) => body.length,
+    CACHE_MAX_LENGTH,
+    CACHE_MAX_ENTRIES,
+  )
+  const images = createSizedCache<StoredFile>(({ bytes }) => bytes.length, IMAGE_CACHE_MAX_BYTES)
   let branchConfirmedAt = Number.NEGATIVE_INFINITY
-
-  const forget = (key: string): void => {
-    cacheLength -= cache.get(key)?.body.length ?? 0
-    cache.delete(key)
-  }
-  const remember = (key: string, entry: CachedBody): void => {
-    forget(key)
-    cache.set(key, entry)
-    cacheLength += entry.body.length
-    for (const oldest of cache.keys()) {
-      if (cacheLength <= CACHE_MAX_LENGTH && cache.size <= CACHE_MAX_ENTRIES) {
-        break
-      }
-      forget(oldest)
-    }
-  }
 
   const resolveToken = async (): Promise<string> => {
     let resolved: unknown
@@ -217,7 +224,7 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
         throw new GitPagesError('upstream', {}, { cause: error })
       }
       if (hit && response.status === 304) {
-        remember(key, hit)
+        cache.set(key, hit)
         return new Response(hit.body, { status: 200 })
       }
       const etag = response.headers.get('etag')
@@ -226,9 +233,9 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
       }
       const responseText = await bodyOf(() => response.text())
       if (responseText.length <= CACHE_MAX_BODY_LENGTH) {
-        remember(key, { body: responseText, etag })
+        cache.set(key, { body: responseText, etag })
       } else {
-        forget(key)
+        cache.delete(key)
       }
       return new Response(responseText, { status: 200 })
     }
@@ -390,6 +397,9 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
         const fullMessage = quiet && skipCi ? `[skip ci] ${message}` : message
 
         for (let attempt = 0; attempt < RETRIES_ON_RACE; attempt++) {
+          if (attempt > 0) {
+            await wait(retryDelayMs(attempt))
+          }
           const head = await headSha()
           await assertExpected(head, expect)
           const headCommit = asObject(await call('GET', `${api}/git/commits/${head}`))
@@ -473,7 +483,19 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
           })
       },
 
-      read: (relative, ref = branch) => readFile(relative, ref),
+      async read(relative, ref = branch) {
+        // The branch only: an older commit may not have had the file.
+        if (ref !== branch) {
+          return readFile(relative, ref)
+        }
+        const hit = images.get(relative)
+        const file = hit ?? (await readFile(relative, ref))
+        // A hit is set again, which makes it the newest.
+        if (file && (hit || isNamedByContent(relative, file.bytes))) {
+          images.set(relative, file)
+        }
+        return file
+      },
 
       historyProblem: () => Promise.resolve(null),
 

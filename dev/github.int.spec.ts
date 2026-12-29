@@ -1,14 +1,16 @@
+import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import nodePath from 'node:path'
 
 import sharp from 'sharp'
-import { expect, test, vi } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 
 import { GitPagesError } from '../src/errors.js'
 import { resolveOptions } from '../src/options.js'
 import { actorOf } from '../src/pages/deps.js'
-import { uploadImage } from '../src/pages/media.js'
+import { readMedia, uploadImage } from '../src/pages/media.js'
 import { listVersions } from '../src/pages/queries.js'
+import { publishDue } from '../src/pages/scheduler.js'
 import { createLayout } from '../src/shared/layout.js'
 import { createGitHubStorage, type GitHubStorageOptions } from '../src/storage/github.js'
 import { createLocalStorage } from '../src/storage/local.js'
@@ -20,7 +22,10 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
   Response.json(body, { headers, status })
 
 /** GitHub's documented answers for one file at `site/content/home.json`, and the calls it got. */
-const fakeGitHub = (overrides: Record<string, () => Response> = {}) => {
+const fakeGitHub = (
+  overrides: Record<string, () => Response> = {},
+  wait: (milliseconds: number) => Promise<void> = () => Promise.resolve(),
+) => {
   const calls: Call[] = []
   const answers: Record<string, () => Response> = {
     'GET /contents/site/content/home.json': () =>
@@ -60,6 +65,7 @@ const fakeGitHub = (overrides: Record<string, () => Response> = {}) => {
     repo: 'acme/site',
     skipCi: true,
     token: 'token',
+    wait,
   })
   const sent = (method: string, route: string) =>
     calls.filter((call) => call.method === method && call.path === route).map(({ body }) => body)
@@ -133,6 +139,33 @@ test('tries again when the branch moved during the commit', async () => {
 
   expect(attempts).toBe(2)
 })
+
+test.each([
+  [0, [125, 250]],
+  [0.5, [187.5, 375]],
+])(
+  'waits longer before each new try, by a random amount (random %d)',
+  async (random, delays) => {
+    const spy = vi.spyOn(Math, 'random').mockReturnValue(random)
+    onTestFinished(() => spy.mockRestore())
+    const waits: number[] = []
+    const { sent, storage } = fakeGitHub(
+      {
+        'PATCH /git/refs/heads/release/site': () =>
+          json({ message: 'Update is not a fast forward' }, 422),
+      },
+      (milliseconds) => {
+        waits.push(milliseconds)
+        return Promise.resolve()
+      },
+    )
+
+    await expect(storage.commit(change)).rejects.toMatchObject({ code: 'branch-busy' })
+    expect(sent('PATCH', '/git/refs/heads/release/site')).toHaveLength(3)
+    // Between the three tries only: nothing to wait for after the last.
+    expect(waits).toEqual(delays)
+  },
+)
 
 test.each([
   [422, 'Protected branch update failed for refs/heads/release/site.'],
@@ -603,4 +636,143 @@ test('with GitHub, a page never published says that publishing creates the first
     uncommitted: false,
     versions: [],
   })
+})
+
+/** A repo whose media folder holds `files` by name, and the requests made for them. */
+const mediaRepo = (files: Record<string, Uint8Array>) => {
+  const requests: string[] = []
+  const storage = createGitHubStorage({
+    apiUrl: 'https://api.github.com',
+    branch: 'main',
+    dir: '',
+    fetch: (input) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : input)
+      const name = pathname.split('/').at(-1) ?? ''
+      requests.push(name)
+      const bytes = files[name]
+      if (!bytes) {
+        return Promise.resolve(json({ message: 'Not Found' }, 404))
+      }
+      const content = Buffer.from(bytes).toString('base64')
+      // Over 1 MB the contents API names the blob only.
+      const large = bytes.length > 1024 * 1024 && pathname.includes('/contents/')
+      return Promise.resolve(
+        json({
+          type: 'file',
+          content: large ? '' : content,
+          encoding: large ? 'none' : 'base64',
+          sha: name,
+        }),
+      )
+    },
+    repo: 'acme/site',
+    skipCi: true,
+    token: 'token',
+  })
+  const layout = createLayout({ contentDir: '', globalsDir: '', mediaDir: 'media' })
+  /** Reads an image as the media route does, with the storage of a new request. */
+  const read = async (name: string) => {
+    const view = storage.forRequest?.() ?? storage
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- reading media uses nothing else
+    const deps = { layout, storage: view } as unknown as Parameters<typeof readMedia>[0]
+    return (await readMedia(deps, name))?.bytes
+  }
+  return { read, requests }
+}
+
+const hashNameOf = (bytes: Uint8Array): string =>
+  `${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.png`
+
+const imageOf = (length: number, fill: number): { bytes: Uint8Array; name: string } => {
+  const bytes = new Uint8Array(length).fill(fill)
+  return { bytes, name: hashNameOf(bytes) }
+}
+
+test.each([
+  ['300 KB', 300 * 1024, 1],
+  ['2 MB', 2 * 1024 * 1024, 2],
+])(
+  'an image of %s named by its content is fetched from GitHub once',
+  async (_, length, requestCount) => {
+    const image = imageOf(length, 1)
+    const { read, requests } = mediaRepo({ [image.name]: image.bytes })
+
+    // `equals`, as `toEqual` walks megabytes byte by byte.
+    expect(Buffer.from((await read(image.name))!).equals(image.bytes)).toBe(true)
+    expect(Buffer.from((await read(image.name))!).equals(image.bytes)).toBe(true)
+
+    expect(requests).toHaveLength(requestCount)
+  },
+)
+
+test.each(['logo.png', '0123456789abcdef.png'])(
+  'an image not named by its content (%s) is fetched each time',
+  async (name) => {
+    const files = { [name]: new Uint8Array(300 * 1024) }
+    const { read, requests } = mediaRepo(files)
+
+    await read(name)
+    files[name] = new Uint8Array([2])
+
+    expect(await read(name)).toEqual(new Uint8Array([2]))
+    expect(requests).toHaveLength(2)
+  },
+)
+
+test('keeps at most 32 MB of images, dropping the least recently shown first', async () => {
+  const images = [0, 1, 2, 3, 4].map((fill) => imageOf(8 * 1024 * 1024, fill))
+  const [first, second, third, fourth, fifth] = images.map(({ name }) => name)
+  const { read, requests } = mediaRepo(
+    Object.fromEntries(images.map(({ bytes, name }) => [name, bytes])),
+  )
+  for (const name of [first, second, third, fourth, first, fifth]) {
+    // oxlint-disable-next-line no-await-in-loop -- in order: the order decides what is dropped
+    await read(name!)
+  }
+  const fetched = requests.length
+
+  await read(first!)
+  await read(fifth!)
+  expect(requests).toHaveLength(fetched)
+
+  await read(second!)
+  expect(requests.length).toBeGreaterThan(fetched)
+})
+
+test('publish-due on GitHub publishes all due pages in one commit', async () => {
+  const options = resolveOptions({
+    pages: [
+      { slug: 'about', label: 'About', sections: [] },
+      { slug: 'home', label: 'Home', sections: [] },
+    ],
+    sections: [{ slug: 'hero', fields: [], label: 'Hero' }],
+  })
+  const layout = createLayout({
+    contentDir: 'content',
+    globalsDir: 'globals',
+    mediaDir: options.media.dir,
+  })
+  const draft = JSON.stringify({ content: { sections: {} }, publishAt: '2000-01-01T00:00:00Z' })
+  const stored = () =>
+    json({ type: 'file', content: btoa(draft), encoding: 'base64', sha: 'draft-sha' })
+  const { sent, storage } = fakeGitHub({
+    'GET /contents/site/content/_drafts/about.json': stored,
+    // Neither page has a live file, as the drafts' missing `base` says.
+    'GET /contents/site/content/home.json': () => json({ message: 'Not Found' }, 404),
+    'GET /contents/site/content/_drafts/home.json': stored,
+    'GET /git/trees/release/site:site/content/_drafts': () =>
+      json({ tree: ['about.json', 'home.json'].map((path) => ({ type: 'blob', path })) }),
+  })
+  const deps = {
+    afterPublish: () => Promise.resolve(),
+    engine: { validate: () => Promise.resolve(null) },
+    layout,
+    localization: false,
+    options,
+    storage,
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- publish-due uses nothing else here
+  } as unknown as Parameters<typeof publishDue>[0]
+
+  expect(await publishDue(deps, new Date())).toMatchObject({ published: ['about', 'home'] })
+  expect(sent('POST', '/git/commits')).toHaveLength(1)
 })
