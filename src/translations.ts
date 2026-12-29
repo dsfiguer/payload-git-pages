@@ -138,7 +138,7 @@ export const gitPagesEn = {
   openPageTitle: 'Open the published page in a new window',
   or: 'or',
   orphaned:
-    'The page file has content that no section or field in the code shows (renamed?): {{paths}}. It is kept in the file, untouched.',
+    'The page file has content that no section or field in the code shows (renamed?): {{paths}}. It is kept in the file. Filling in a field of the same name replaces it.',
   page: 'Page',
   pageNotFound: 'Page not found',
   pagesUnpublished_one: '{{count}} page has unpublished changes',

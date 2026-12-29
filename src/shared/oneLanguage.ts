@@ -1,6 +1,6 @@
 import { type DataField, dataFields, type FieldShape, isImageField } from './fields.js'
 import { isLocaleObject, isUnset, LOOKS_LIKE_LOCALE, mapNested, readLocale } from './locales.js'
-import { isObject, type JsonObject } from './objects.js'
+import { isObject, type JsonObject, isInPlaceOfGroup } from './objects.js'
 
 /** Fields and the data stored for them. */
 type Part = { data: JsonObject; fields: readonly FieldShape[] }
@@ -80,6 +80,10 @@ const mapByLanguage = (
   for (const field of dataFields(fields)) {
     if (field.name in data) {
       const value = data[field.name]
+      // As `convertLocalized` does: kept as stored, so that a save does not write it empty.
+      if (field.type === 'group' && isInPlaceOfGroup(value)) {
+        continue
+      }
       out[field.name] = mapNested(
         field,
         isByLanguage(field, value, known) ? read(field, value) : value,

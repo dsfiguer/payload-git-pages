@@ -9,7 +9,7 @@ import { useT } from './editorText.js'
 const pad = (part: number): string => String(part).padStart(2, '0')
 
 /** `<input type="datetime-local">`'s value for a date, in local time. */
-const localInputValue = (date: Date): string => {
+export const localInputValue = (date: Date): string => {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 

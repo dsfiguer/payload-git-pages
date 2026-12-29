@@ -295,6 +295,36 @@ test('the preview is sent content only when the content changed', async ({ page 
   await expect.poll(received).toBeGreaterThan(before)
 })
 
+test('publishing a scheduled draft again offers its time, not an immediate publish', async ({
+  page,
+}) => {
+  await openEditor(page, 'about-us')
+  await headingField(page).fill(`Scheduled ${Date.now()}`)
+  const openDialog = page.getByRole('button', { name: 'Publish…' })
+  await openDialog.click()
+  await page.getByRole('radio', { name: 'Later' }).check()
+  await page.getByLabel('Publish at').fill('2990-01-01T09:00')
+  await page.getByRole('button', { name: 'Schedule', exact: true }).click()
+  await expect(page.getByText(/^Scheduled for /).first()).toBeVisible({ timeout: 60_000 })
+
+  await openDialog.click()
+
+  await expect(page.getByRole('radio', { name: 'Later' })).toBeChecked()
+  await expect(page.getByLabel('Publish at')).toHaveValue('2990-01-01T09:00')
+
+  await removeDraft(page, 'about-us')
+})
+
+test('a version that could not be loaded cannot be restored', async ({ page }) => {
+  await openEditor(page, 'about-us')
+  await page.route('**/api/git-pages/pages/about-us/versions/*', (route) => route.abort())
+  await page.getByRole('button', { name: /^Versions/ }).click()
+  await page.locator('.pb-versions__open').first().click()
+  await expect(page.getByRole('tabpanel')).toHaveText('Could not load this version.')
+
+  await expect(page.getByRole('button', { name: 'Restore this version' })).toBeDisabled()
+})
+
 test.describe('in another time zone than the server', () => {
   test.use({ timezoneId: 'Pacific/Kiritimati' })
 

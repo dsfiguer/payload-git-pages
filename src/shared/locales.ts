@@ -11,7 +11,7 @@ import {
   rowFields,
   unsetValue,
 } from './fields.js'
-import { asObject, isObject, type JsonObject } from './objects.js'
+import { asObject, isInPlaceOfGroup, isObject, type JsonObject } from './objects.js'
 
 /** The keys of a row that are Payload's own, not fields. */
 export const ROW_KEYS: readonly string[] = ['blockName', 'blockType', 'id']
@@ -402,6 +402,10 @@ const readInside = (
     const out: JsonObject = { ...childData }
     for (const child of dataFields(childFields)) {
       const childValue = childData[child.name]
+      // Kept as stored, as in `convertLocalized`.
+      if (child.type === 'group' && isInPlaceOfGroup(childValue)) {
+        continue
+      }
       if (isInsideByLocale(childValue, codes, child)) {
         out[child.name] = readLocale(child, childValue, chain)
       } else if (child.name in childData) {
@@ -537,6 +541,10 @@ export const convertLocalized = (
         continue
       }
       const value = data[field.name]
+      // Kept as stored: reading it as a group would empty it, and the next save would write that.
+      if (field.type === 'group' && isInPlaceOfGroup(value)) {
+        continue
+      }
       if (defaultLocale !== null && field.localized && !insideLocalized) {
         const byLocale = byLocaleOf(field, value, defaultLocale)
         out[field.name] = Object.fromEntries(
@@ -604,7 +612,10 @@ export const setLocaleData = (
         let base: JsonObject = {}
         if (isLocaleObject(storedValue, codes, field)) {
           base = storedValue
-        } else if (storedValue !== undefined) {
+        } else if (
+          storedValue !== undefined &&
+          !(field.type === 'group' && isInPlaceOfGroup(storedValue))
+        ) {
           base = { [defaultLocale]: storedValue }
         }
         const inherits = fallbackChain(localization, locale).length > 1

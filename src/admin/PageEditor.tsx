@@ -30,7 +30,7 @@ import {
 } from './payloadAdapter.js'
 import { usePreviewBridge } from './previewBridge.js'
 import { PreviewPane } from './PreviewPane.js'
-import { PublishDialog } from './PublishDialog.js'
+import { localInputValue, PublishDialog } from './PublishDialog.js'
 import type { SectionMeta } from './sectionMetas.js'
 import { canReorder, isEditable, showsSeo, unreportedSections } from './siteConnection.js'
 import { useNotPublicTitles } from './useDocuments.js'
@@ -73,6 +73,13 @@ export type PageEditorProps = {
 type PublishRequest =
   | { kind: 'publish'; note: string }
   | { kind: 'schedule'; note: string; when: string }
+
+/**
+ * A draft's schedule that is still ahead, as the publish dialog starts with it, so that
+ * publishing again does not go live early.
+ */
+const upcomingWhen = (publishAt: null | string | undefined): string =>
+  publishAt && Date.parse(publishAt) > Date.now() ? localInputValue(new Date(publishAt)) : ''
 
 /** Payload's form over this page's group in the schema collection; paths are content paths. */
 export function PageEditor(props: PageEditorProps): React.JSX.Element {
@@ -338,7 +345,14 @@ function EditorBody({
           canSchedule={scheduleEnabled}
           error={actions.publishError}
           initialNote={pendingRequest?.note ?? state.draft?.note ?? ''}
-          initialWhen={pendingRequest?.kind === 'schedule' ? pendingRequest.when : ''}
+          initialWhen={
+            pendingRequest
+              ? pendingRequest.kind === 'schedule'
+                ? pendingRequest.when
+                : ''
+              : // A restored version does not take over the draft's schedule.
+                upcomingWhen(restoredFrom ? null : state.draft?.publishAt)
+          }
           onClose={() => {
             setPendingRequest(null)
             actions.closeDialog()

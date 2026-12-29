@@ -6,9 +6,9 @@ import React from 'react'
 import { accessArgs, canAccess } from '../access.js'
 import { isCommitSha } from '../endpoints/parse.js'
 import { findDocument, previewSlugOf } from '../pages/deps.js'
-import { getVersion, listVersions, loadPage } from '../pages/queries.js'
+import { getVersion, listVersions, loadPage, orphanedPaths } from '../pages/queries.js'
 import { buildPageFormState } from '../payload/formState.js'
-import { flattenDocument } from '../shared/content.js'
+import { flattenForEditor } from '../shared/content.js'
 import { createAdminUrls } from '../shared/routes.js'
 import type { SiteDocument } from '../types.js'
 import { navTextFor } from './navText.js'
@@ -43,9 +43,16 @@ const loadEditorProps = async ({
     restored?.content && isCommitSha(versionId)
       ? { date: listing?.versions.find(({ id }) => id === versionId)?.date ?? null, id: versionId }
       : null
-  const state = restored?.content ? { ...loaded, content: restored.content } : loaded
+  // The notice names what the restored version holds, which a save would keep.
+  const state = restored?.content
+    ? {
+        ...loaded,
+        content: restored.content,
+        orphaned: orphanedPaths(page, options.sections, restored.content, localization),
+      }
+    : loaded
   // This locale's own values, as Payload's edit view shows them.
-  const data = flattenDocument(
+  const data = flattenForEditor(
     page,
     options.sections,
     state.content,

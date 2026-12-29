@@ -33,8 +33,8 @@ export type PageState = {
   draftUnreadable: boolean
   /**
    * Content paths of stored data the page definition no longer shows: a section id not in the
-   * page, a key that no field of its section shows at any level, or a key beside the sections.
-   * Kept in the file.
+   * page, a key that no field of its section shows at any level, a key beside the sections, a
+   * block row of a removed type, or a value in place of a group. Kept in the file.
    */
   orphaned: string[]
   /** The live page, every locale, to compare with; null without a readable live file. */

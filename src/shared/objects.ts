@@ -32,3 +32,7 @@ export const kindOf = (value: unknown): string => {
 
 export const isFiniteNumberOrNull = (value: unknown): boolean =>
   value === null || (typeof value === 'number' && Number.isFinite(value))
+
+/** A value stored where the code now has a group, such as the text a text field left. */
+export const isInPlaceOfGroup = (value: unknown): boolean =>
+  value !== undefined && value !== null && !isObject(value)

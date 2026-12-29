@@ -4,7 +4,7 @@ import { beforeChangeTraverseFields, beforeValidateTraverseFields, createLocalRe
 import { isGitPagesError } from '../errors.js'
 import type { ResolvedOptions } from '../options.js'
 import { FIELDS_COLLECTION_SLUG } from '../shared/constants.js'
-import { flattenDocument, unknownKeys } from '../shared/content.js'
+import { flattenForEditor, unknownKeys } from '../shared/content.js'
 import {
   dataFields,
   type FieldError,
@@ -25,7 +25,7 @@ import { asObject, isObject, type JsonObject } from '../shared/objects.js'
 import { orderToStore } from '../shared/order.js'
 import { isReferenceField } from '../shared/references.js'
 import { seoFields } from '../shared/seo.js'
-import { keepUnknownData } from '../shared/unknownData.js'
+import { keepUnknownData, withoutUnknownRows } from '../shared/unknownData.js'
 import { checkValueShape, emptyRowCounts } from '../shared/valueShape.js'
 import { gitPagesEn, gitPagesT } from '../translations.js'
 import type { SiteDocument, StoredContent } from '../types.js'
@@ -176,10 +176,13 @@ const traverse = async (
     payload,
   )
   // The stored page in this locale, as the editor's form shows it.
-  const doc = flattenData(
+  const doc = withoutUnknownRows(
     fields,
-    clone(stored),
-    localization && locale ? { locale, localization, ownValues: true } : null,
+    flattenData(
+      fields,
+      clone(stored),
+      localization && locale ? { locale, localization, ownValues: true } : null,
+    ),
   )
   const inherits = locale !== null && fallbackChain(localization, locale).length > 1
   const sent = inherits ? startGroups(fields, doc, asObject(incoming)) : asObject(incoming)
@@ -398,7 +401,7 @@ export const createFieldEngine = (payload: Payload, options: ResolvedOptions): F
     const codes = localeCodes(localization)
     const found: { error: FieldError; locale: null | string }[] = []
     for (const code of codes.length > 0 ? codes : [null]) {
-      const flat = flattenDocument(
+      const flat = flattenForEditor(
         page,
         options.sections,
         content,

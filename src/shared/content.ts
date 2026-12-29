@@ -16,6 +16,7 @@ import { asObject, isObject, type JsonObject, objectEntries } from './objects.js
 import { readOneLanguage } from './oneLanguage.js'
 import { isOrder, shownOrder } from './order.js'
 import { seoFields, toSeo } from './seo.js'
+import { withoutUnknownRows } from './unknownData.js'
 
 // A page's `theme` was stored by earlier versions: known, so it is dropped rather than reported.
 const KNOWN_KEYS: Record<DocumentKind, readonly string[]> = {
@@ -155,3 +156,24 @@ export const flattenDocument = (
   page.kind === 'global'
     ? flattenGlobal(page, sections, raw, options)
     : flattenPage(page, sections, raw, options)
+
+/**
+ * `flattenDocument` as the editor's form takes it: without block rows of a type the code no
+ * longer has, which Payload's form state refuses. A save keeps them in the file.
+ */
+export const flattenForEditor = (
+  page: SiteDocument,
+  sections: readonly SectionShape[],
+  raw: unknown,
+  options?: LocaleOptions | false,
+): DocumentContent => {
+  const content = flattenDocument(page, sections, raw, options)
+  const out = { ...content.sections }
+  for (const { id, type } of page.sections) {
+    const definition = sections.find(({ slug }) => slug === type)
+    if (definition) {
+      out[id] = withoutUnknownRows(definition.fields, asObject(out[id]))
+    }
+  }
+  return { ...content, sections: out }
+}

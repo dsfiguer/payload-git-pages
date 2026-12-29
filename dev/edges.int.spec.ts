@@ -3,12 +3,19 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import { gitPages } from '@dsfiguer/payload-git-pages'
-import { buildConfig, getPayload, handleEndpoints, type Payload } from 'payload'
+import {
+  buildConfig,
+  getPayload,
+  handleEndpoints,
+  type Payload,
+} from 'payload'
 import sharp from 'sharp'
 import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 
+import { findDocument } from '../src/pages/deps.js'
 import { getRuntime } from '../src/runtime.js'
 import { loadPage } from '../src/server/load.js'
+import { flattenForEditor } from '../src/shared/content.js'
 import { createLocalStorage } from '../src/storage/local.js'
 import { devUser } from './helpers/credentials.js'
 import { databaseAdapter } from './helpers/databaseAdapter.js'
@@ -74,6 +81,11 @@ const config = buildConfig({
           fields: [
             { name: 'link', type: 'group', fields: [{ name: 'label', type: 'text' }] },
             { name: 'items', type: 'array', fields: [{ name: 'title', type: 'text' }] },
+            {
+              name: 'quotes',
+              type: 'blocks',
+              blocks: [{ slug: 'quote', fields: [{ name: 'text', type: 'text' }] }],
+            },
           ],
           label: 'List',
         },
@@ -391,6 +403,90 @@ test('keys no field shows are kept in groups and rows, also in rows without an i
     },
   })
 })
+
+const quotes = [
+  { blockType: 'gone', id: 'g1', words: 'First' },
+  { blockType: 'quote', id: 'q1', text: 'One' },
+  { blockType: 'gone', id: 'g2', words: 'Second' },
+  { blockType: 'quote', id: 'q2', text: 'Two' },
+]
+
+test('a save that leaves out a list holding a removed block type succeeds', async () => {
+  await writePage('about', { sections: { list: { quotes } } })
+
+  const published = await request('POST', '/pages/about/publish', {
+    ...(await saveBody('about', 'Us')),
+    note: '',
+  })
+
+  expect(published.status).toBe(200)
+  expect(await readJson(fileOf('about'))).toMatchObject({ sections: { list: { quotes } } })
+})
+
+test('the editor is given no rows of a removed block type, which its form cannot hold', async () => {
+  await writePage('about', { sections: { list: { quotes } } })
+  const { options } = getRuntime(payload.config)
+  const page = findDocument(options, 'about')!
+
+  const data = flattenForEditor(page, options.sections, await readJson(fileOf('about')))
+
+  expect(data.sections.list).toMatchObject({ quotes: [{ id: 'q1' }, { id: 'q2' }] })
+  expect(Object(data.sections.list).quotes).toHaveLength(2)
+})
+
+test('rows of a removed block type are named, and stay in place through a publish', async () => {
+  await writePage('about', { sections: { list: { quotes } } })
+  const { body } = await request('GET', '/pages/about')
+  expect(body).toMatchObject({ orphaned: ['sections.list.quotes.gone'] })
+
+  const published = await request('POST', '/pages/about/publish', {
+    data: {
+      sections: {
+        hero: { heading: null },
+        list: {
+          quotes: [
+            { blockType: 'quote', id: 'q2', text: 'Two, edited' },
+            { blockType: 'quote', id: 'q1', text: 'One' },
+          ],
+        },
+      },
+      seo: {},
+    },
+    expectedDraftSha: body.draftSha,
+    expectedSha: body.sha,
+    note: '',
+  })
+
+  expect(published.status).toBe(200)
+  expect(await readJson(fileOf('about'))).toMatchObject({
+    sections: {
+      list: {
+        quotes: [quotes[0], { id: 'q2', text: 'Two, edited' }, { id: 'q1' }, quotes[2]],
+      },
+    },
+  })
+})
+
+test.each([
+  ['left empty', { label: null }, 'Call us'],
+  ['filled in', { label: 'Ring' }, { label: 'Ring' }],
+])(
+  'text stored where the code now has a group is named, and with the group %s the file holds what was chosen',
+  async (_, link, stored) => {
+    await writePage('about', { sections: { list: { link: 'Call us' } } })
+    const { body } = await request('GET', '/pages/about')
+    expect(body).toMatchObject({ orphaned: ['sections.list.link'] })
+
+    await request('POST', '/pages/about/publish', {
+      data: { sections: { hero: { heading: null }, list: { link } }, seo: {} },
+      expectedDraftSha: body.draftSha,
+      expectedSha: body.sha,
+      note: '',
+    })
+
+    expect(await readJson(fileOf('about'))).toMatchObject({ sections: { list: { link: stored } } })
+  },
+)
 
 test('a theme or SEO in the file of a global, which has neither, is kept and named', async () => {
   const file = path.join(rootDir, 'content/globals/menu.json')

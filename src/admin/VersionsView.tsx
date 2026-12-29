@@ -314,7 +314,7 @@ export function VersionsView({
               </div>
               <Button
                 buttonStyle="pill"
-                disabled={busy}
+                disabled={busy || !contents[shown.id]}
                 margin={false}
                 onClick={() => (dirty ? openModal(RESTORE_MODAL) : restore())}
                 size="small"

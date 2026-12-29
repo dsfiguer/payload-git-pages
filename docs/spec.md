@@ -314,3 +314,10 @@ GitHub REST API (`github.apiUrl`, default `api.github.com`), only with the `gith
 ## 9. Out of scope
 
 Remotes other than GitHub; content in the database; `join` fields; cross-process write locking; automatic image cleanup; the legacy `_scheduled/` folder; translations other than English.
+
+## Stored data the code no longer matches
+
+- Block rows of a removed type are kept out of the editor's form, named in the unknown-content notice and kept in the file, each behind the row it followed.
+- A value in place of a group is kept, named in the same notice, until the editor fills in that group.
+- Field `access` in a section is refused at startup; the `access` option is the only access control.
+- The release workflow tags only a commit whose `ci` check passed.

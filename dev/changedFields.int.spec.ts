@@ -35,6 +35,7 @@ const content = (hero: Record<string, unknown>, seoTitle = 'Home'): StoredConten
 const NOTHING = { fields: [], moved: [], movedRows: [], rows: [], sections: [] }
 
 const rows = (...titles: string[]) => titles.map((title) => ({ id: title, title }))
+const rich = (format: number) => ({ root: { children: [{ format, text: 'Hi' }] } })
 const changes = (published: StoredContent, current: StoredContent) =>
   changedFields(page, shapes, published, current)
 
@@ -58,8 +59,6 @@ test('names each changed field by its path, and its section', () => {
 })
 
 test('sees a change of formatting alone in rich text', () => {
-  const rich = (format: number) => ({ root: { children: [{ format, text: 'Hi' }] } })
-
   expect(changes(content({ text: rich(0) }), content({ text: rich(1) })).fields).toEqual([
     'sections.hero.text',
   ])
@@ -105,4 +104,30 @@ test('marks a changed field inside a list item at its current position', () => {
   expect(changes(content({ items: rows('a') }), current).fields).toEqual([
     'sections.hero.items.1.title',
   ])
+})
+
+test('rows of a removed block type on the published page are not a change', () => {
+  const quote: SectionShape[] = [
+    {
+      slug: 'hero',
+      label: 'Hero',
+      fields: [
+        {
+          name: 'quotes',
+          type: 'blocks',
+          blocks: [{ slug: 'quote', fields: [{ name: 'text', type: 'text' }] }],
+        },
+      ],
+    },
+  ]
+  const kept = { blockType: 'quote', id: 'q1', text: 'One' }
+
+  expect(
+    changedFields(
+      page,
+      quote,
+      content({ quotes: [{ blockType: 'gone', id: 'g1' }, kept] }),
+      content({ quotes: [kept] }),
+    ),
+  ).toEqual(NOTHING)
 })

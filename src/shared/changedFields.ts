@@ -52,7 +52,8 @@ const movedPositions = (places: readonly number[]): number[] => {
 const stableText = (value: unknown): string =>
   JSON.stringify(value, (_, entry: unknown) =>
     entry && typeof entry === 'object' && !Array.isArray(entry)
-      ? Object.fromEntries(Object.entries(entry).sort(([a], [b]) => a.localeCompare(b)))
+      ? // oxlint-disable-next-line unicorn/no-array-sort -- the published types target ES2022
+        Object.fromEntries(Object.entries(entry).sort(([a], [b]) => a.localeCompare(b)))
       : entry,
   )
 
@@ -85,7 +86,10 @@ const compareRows = (
   path: string,
   found: ChangedFields,
 ): void => {
-  const beforeRows = (Array.isArray(before) ? before : []).map(asObject)
+  // The editor has no rows of unknown block types, so their absence is not a change.
+  const beforeRows = (Array.isArray(before) ? before : [])
+    .map(asObject)
+    .filter((row) => rowFields(field, row) !== undefined)
   const afterRows = (Array.isArray(after) ? after : []).map(asObject)
   const byId = new Map(beforeRows.map((row, index) => [row.id ?? index, { index, row }]))
   const kept: { index: number; was: number }[] = []
