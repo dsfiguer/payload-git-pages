@@ -11,7 +11,7 @@ import { mapLimit, READ_PARALLELISM } from './mapLimit.js'
 export type PublishDueResult = {
   /** Due, but the live page changed after the change was scheduled, or an earlier run blocked it: Needs review. */
   blocked: string[]
-  /** Due, but no longer valid against the current config: now Needs review. */
+  /** Due, but no longer valid, or its scheduler can no longer be found: now Needs review. */
   invalid: string[]
   published: string[]
   /** No such page any more, an unreadable draft file, or a check that threw (logged): left in place. */
@@ -35,15 +35,40 @@ type Loaded =
   | { candidate: Candidate; slug: string; state: 'due' }
   | { slug: string; state: 'not-due' | 'skipped' }
 
+/** Stored in the draft file and shown in the editor's banner, in English as the engine's words are. */
+const SCHEDULER_GONE = 'the user who scheduled it can no longer be found'
+
 const isDue = (file: DraftFile, now: Date): boolean =>
   file.publishAt !== null && Date.parse(file.publishAt) <= now.getTime()
 
 /**
+ * Why the draft cannot go live, or null. It is validated as the user who scheduled it; one
+ * without a stored scheduler, as no user.
+ */
+const problemOf = async (
+  deps: PageDeps,
+  { content, file, page }: Candidate,
+): Promise<null | string> => {
+  const user = file.scheduledBy ? await deps.loadUser(file.scheduledBy) : null
+  if (file.scheduledBy && !user) {
+    return SCHEDULER_GONE
+  }
+  const invalid = await deps.engine.validate({
+    content,
+    locale: null,
+    page,
+    request: user ? { user } : undefined,
+  })
+  return invalid?.summary ?? null
+}
+
+/**
  * Moves every scheduled draft of a page or global due at `now` onto its live file in one commit
- * (one rebuild). Each is checked against the current config first; one that is invalid, or whose
- * live page changed since it was scheduled, stays a draft and becomes Needs review: its `blocked`
- * field says why, and it is left alone by later runs until an editor saves, schedules or
- * publishes it. Plain drafts are left alone.
+ * (one rebuild). Each is checked against the current config first, as the user who scheduled it;
+ * one that is invalid, whose scheduler is gone, or whose live page changed since it was
+ * scheduled, stays a draft and becomes Needs review: its `blocked` field says why, and it is left
+ * alone by later runs until an editor saves, schedules or publishes it. Plain drafts are left
+ * alone.
  * A save between the reads and the commit makes the commit fail with `stale` and writes nothing;
  * the next run tries again.
  */
@@ -110,24 +135,21 @@ export const publishDue = async (deps: PageDeps, now: Date): Promise<PublishDueR
       } else if (candidate.file.base !== candidate.live.contentSha) {
         toMark.push({ blocked: { reason: 'changed' }, candidate })
       } else {
-        let invalid: Awaited<ReturnType<typeof deps.engine.validate>>
+        let problem: null | string
         try {
           // oxlint-disable-next-line no-await-in-loop -- a validator may call a service; one at a time
-          invalid = await deps.engine.validate({
-            content: candidate.content,
-            locale: null,
-            page: candidate.page,
-          })
+          problem = await problemOf(deps, candidate)
         } catch (error) {
-          // A field's own validate or hook threw. The other pages still go live; the next run tries again.
+          // Loading the user, or a field's own validate or hook, threw. The other pages still go
+          // live; the next run tries again.
           deps.logCheckFailure(candidate.page, error)
           result.skipped.push(entry.slug)
           continue
         }
-        if (invalid) {
-          toMark.push({ blocked: { reason: 'invalid', summary: invalid.summary }, candidate })
-        } else {
+        if (problem === null) {
           toPublish.push(candidate)
+        } else {
+          toMark.push({ blocked: { reason: 'invalid', summary: problem }, candidate })
         }
       }
     }

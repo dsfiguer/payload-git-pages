@@ -20,6 +20,7 @@ import { formatMessage, gitPagesEn } from '../translations.js'
 import type { SiteDocument, StoredContent } from '../types.js'
 import type { Actor, PageDeps } from './deps.js'
 import { draftStateOf, encodeText, type LiveFile, liveHolds, readDraft, readLive } from './files.js'
+import { userRefOf } from './users.js'
 
 export type SaveInput = {
   /** One locale's page data, as the form holds it, with the section `order`  (a global has no `seo`). */
@@ -181,6 +182,8 @@ export const saveDraft = async (
     content,
     note: kept?.note ?? '',
     publishAt: kept?.publishAt ?? null,
+    // This save checked a scheduled draft as this user, so the due time checks it as them too.
+    scheduledBy: kept?.publishAt != null ? userRefOf(deps.request?.user ?? null) : null,
   }
   const bytes = encodeText(serializeDraft(file))
   await deps.storage.commit({ ...base, files: [putFile(draftPath, bytes)] })
@@ -225,7 +228,8 @@ export const publishPage = async (
 
 /**
  * Stores the page, validated, as its draft to go live at `publishAt` with `note`. Its base
- * becomes the live page as it is now, so a confirmed outside change no longer blocks it.
+ * becomes the live page as it is now, so a confirmed outside change no longer blocks it, and the
+ * request's user becomes the one it is validated as when due.
  */
 export const schedulePage = async (
   deps: PageDeps,
@@ -254,6 +258,8 @@ export const schedulePage = async (
     content,
     note,
     publishAt,
+    // The user just validated as.
+    scheduledBy: userRefOf(deps.request?.user ?? null),
   }
   const bytes = encodeText(serializeDraft(file))
   const draftPath = deps.layout.draftFile(page)
@@ -298,7 +304,7 @@ export const unschedulePage = async (
   if (stored.file.publishAt === null) {
     return { draft: draftStateOf(stored.file, stored.sha, live.contentSha) }
   }
-  const file: DraftFile = { ...stored.file, blocked: null, publishAt: null }
+  const file: DraftFile = { ...stored.file, blocked: null, publishAt: null, scheduledBy: null }
   const bytes = encodeText(serializeDraft(file))
   const draftPath = deps.layout.draftFile(page)
   await deps.storage.commit({

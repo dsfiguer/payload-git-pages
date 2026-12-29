@@ -1,4 +1,4 @@
-import type { Author, StoredContent } from '../types.js'
+import type { Author, StoredContent, UserRef } from '../types.js'
 import { unknownKeys } from './content.js'
 import { stableStringify } from './json.js'
 import { isObject, objectEntries } from './objects.js'
@@ -30,6 +30,11 @@ export type DraftFile = {
   note: string
   /** ISO UTC when scheduled; null for a plain draft. */
   publishAt: null | string
+  /**
+   * Who set the schedule; publish-due validates as this user. Null for a plain draft, and in a
+   * hand-written or older file.
+   */
+  scheduledBy: null | UserRef
 }
 
 const isBlocked = (value: unknown): value is Blocked =>
@@ -42,6 +47,11 @@ const copyBlocked = ({ reason, summary }: Blocked): Blocked =>
 
 const isAuthor = (value: unknown): value is Author =>
   isObject(value) && typeof value.name === 'string' && typeof value.email === 'string'
+
+const isUserRef = (value: unknown): value is UserRef =>
+  isObject(value) &&
+  typeof value.collection === 'string' &&
+  (typeof value.id === 'string' || typeof value.id === 'number')
 
 /** The file's fields; null when `content` is missing or any field has the wrong type. */
 export const parseDraft = (raw: unknown): DraftFile | null => {
@@ -56,6 +66,7 @@ export const parseDraft = (raw: unknown): DraftFile | null => {
     content,
     note = '',
     publishAt = null,
+    scheduledBy = null,
   } = raw
   const time = typeof publishAt === 'string' ? Date.parse(publishAt) : Number.NaN
   if (
@@ -63,6 +74,7 @@ export const parseDraft = (raw: unknown): DraftFile | null => {
     !(author === null || isAuthor(author)) ||
     !(base === null || typeof base === 'string') ||
     !(blocked === null || isBlocked(blocked)) ||
+    !(scheduledBy === null || isUserRef(scheduledBy)) ||
     typeof by !== 'string' ||
     typeof note !== 'string' ||
     !isObject(content) ||
@@ -84,6 +96,11 @@ export const parseDraft = (raw: unknown): DraftFile | null => {
     },
     note,
     publishAt: publishAt === null ? null : new Date(time).toISOString(),
+    // Only these two keys: nothing else about a user belongs in the file.
+    scheduledBy:
+      publishAt === null || !scheduledBy
+        ? null
+        : { collection: scheduledBy.collection, id: scheduledBy.id },
   }
 }
 

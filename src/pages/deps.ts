@@ -7,7 +7,8 @@ import { createLayout, type Layout } from '../shared/layout.js'
 import { localeCodes } from '../shared/locales.js'
 import { asObject, isObject, kindOf } from '../shared/objects.js'
 import type { StoragePort } from '../storage/port.js'
-import type { Author, DocumentKind, Localization, SiteDocument } from '../types.js'
+import type { Author, DocumentKind, Localization, SiteDocument, UserRef } from '../types.js'
+import { loadUser } from './users.js'
 
 /** `payload.config.sharp`, the image library the host passed to Payload. */
 export type SharpDependency = NonNullable<Payload['config']['sharp']>
@@ -27,10 +28,15 @@ export type PageDeps = {
   engine: FieldEngine
   layout: Layout
   localization: Localization
+  /** The stored user `ref` names, or null when there is none to validate as; see `loadUser`. */
+  loadUser: (ref: UserRef) => Promise<PayloadRequest['user']>
   /** Logs that a scheduled page or global was left alone because a field's validate or hook threw. */
   logCheckFailure: (page: Pick<SiteDocument, 'kind' | 'slug'>, error: unknown) => void
   options: ResolvedOptions
-  /** The request's language and user, for Payload's validation messages and field hooks; none for the scheduler. */
+  /**
+   * The request's language and user, for Payload's validation messages and field hooks; none for
+   * the scheduler, which validates each draft as the user who scheduled it.
+   */
   request: RequestContext | undefined
   sharp: SharpDependency | null
   storage: StoragePort
@@ -96,6 +102,7 @@ export const createPageDeps = (
     mediaDir: runtime.options.media.dir,
   }),
   localization: payload.config.localization,
+  loadUser: (ref) => loadUser(payload, ref),
   logCheckFailure: ({ kind, slug }, error) => {
     payload.logger.error({
       err: error,

@@ -49,6 +49,9 @@ export type GlobalDefinition = {
 
 export type DocumentKind = 'global' | 'page'
 
+/** A Payload user by auth collection slug and id: all a draft file keeps of who scheduled it. */
+export type UserRef = { collection: string; id: number | string }
+
 /**
  * A page or a global with its kind: what the commands, endpoints and editor work on. Both are
  * edited the same way, so code that handles either calls it `page`. Only globals have `previewPage`.

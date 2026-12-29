@@ -30,8 +30,11 @@ import { checkValueShape, emptyRowCounts } from '../shared/valueShape.js'
 import { gitPagesEn, gitPagesT } from '../translations.js'
 import type { SiteDocument, StoredContent } from '../types.js'
 
-/** The request's language and user, so Payload's messages and hooks see the editor. */
-export type RequestContext = Pick<PayloadRequest, 'i18n' | 'user'>
+/**
+ * The user and language, so Payload's messages and hooks see the editor. The scheduler has the
+ * user who scheduled the draft and no language.
+ */
+export type RequestContext = Partial<Pick<PayloadRequest, 'i18n'>> & Pick<PayloadRequest, 'user'>
 
 /** One locale of a page or global, as the editor posts it. */
 export type PageData = {
@@ -455,7 +458,7 @@ export const createFieldEngine = (payload: Payload, options: ResolvedOptions): F
         : undefined
     const where =
       root === 'seo'
-        ? request
+        ? request?.i18n
           ? gitPagesT(request.i18n.t)('seo')
           : gitPagesEn.seo
         : (definition?.label ?? id)
