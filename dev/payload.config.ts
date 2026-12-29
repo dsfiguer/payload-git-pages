@@ -21,6 +21,7 @@ import {
   sections,
   siteRoot,
 } from './gitPages.js'
+import { viewerUser, writerUser } from './helpers/credentials.js'
 import { databaseAdapter } from './helpers/databaseAdapter.js'
 import { temporaryDirectory } from './helpers/temporaryDirectory.js'
 import { testEmailAdapter } from './helpers/testEmailAdapter.js'
@@ -37,7 +38,14 @@ const mailpitAdapter = () =>
     transportOptions: { host: 'localhost', port: 1125, secure: false },
   })
 
+/** What the browser tests' limited users may not do; everyone else may do everything. */
+const deniedActions = new Map([
+  [viewerUser.email, 'edit'],
+  [writerUser.email, 'publish'],
+])
+
 const gitPagesOptions: GitPagesOptions = {
+  access: ({ action, req }) => deniedActions.get(req.user?.email ?? '') !== action,
   contentDir,
   globals,
   globalsDir,

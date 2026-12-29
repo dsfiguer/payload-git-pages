@@ -164,6 +164,8 @@ export const gitPagesEn = {
   publishTimingLaterHelp: 'Publishes at a time you pick.',
   publishTimingNow: 'Now',
   publishTimingNowHelp: 'Publishes when you confirm.',
+  readOnlyNoEdit: 'Read-only: you are not allowed to edit this page.',
+  readOnlyScheduled: 'Read-only: this draft is scheduled, so changing it needs publish access.',
   remove: 'Remove',
   replace: 'Replace',
   replacesDraft: 'Saving or publishing the version shown replaces this draft.',

@@ -4,38 +4,50 @@ import { Banner, Button } from '@payloadcms/ui'
 import React from 'react'
 
 import type { PageState } from '../pages/queries.js'
+import type { GitPagesKey } from '../translations.js'
 import { DateText, useT, WhenText, withNodes } from './editorText.js'
 
 /** The version loaded into the form; `date` is null when it is not among the newest commits. */
 export type RestoredVersion = { date: null | string; id: string }
 
-/** The notices above the controls: a restored version, the draft, unreadable files, orphans. */
+/**
+ * The notices above the controls: why the page is read-only, a restored version, the draft,
+ * unreadable files, orphans.
+ */
 export function EditorBanners({
   busy,
-  canEdit,
   canPublish,
   onCancelRestore,
   onDiscard,
   onUnschedule,
+  readOnlyReason,
   restoredFrom,
   scheduleEnabled,
   state,
 }: {
   busy: boolean
-  canEdit: boolean
   canPublish: boolean
   onCancelRestore: () => void
   onDiscard: () => void
   onUnschedule: () => void
+  /** Why the user cannot save; null when they can. */
+  readOnlyReason: GitPagesKey | null
   restoredFrom: RestoredVersion | null
   scheduleEnabled: boolean
   state: PageState
 }): React.JSX.Element {
   const t = useT()
   const { draft } = state
-  const canDiscard = canEdit && (!draft?.publishAt || canPublish)
+  // Discarding takes the same access as saving.
+  const canDiscard = readOnlyReason === null
   return (
     <>
+      {readOnlyReason && (
+        <Banner className="pb-banner">
+          <span>{t(readOnlyReason)}</span>
+        </Banner>
+      )}
+
       {restoredFrom && (
         <Banner className="pb-banner">
           <span>

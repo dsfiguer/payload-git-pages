@@ -7,7 +7,7 @@ import sharp from 'sharp'
 
 import { normalizePage, serializeContent } from '../src/shared/content.js'
 import { contentDir, globals, globalsDir, mediaDir, pages, sections } from './gitPages.js'
-import { devUser } from './helpers/credentials.js'
+import { devUser, viewerUser, writerUser } from './helpers/credentials.js'
 
 const heroImageFile = 'dev-hero.png'
 
@@ -267,22 +267,24 @@ const commitSiteFiles = async (siteRoot: string): Promise<void> => {
 }
 
 export const seed = async (payload: Payload, { siteRoot }: { siteRoot: string }) => {
-  const { totalDocs } = await payload.count({
-    collection: 'users',
-    overrideAccess: true,
-    where: {
-      email: {
-        equals: devUser.email,
-      },
-    },
-  })
-
-  if (!totalDocs) {
-    await payload.create({
+  for (const user of [devUser, viewerUser, writerUser]) {
+    const { totalDocs } = await payload.count({
       collection: 'users',
-      data: devUser,
       overrideAccess: true,
+      where: {
+        email: {
+          equals: user.email,
+        },
+      },
     })
+
+    if (!totalDocs) {
+      await payload.create({
+        collection: 'users',
+        data: user,
+        overrideAccess: true,
+      })
+    }
   }
 
   await seedSiteFiles(payload, siteRoot)

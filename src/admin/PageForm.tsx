@@ -35,6 +35,7 @@ export function PageForm({
   onReorder,
   open,
   page,
+  readOnly,
   reorderable,
   sections,
   sectionShapes,
@@ -57,6 +58,8 @@ export function PageForm({
   /** Expanded sections by id. */
   open: Record<string, boolean>
   page: SiteDocument
+  /** The user cannot save: nothing in the fields can be changed. */
+  readOnly: boolean
   /** Whether the sections can be moved now. */
   reorderable: boolean
   /** The page's sections in the order shown. */
@@ -257,6 +260,7 @@ export function PageForm({
                             fields={groupFields(clientFields.sections, id)}
                             pageSlug={page.slug}
                             path={`sections.${id}`}
+                            readOnly={readOnly}
                           />
                         </Collapsible>
                       </div>
@@ -274,7 +278,12 @@ export function PageForm({
               id={`${idPrefix}-panel-seo`}
               role={tabbed ? 'tabpanel' : undefined}
             >
-              <PageFields fields={clientFields.seo} pageSlug={page.slug} path="seo" />
+              <PageFields
+                fields={clientFields.seo}
+                pageSlug={page.slug}
+                path="seo"
+                readOnly={readOnly}
+              />
             </div>
           )}
         </div>

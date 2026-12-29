@@ -40,7 +40,6 @@ type PageActionsInput = {
   /** Field errors from the last failed action, kept on their fields until the value changes. */
   serverErrors: ServerErrors
   state: PageState
-  /** The page's light/dark setting as the form shows it; undefined on a page without one. */
 }
 
 export type PageActions = {

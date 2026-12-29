@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PageState } from '../pages/queries.js'
 import { shownOrder, shownSections } from '../shared/order.js'
 import type { FocusTarget } from '../shared/previewProtocol.js'
+import type { GitPagesKey } from '../translations.js'
 import type { DocumentContent, PreviewBreakpoint, SiteDocument } from '../types.js'
 import {
   CANCEL_RESTORE_MODAL,
@@ -44,9 +45,9 @@ import './editor.css'
 
 export type PageEditorProps = {
   breakpoints: PreviewBreakpoint[]
-  /** The `access` option: Save draft, Discard draft and Publish… are off without it. */
+  /** The `access` option: the editor is read-only without it. */
   canEdit: boolean
-  /** The `access` option: Publish… and Unschedule are off without it. */
+  /** The `access` option: without it Publish… and Unschedule are off, and a scheduled draft is read-only. */
   canPublish: boolean
   /** The preview's saved-draft view, opened from its toolbar; null without a preview. */
   draftUrl: null | string
@@ -81,6 +82,14 @@ type PublishRequest =
 const upcomingWhen = (publishAt: null | string | undefined): string =>
   publishAt && Date.parse(publishAt) > Date.now() ? localInputValue(new Date(publishAt)) : ''
 
+/** Why the user cannot save, and so cannot change anything; null when they can. */
+const readOnlyReasonOf = ({ canEdit, canPublish, state }: PageEditorProps): GitPagesKey | null => {
+  if (!canEdit) {
+    return 'readOnlyNoEdit'
+  }
+  return state.draft?.publishAt && !canPublish ? 'readOnlyScheduled' : null
+}
+
 /** Payload's form over this page's group in the schema collection; paths are content paths. */
 export function PageEditor(props: PageEditorProps): React.JSX.Element {
   const { initialData, initialState, page } = props
@@ -93,11 +102,19 @@ export function PageEditor(props: PageEditorProps): React.JSX.Element {
   // Refreshes bring a new `initialState`; the form loads it only when an action asks (restore,
   // discard), so a save's refresh cannot drop typing or field errors.
   const [formInitialState] = useState(initialState)
+  const readOnlyReason = readOnlyReasonOf(props)
   return (
     <PageDocument initialData={initialData} initialState={initialState}>
-      {/* A div, not a form: Enter in an input must not submit. */}
-      <Form el="div" initialState={formInitialState} onChange={[onChange]}>
-        <EditorBody {...props} serverErrors={serverErrors} />
+      {/* A div, not a form: Enter in an input must not submit. A read-only form stays
+          "initializing": every field then reports disabled, the only lock that also reaches the
+          image, link URL and rich text inputs. */}
+      <Form
+        el="div"
+        initialState={formInitialState}
+        isInitializing={readOnlyReason !== null}
+        onChange={[onChange]}
+      >
+        <EditorBody {...props} readOnlyReason={readOnlyReason} serverErrors={serverErrors} />
       </Form>
     </PageDocument>
   )
@@ -105,7 +122,6 @@ export function PageEditor(props: PageEditorProps): React.JSX.Element {
 
 function EditorBody({
   breakpoints,
-  canEdit,
   canPublish,
   draftUrl,
   gitHosted,
@@ -114,13 +130,15 @@ function EditorBody({
   mediaPublicPath,
   page,
   previewUrl,
+  readOnlyReason,
   restoredFrom,
   scheduleEnabled,
   sections: metas,
   serverErrors,
   state,
-}: PageEditorProps & { serverErrors: ServerErrors }) {
+}: PageEditorProps & { readOnlyReason: GitPagesKey | null; serverErrors: ServerErrors }) {
   const t = useT()
+  const readOnly = readOnlyReason !== null
   const [tab, setTab] = useState<EditorTab>('content')
   const [view, setView] = useState<'edit' | 'versions'>('edit')
   const [showPreview, setShowPreview] = useState(true)
@@ -201,7 +219,7 @@ function EditorBody({
   const editable = isEditable(site.connection)
   const seoOffered = showsSeo(site.connection)
   // Typed while the page was editable, then a new check found it not connected: still savable.
-  const canSave = editable || modified
+  const canSave = !readOnly && (editable || modified)
   const previewShown = showPreview && previewUrl !== null
   // Switched off, the frame stays while the site is not connected, as only it can connect.
   const frameUrl = previewShown || site.connection.status !== 'connected' ? previewUrl : null
@@ -311,23 +329,20 @@ function EditorBody({
 
       <EditorBanners
         busy={busy}
-        canEdit={canEdit}
         canPublish={canPublish}
         onCancelRestore={() => (modified ? openModal(CANCEL_RESTORE_MODAL) : cancelRestore())}
         onDiscard={() => openModal(DISCARD_MODAL)}
         onUnschedule={() => void actions.unschedule()}
+        readOnlyReason={readOnlyReason}
         restoredFrom={restoredFrom}
         scheduleEnabled={scheduleEnabled}
         state={state}
       />
 
       <EditorControls
-        canSaveDraft={
-          canSave &&
-          !(busy || unchanged || !canEdit || (Boolean(state.draft?.publishAt) && !canPublish))
-        }
+        canSaveDraft={canSave && !(busy || unchanged)}
         canStartPublish={
-          editable && !(busy || (unchanged && !state.draftSha) || !canEdit || !canPublish)
+          editable && !(readOnly || busy || (unchanged && !state.draftSha) || !canPublish)
         }
         onPublish={actions.openDialog}
         onSaveDraft={() => void actions.saveDraft()}
@@ -378,7 +393,8 @@ function EditorBody({
         }}
         staleAction={pendingRequest?.kind ?? 'publish'}
       />
-      <LeaveGuard active={!unchanged} onLeave={onLeave} />
+      {/* A read-only user who only opened a version has changed nothing. */}
+      <LeaveGuard active={!unchanged && !(readOnly && !modified)} onLeave={onLeave} />
 
       {view === 'versions' && (
         <VersionsView
@@ -398,6 +414,7 @@ function EditorBody({
           }}
           page={page}
           previewUrl={previewUrl}
+          readOnly={readOnly}
           sections={metas}
         />
       )}
@@ -433,7 +450,10 @@ function EditorBody({
           onReorder={changeOrder}
           open={open}
           page={page}
-          reorderable={page.reorder !== false && canReorder(site.connection) && canEdit && !busy}
+          readOnly={readOnly}
+          reorderable={
+            page.reorder !== false && canReorder(site.connection) && !readOnly && !busy
+          }
           sections={orderedSections}
           sectionShapes={sectionShapes}
           seoOffered={seoOffered}

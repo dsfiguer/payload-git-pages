@@ -52,6 +52,7 @@ export function VersionsView({
   onRestore,
   page,
   previewUrl,
+  readOnly,
   sections,
 }: {
   breakpoints: PreviewBreakpoint[]
@@ -64,6 +65,8 @@ export function VersionsView({
   onRestore: (id: string) => void
   page: SiteDocument
   previewUrl: null | string
+  /** The user cannot save, so a restored version could go nowhere. */
+  readOnly: boolean
   sections: readonly SectionMeta[]
 }): React.JSX.Element {
   const t = useT()
@@ -314,7 +317,7 @@ export function VersionsView({
               </div>
               <Button
                 buttonStyle="pill"
-                disabled={busy || !contents[shown.id]}
+                disabled={busy || readOnly || !contents[shown.id]}
                 margin={false}
                 onClick={() => (dirty ? openModal(RESTORE_MODAL) : restore())}
                 size="small"

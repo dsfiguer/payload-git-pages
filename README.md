@@ -158,7 +158,7 @@ To add a section type, add it to `sections`, to a page's `sections` and to `comp
 
 | Option                | Type                                                           | Default                                             | Description                                                                                                                                                                                                                                                                                                              |
 | --------------------- | -------------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `access`              | `({ action, kind, page, req }) => boolean \| Promise<boolean>` | every user who passes the admin collection's access | Narrows who may `read`, `edit` or `publish` each page and global. Only `true` allows. Publishing and scheduling need both `edit` and `publish`. `page` is `null` for checks not tied to one page.                                                                                                                        |
+| `access`              | `({ action, kind, page, req }) => boolean \| Promise<boolean>` | every user who passes the admin collection's access | Narrows who may `read`, `edit` or `publish` each page and global. Only `true` allows. Publishing and scheduling need both `edit` and `publish`. The editor is read-only, and says why, without `edit`, and on a scheduled draft without `publish`. `page` is `null` for checks not tied to one page.                     |
 | `admin.group`         | `string \| Record<string, string>`                              | `'Website'`                                         | Sidebar group of the page list link, or one per admin language.                                                                                                                                                                                                                                                          |
 | `admin.label`         | `string \| Record<string, string>`                              | `'Pages'`                                           | Sidebar link and title of the page list, or one per admin language.                                                                                                                                                                                                                                                      |
 | `contentDir`          | `string`                                                       | `'content/pages'`                                   | Page files, relative to the root.                                                                                                                                                                                                                                                                                        |
@@ -541,7 +541,7 @@ github: { branch: 'main', dir: 'apps/site', repo: 'acme/site', token },
 schedule: { secret },
 ```
 
-Have a scheduler call `/api/git-pages/publish-due` with GET or POST and the header `Authorization: Bearer <secret>`. Each call publishes every draft that is due. When a field's `validate` function throws, that page is listed under `skipped` in the answer and the error is in the server log. The other pages go live, and the next call tries the skipped one again.
+Have a scheduler call `/api/git-pages/publish-due` with GET or POST and the header `Authorization: Bearer <secret>`. Each call publishes every draft that is due, checking each as the user who last scheduled or saved it, so a `validate` function sees them as `req.user`. If that user no longer exists, the page needs review. When a field's `validate` function throws, that page is listed under `skipped` in the answer and the error is in the server log. The other pages go live, and the next call tries the skipped one again.
 
 To schedule a change, an editor chooses "Publish…", then "Later" and a time.
 
@@ -713,7 +713,7 @@ Globals have no SEO tab. SEO values that were saved before stay in the file.
 
 - The page or global has `reorder: false`, or shows only one section.
 - The site renders the page itself and did not say that it follows the order. Render the sections in the order of `content.order` and pass `reorder: true` to `useConnectedSections`. If several components report the same page, each must pass it.
-- You may not edit this page. The plugin's `access` option decides that.
+- You may not edit this page, or it has a scheduled draft and you may not publish it. The plugin's `access` option decides that.
 
 ### The site shows default content after a deploy
 

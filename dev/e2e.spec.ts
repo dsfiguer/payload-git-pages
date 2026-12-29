@@ -7,7 +7,7 @@ import {
   test,
 } from '@playwright/test'
 
-import { devUser } from './helpers/credentials.js'
+import { devUser, viewerUser, writerUser } from './helpers/credentials.js'
 
 // The dev server compiles each route on its first visit.
 test.setTimeout(180_000)
@@ -16,11 +16,14 @@ test.use({ actionTimeout: 60_000, navigationTimeout: 90_000 })
 const openEditor = async (
   page: Page,
   slug: string,
-  { waitUntil = 'load' }: { waitUntil?: 'domcontentloaded' | 'load' } = {},
+  {
+    user = devUser,
+    waitUntil = 'load',
+  }: { user?: typeof devUser; waitUntil?: 'domcontentloaded' | 'load' } = {},
 ): Promise<void> => {
   await page.goto('/admin/login')
-  await page.fill('#field-email', devUser.email)
-  await page.fill('#field-password', devUser.password)
+  await page.fill('#field-email', user.email)
+  await page.fill('#field-password', user.password)
   await page.click('.form-submit button')
   await page.waitForURL(/\/admin\/?$/)
   await page.goto(`/admin/site-pages/${slug}`, { waitUntil })
@@ -1121,4 +1124,113 @@ test('fields that differ from the published page are highlighted', async ({ page
   await expect(wrapper).not.toHaveCSS('box-shadow', 'none')
 
   await removeDraft(page, 'home')
+})
+
+/** Schedules the About page far ahead with `heading`, through the publish dialog. */
+const scheduleAbout = async (page: Page, heading: string): Promise<void> => {
+  await discardLeftoverDraft(page, 'about-us')
+  await page.reload()
+  await headingField(page).fill(heading)
+  await page.getByRole('button', { name: 'Publish…' }).click()
+  await page.getByRole('radio', { name: 'Later' }).check()
+  await page.getByLabel('Publish at').fill('2990-01-01T09:00')
+  await page.getByRole('button', { name: 'Schedule', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Unschedule', exact: true })).toBeEnabled({ timeout: 60_000 })
+}
+
+/** That the editor offers no way to change a section's fields, its rows or the section order. */
+const expectLocked = async (page: Page, sectionId: string): Promise<void> => {
+  const section = page.locator(`[data-section-panel="${sectionId}"]`)
+  await expect(section.locator(`input[name="sections.${sectionId}.heading"]`)).not.toBeEditable()
+  await expect(section.locator('[contenteditable]').first()).toHaveAttribute(
+    'contenteditable',
+    'false',
+  )
+  await expect(section.getByRole('button', { name: 'Choose from media' })).toBeDisabled()
+  await expect(section.getByRole('combobox', { name: 'URL' }).first()).not.toBeEditable()
+  await expect(section.locator('input[name$="link.label"]').first()).not.toBeEditable()
+  await expect(section.getByRole('button', { name: 'Add Link' })).toHaveCount(0)
+  await expect(section.locator('.array-actions__button')).toHaveCount(0)
+  // A section's drag handle and move menu.
+  await expect(page.getByRole('button', { name: /^Move \d · / })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Save draft' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Publish…' })).toBeDisabled()
+}
+
+test('without edit access the editor is read-only and says why', async ({ page }) => {
+  await openEditor(page, 'home', { user: viewerUser })
+  await expect(
+    page.getByText('Read-only: you are not allowed to edit this page.'),
+  ).toBeVisible()
+  // The site has answered, so what is missing below is not still on its way.
+  await expect(page.getByText('Checking the connection to the site…')).toBeHidden({
+    timeout: 60_000,
+  })
+  await expectLocked(page, 'hero')
+  const hero = page.locator('[data-section-panel="hero"]')
+  await expect(hero.getByLabel('Alt text')).not.toBeEditable()
+  await expect(hero.getByRole('button', { name: /^Set the focal point/ })).toBeDisabled()
+  await expect(hero.getByRole('button', { name: 'Replace' })).toBeDisabled()
+  await expect(hero.getByRole('button', { name: 'Remove' })).toBeDisabled()
+
+  // Looking around still works: the preview, the tabs and the versions.
+  await expect(page.frameLocator('iframe').locator('[data-section="hero"]')).toBeVisible()
+  await page.getByRole('tab', { name: 'SEO' }).click()
+  await expect(page.locator('input[name="seo.title"]')).toBeVisible()
+  await expect(page.locator('input[name="seo.title"]')).not.toBeEditable()
+  await page.getByRole('button', { name: /^Versions/ }).click()
+  await page.locator('.pb-versions__open').first().click()
+  // The version has loaded, so only the lock keeps Restore off.
+  await expect(page.getByRole('tabpanel').locator('.pb-diff, .pb-diff__empty')).toBeVisible({
+    timeout: 60_000,
+  })
+  await expect(page.getByRole('button', { name: 'Restore this version' })).toBeDisabled()
+})
+
+test('a scheduled draft is read-only without publish access', async ({ page }) => {
+  await openEditor(page, 'about-us')
+  await scheduleAbout(page, `Scheduled ${Date.now()}`)
+  try {
+    await page.context().clearCookies()
+    await openEditor(page, 'about-us', { user: writerUser })
+    const reason = page.getByText(
+      'Read-only: this draft is scheduled, so changing it needs publish access.',
+    )
+    await expect(reason).toBeVisible()
+    await expect(page.getByText('Checking the connection to the site…')).toBeHidden({
+      timeout: 60_000,
+    })
+    await expectLocked(page, 'intro')
+    await expect(page.getByRole('button', { name: 'Unschedule', exact: true })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Discard draft' })).toBeDisabled()
+
+    // The schedule locks the page, not the user: a page without one stays editable.
+    await page.goto('/admin/site-pages/home')
+    await expect(headingField(page)).toBeEditable({ timeout: 60_000 })
+    await expect(reason).toBeHidden()
+  } finally {
+    await page.context().clearCookies()
+    await openEditor(page, 'about-us')
+    await removeDraft(page, 'about-us')
+  }
+})
+
+test('Unschedule takes the publish time away and keeps the draft', async ({ page }) => {
+  const heading = `Unscheduled ${Date.now()}`
+  await openEditor(page, 'about-us')
+  await scheduleAbout(page, heading)
+  try {
+    const unschedule = page.getByRole('button', { name: 'Unschedule', exact: true })
+    await unschedule.click()
+
+    await expect(page.getByText('Unscheduled.')).toBeVisible({ timeout: 60_000 })
+    await expect(unschedule).toHaveCount(0, { timeout: 60_000 })
+    await expect(headingField(page)).toHaveValue(heading)
+    const saved = await (await page.request.get('/api/git-pages/pages/about-us')).json()
+    expect(saved.draft.publishAt).toBeNull()
+    // In whichever language the admin is in: an earlier test may have switched it.
+    expect(Object.values(saved.content.sections.intro.heading)).toContain(heading)
+  } finally {
+    await removeDraft(page, 'about-us')
+  }
 })

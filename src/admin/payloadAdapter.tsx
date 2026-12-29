@@ -10,6 +10,8 @@
  *   `{ fields: true }` meaning every field is readable and editable.
  * - The form reducer's `REPLACE_STATE` and `ADD_SERVER_ERRORS` actions and their fields.
  * - RenderFields' `permissions={true}` (all fields allowed) and its schema path convention.
+ * - `Form`'s `isInitializing` prop, which makes `useField` report every field disabled (PageEditor
+ *   locks a read-only page with it).
  * - The locale switcher's markup: `.popup-button-list__button` holding a `[data-locale]`.
  */
 
@@ -157,10 +159,13 @@ export function PageFields({
   fields,
   pageSlug,
   path,
+  readOnly,
 }: {
   fields: ClientField[]
   pageSlug: string
   path: string
+  /** Also drops the controls that only `readOnly` removes, such as a list's "Add" button. */
+  readOnly: boolean
 }): React.JSX.Element {
   return (
     <RenderFields
@@ -170,6 +175,7 @@ export function PageFields({
       parentPath={path}
       parentSchemaPath={`${pageSchemaPath(pageSlug)}.${path}`}
       permissions={true}
+      readOnly={readOnly}
     />
   )
 }
