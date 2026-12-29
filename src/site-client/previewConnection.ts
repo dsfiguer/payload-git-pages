@@ -50,9 +50,9 @@ export type PreviewEditor = {
 }
 
 /**
- * Wires this window to the editor that framed it: hands on the editor's unsaved content and turns
- * clicks on `[data-section]` elements into "open this section" requests. Once the editor has
- * answered, link clicks and form submissions that would leave this page are stopped and
+ * Wires this window to the editor that framed it and hands on the editor's unsaved content. Once
+ * the editor has answered, clicks on `[data-section]` elements become "open this section"
+ * requests, and link clicks and form submissions that would leave this page are stopped and
  * reported, so the preview stays on the page. Returns the connection, or undefined when it stayed
  * inert (not framed, no referrer, or an origin that is not allowed).
  */
@@ -106,7 +106,7 @@ export const connectPreview = (
     }
     const section = target?.closest('[data-section]')
     const sectionId = section?.getAttribute('data-section')
-    if (sectionId) {
+    if (sectionId && editorAnswered) {
       event.preventDefault()
       const globalSlug = section?.getAttribute('data-global')
       const focusTarget: FocusTarget = globalSlug
