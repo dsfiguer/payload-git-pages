@@ -14,7 +14,8 @@ const notAnArray = (path: string, what: string, value: unknown): FieldRuleViolat
 /**
  * The first field a section cannot use, or the first entry that is not a field (an object with
  * a string `type`; nested `fields`, `blocks` and `tabs` arrays of such objects): `join` lists
- * documents that point back at a saved one, which a section is not, and `blocks` with `blockReferences` point at blocks defined elsewhere in the config. `path`
+ * documents that point back at a saved one, which a section is not; a field's `access` is not
+ * applied by the plugin, so it would look like a guard and be none; and `blocks` with `blockReferences` point at blocks defined elsewhere in the config. `path`
  * is the field names from the section's top, joined with `.` (blocks add the block slug).
  */
 export const findFieldRuleViolation = (
@@ -51,6 +52,13 @@ export const findFieldRuleViolation = (
         fix: NOT_A_FIELD_FIX,
         path,
         problem: `${malformedBlock === -1 ? 'tabs' : 'blocks'} entries must be objects with a fields array`,
+      }
+    }
+    if (isObject(entry.access) && Object.keys(entry.access).length > 0) {
+      return {
+        fix: 'Remove access, and limit who edits or publishes with the access option of the plugin.',
+        path,
+        problem: 'field access is not applied to section content',
       }
     }
     if (field.type === 'join') {

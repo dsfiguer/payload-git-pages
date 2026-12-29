@@ -61,6 +61,15 @@ test.each([
     '[@dsfiguer/payload-git-pages] sections.hero.fields.posts: join fields need a saved document. Use a relationship field.',
   ],
   [
+    'a section field with its own access',
+    hero({
+      name: 'meta',
+      type: 'group',
+      fields: [{ name: 'price', type: 'text', access: { update: () => false } }],
+    }),
+    '[@dsfiguer/payload-git-pages] sections.hero.fields.meta.price: field access is not applied to section content. Remove access, and limit who edits or publishes with the access option of the plugin.',
+  ],
+  [
     'a content folder outside the site',
     { contentDir: '../elsewhere' },
     '[@dsfiguer/payload-git-pages] contentDir: "../elsewhere" must be a relative path inside the repo. Remove leading / and any "..".',
