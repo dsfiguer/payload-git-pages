@@ -763,6 +763,7 @@ test('publish-due on GitHub publishes all due pages in one commit', async () => 
     'GET /git/trees/release/site:site/content/_drafts': () =>
       json({ tree: ['about.json', 'home.json'].map((path) => ({ type: 'blob', path })) }),
   })
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- publish-due uses nothing else here
   const deps = {
     afterPublish: () => Promise.resolve(),
     engine: { validate: () => Promise.resolve(null) },
@@ -770,8 +771,7 @@ test('publish-due on GitHub publishes all due pages in one commit', async () => 
     localization: false,
     options,
     storage,
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- publish-due uses nothing else here
-  } as unknown as Parameters<typeof publishDue>[0]
+    } as unknown as Parameters<typeof publishDue>[0]
 
   expect(await publishDue(deps, new Date())).toMatchObject({ published: ['about', 'home'] })
   expect(sent('POST', '/git/commits')).toHaveLength(1)

@@ -597,7 +597,7 @@ const markInvalid = async (slug: string): Promise<void> => {
 }
 
 test.each([
-  ['the live page changed', async () => void (await publishDue())],
+  ['the live page changed', async () => expect((await publishDue()).status).toBe(200)],
   ['it was invalid and the live page then changed', () => markInvalid('home')],
 ])(
   'saving a draft blocked because %s keeps it blocked until it is scheduled again',
