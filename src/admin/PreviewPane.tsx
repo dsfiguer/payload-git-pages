@@ -41,6 +41,43 @@ function ToolbarMenu({ items, label }: { items: MenuItem[]; label: string }) {
   )
 }
 
+/**
+ * One side of the frame's size. Commits on blur or Enter, so a half-typed number does not resize
+ * the frame; what is no size goes back to the one shown.
+ */
+function SizeInput({
+  label,
+  onCommit,
+  shown,
+}: {
+  label: string
+  onCommit: (size: number) => void
+  /** The frame's size; '' until it is measured. */
+  shown: '' | number
+}) {
+  // Null while nothing is typed. The input stays mounted, so it keeps the focus.
+  const [typed, setTyped] = useState<null | string>(null)
+  const commit = (): void => {
+    const size = Math.round(Number(typed))
+    if (typed !== null && size >= 1 && size !== shown) {
+      onCommit(size)
+    }
+    setTyped(null)
+  }
+  return (
+    <input
+      aria-label={label}
+      className="pb-toolbar-input"
+      min={1}
+      onBlur={commit}
+      onChange={(event) => setTyped(event.target.value)}
+      onKeyDown={(event) => event.key === 'Enter' && commit()}
+      type="number"
+      value={typed ?? shown}
+    />
+  )
+}
+
 /** The preview iframe with its toolbar: device, size, zoom and open in a new window. */
 export function PreviewPane({
   breakpoints,
@@ -88,35 +125,22 @@ export function PreviewPane({
 
   const size = area && frameSize(device, zoom, area)
 
-  // Commits on blur/Enter so a half-typed number doesn't resize the frame.
-  const sizeInput = (dimension: 'height' | 'width') => {
-    const current = size ? Math.round(size[dimension]) : ''
-    const commit = (input: HTMLInputElement): void => {
-      const typed = Math.round(Number(input.value))
-      if (size && typed >= 1 && typed !== current) {
-        setDevice({
-          height: Math.round(size.height),
-          label: t('custom'),
-          width: Math.round(size.width),
-          [dimension]: typed,
-        })
-      } else {
-        input.value = String(current)
-      }
-    }
-    return (
-      <input
-        aria-label={t(dimension)}
-        className="pb-toolbar-input"
-        defaultValue={current}
-        key={`${dimension}-${current}`}
-        min={1}
-        onBlur={(event) => commit(event.currentTarget)}
-        onKeyDown={(event) => event.key === 'Enter' && commit(event.currentTarget)}
-        type="number"
-      />
-    )
-  }
+  const sizeInput = (dimension: 'height' | 'width') => (
+    <SizeInput
+      label={t(dimension)}
+      onCommit={(typed) => {
+        if (size) {
+          setDevice({
+            height: Math.round(size.height),
+            label: t('custom'),
+            width: Math.round(size.width),
+            [dimension]: typed,
+          })
+        }
+      }}
+      shown={size ? Math.round(size[dimension]) : ''}
+    />
+  )
 
   return (
     <div className={concealed ? 'pb-preview pb-preview--concealed' : 'pb-preview'}>

@@ -27,11 +27,13 @@ import { ContentPreview } from './ContentPreview.js'
 import { DiffView } from './DiffView.js'
 import { useT, withNodes } from './editorText.js'
 import type { SectionMeta } from './sectionMetas.js'
+import { moveBetweenTabs } from './tabKeys.js'
 import { useDocuments, useDocumentTitle } from './useDocuments.js'
 
 const CURRENT = 'current'
 const RESTORE_MODAL = 'git-pages-restore-version'
 const NO_CONTENT: StoredContent = { sections: {} }
+const SUBVIEWS = ['changes', 'preview'] as const
 
 const EMPTY_KEYS: Record<NonNullable<VersionListing['emptyReason']>, GitPagesKey> = {
   'git-unavailable': 'versionsNoGit',
@@ -83,7 +85,7 @@ export function VersionsView({
   const [failed, setFailed] = useState(false)
   const [selected, setSelected] = useState<null | string>(null)
   const [compare, setCompare] = useState<string>(CURRENT)
-  const [subview, setSubview] = useState<'changes' | 'preview'>('changes')
+  const [subview, setSubview] = useState<(typeof SUBVIEWS)[number]>('changes')
   // Version contents by id, fetched on demand.
   const [contents, setContents] = useState<Record<string, StoredContent>>({})
   const [failedIds, setFailedIds] = useState<ReadonlySet<string>>(new Set())
@@ -259,14 +261,16 @@ export function VersionsView({
           </div>
           <div className="view-version-controls-top__wrapper-actions">
             <div className="pb-doc-tabs" role="tablist">
-              {(['changes', 'preview'] as const).map((name) => (
+              {SUBVIEWS.map((name) => (
                 <button
                   aria-controls={`${idPrefix}-panel`}
                   aria-selected={subview === name}
                   id={`${idPrefix}-tab-${name}`}
                   key={name}
                   onClick={() => setSubview(name)}
+                  onKeyDown={(event) => moveBetweenTabs(event, SUBVIEWS, subview, setSubview)}
                   role="tab"
+                  tabIndex={subview === name ? 0 : -1}
                   type="button"
                 >
                   {t(name)}

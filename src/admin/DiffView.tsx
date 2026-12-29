@@ -5,7 +5,13 @@
 import { ChevronIcon, FieldDiffContainer, FieldDiffLabel, useTranslation } from '@payloadcms/ui'
 import React, { createContext, use, useState } from 'react'
 
-import { type FieldChange, type SectionDiff, type WordPart, wordDiff } from '../shared/diff.js'
+import {
+  type FieldChange,
+  type ItemChange,
+  type SectionDiff,
+  type WordPart,
+  wordDiff,
+} from '../shared/diff.js'
 import type { ImageValue } from '../types.js'
 import { useT } from './editorText.js'
 import { useMediaUrl } from './media.js'
@@ -13,7 +19,19 @@ import { useMediaUrl } from './media.js'
 /** Turns an image's stored `src` into the admin's URL for it. */
 const MediaUrlContext = createContext<(src: string) => string>((src) => src)
 
-const DIFF_STATUS = { added: 'diffAdded', changed: 'diffChanged', removed: 'diffRemoved' } as const
+/** The word for a list item's status; a moved item also names its old place. */
+const statusKey = ({ from, status }: ItemChange) => {
+  if (status === 'added') {
+    return 'diffAdded'
+  }
+  if (status === 'removed') {
+    return 'diffRemoved'
+  }
+  if (from === undefined) {
+    return 'diffChanged'
+  }
+  return status === 'moved' ? 'diffMoved' : 'diffMovedChanged'
+}
 
 const countChanges = (changes: FieldChange[]): number =>
   changes.reduce(
@@ -146,11 +164,18 @@ function FieldDiff({ change, nestingLevel }: { change: FieldChange; nestingLevel
       <Collapser changeCount={countChanges([change])} label={change.label}>
         <div className="render-field-diffs">
           {change.items.map((item) => (
-            <div className="render-field-diffs__field" key={item.index}>
+            // A removed item's place is in the old list, so another item may have it too.
+            <div
+              className="render-field-diffs__field"
+              key={`${item.status}:${item.index}`}
+            >
               <Collapser
                 changeCount={countChanges(item.changes)}
                 hideGutter
-                label={t('diffItem', { n: item.index + 1, status: t(DIFF_STATUS[item.status]) })}
+                label={t('diffItem', {
+                  n: item.index + 1,
+                  status: t(statusKey(item), { n: (item.from ?? 0) + 1 }),
+                })}
               >
                 <Changes changes={item.changes} nestingLevel={nestingLevel + 1} />
               </Collapser>

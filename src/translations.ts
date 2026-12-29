@@ -42,7 +42,7 @@ export const gitPagesEn = {
   blockedChanged:
     'It was due to go live, but the live page was changed after it was scheduled. Review it, then publish or schedule again.',
   blockedInvalid:
-    'It was due to go live, but it is no longer valid: {{summary}}. Fix it, then publish or schedule again.',
+    'It was due to go live, but was not published: {{summary}}. Review it, then publish or schedule again.',
   cancel: 'Cancel',
   cancelRestore: 'Drop my changes',
   cancelRestoreBody:
@@ -65,6 +65,8 @@ export const gitPagesEn = {
   diffAdded: 'added',
   diffChanged: 'changed',
   diffItem: 'Item {{n}} ({{status}})',
+  diffMoved: 'moved from {{n}}',
+  diffMovedChanged: 'changed, moved from {{n}}',
   diffRemoved: 'removed',
   changedBadge: 'Changed',
   changedKey: 'Highlights show what differs from the published page.',
@@ -89,6 +91,7 @@ export const gitPagesEn = {
   focalPoint:
     'Set the focal point: click the part of the image to keep in view, or use the arrow keys',
   focalPointTitle: 'Click or use the arrow keys to set the focal point',
+  focalPosition: 'Focal point: {{x}}% from the left, {{y}}% from the top.',
   height: 'Height',
   hiddenSectionErrors: 'These errors are in sections the site does not show: {{sections}}.',
   hiddenSections:

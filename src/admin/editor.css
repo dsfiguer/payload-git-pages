@@ -194,7 +194,7 @@
 .pb-link-url__option[data-active='true'] {
   background: var(--theme-elevation-100);
 }
-.pb-link-url__option[aria-selected='true'] {
+.pb-link-url__option[aria-current='true'] {
   font-weight: 600;
 }
 .pb-link-url__url {

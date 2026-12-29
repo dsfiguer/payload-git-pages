@@ -4,7 +4,7 @@ import { Collapsible } from '@payloadcms/ui'
 // The main entry exports these two only since Payload 3.82.
 import { DraggableSortable } from '@payloadcms/ui/elements/DraggableSortable'
 import { DraggableSortableItem } from '@payloadcms/ui/elements/DraggableSortable/DraggableSortableItem'
-import React, { useId, useRef, useState } from 'react'
+import React, { useId, useState } from 'react'
 
 import type { SectionShape } from '../shared/fields.js'
 import { moveInOrder } from '../shared/order.js'
@@ -14,6 +14,7 @@ import { groupFields, usePageFields } from './clientSections.js'
 import { useT } from './editorText.js'
 import { PageFields } from './payloadAdapter.js'
 import { SectionMoveMenu } from './SectionMoveMenu.js'
+import { moveBetweenTabs } from './tabKeys.js'
 
 export type EditorTab = 'content' | 'seo'
 
@@ -78,7 +79,6 @@ export function PageForm({
   const clientFields = usePageFields(page.slug)
   const tabbed = page.kind === 'page' && seoOffered
   const shownTab = tabbed ? tab : 'content'
-  const tabList = useRef<HTMLDivElement>(null)
   const offeredIds = editable ? sections.flatMap(({ id }) => (hiddenIds.has(id) ? [] : [id])) : []
   const [mounted, setMounted] = useState<{
     form: boolean
@@ -137,29 +137,6 @@ export function PageForm({
     return { id, attributes: named, listeners: { ...listeners, onKeyDown } }
   }
 
-  const moveTab = (event: React.KeyboardEvent): void => {
-    // With a modifier the key is the browser's, such as Alt+Left for Back.
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
-      return
-    }
-    const last = TABS.length - 1
-    const current = TABS.indexOf(tab)
-    const targets: Record<string, number> = {
-      ArrowLeft: current === 0 ? last : current - 1,
-      ArrowRight: current === last ? 0 : current + 1,
-      End: last,
-      Home: 0,
-    }
-    const target = targets[event.key]
-    const name = target === undefined ? undefined : TABS[target]
-    if (target === undefined || name === undefined) {
-      return
-    }
-    event.preventDefault()
-    setTab(name)
-    tabList.current?.querySelectorAll('button')[target]?.focus()
-  }
-
   return (
     <div className="git-pages-editor">
       {notice}
@@ -167,7 +144,7 @@ export function PageForm({
         <div hidden={!editable}>
           {changes}
           {tabbed && (
-            <div className="pb-tabs" ref={tabList} role="tablist">
+            <div className="pb-tabs" role="tablist">
               {TABS.map((name) => (
                 <button
                   aria-controls={`${idPrefix}-panel-${name}`}
@@ -175,7 +152,7 @@ export function PageForm({
                   id={`${idPrefix}-tab-${name}`}
                   key={name}
                   onClick={() => setTab(name)}
-                  onKeyDown={moveTab}
+                  onKeyDown={(event) => moveBetweenTabs(event, TABS, tab, setTab)}
                   role="tab"
                   tabIndex={tab === name ? 0 : -1}
                   type="button"

@@ -30,7 +30,7 @@ export type ChangedFields = {
  * The positions in `places` that were moved: those outside the longest run that kept its relative
  * order, so moving one item marks that one and not all it passed.
  */
-const movedPositions = (places: readonly number[]): number[] => {
+export const movedPositions = (places: readonly number[]): number[] => {
   // For each position, the longest increasing run that ends there.
   const runs: number[][] = []
   places.forEach((place, position) => {

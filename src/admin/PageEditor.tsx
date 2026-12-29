@@ -29,6 +29,7 @@ import {
   useFormStateRequest,
   useServerErrors,
 } from './payloadAdapter.js'
+import { BeginUploadContext, usePendingUploads } from './pendingUploads.js'
 import { usePreviewBridge } from './previewBridge.js'
 import { PreviewPane } from './PreviewPane.js'
 import { localInputValue, PublishDialog } from './PublishDialog.js'
@@ -154,16 +155,22 @@ function EditorBody({
   const modified = useFormModified()
   // A restored version is a change until it is saved.
   const unchanged = !modified && !restoredFrom
+  // An image on its way is lost with the form, though the form does not show it yet.
+  const { beginUpload, dropUploads, uploading } = usePendingUploads()
+  const unsaved = !unchanged || uploading
 
   // The section order is not a form field. The editor's change is held until the
   // next page state lands (a save) and then dropped if the form is clean again; a reload
   // (restore, discard, cancel restore) drops it whatever the form says.
   const [pageChange, setPageChange] = useState<{ order?: string[] }>({})
-  const dropPageChange = useCallback((): void => setPageChange({}), [])
+  const onReloaded = useCallback((): void => {
+    setPageChange({})
+    dropUploads()
+  }, [dropUploads])
   const { onLeave, refresh, refreshing } = useRefresh(
     initialState,
     restoredFrom?.id ?? null,
-    dropPageChange,
+    onReloaded,
   )
   const [knownState, setKnownState] = useState(state)
   if (knownState !== state) {
@@ -330,7 +337,9 @@ function EditorBody({
       <EditorBanners
         busy={busy}
         canPublish={canPublish}
-        onCancelRestore={() => (modified ? openModal(CANCEL_RESTORE_MODAL) : cancelRestore())}
+        onCancelRestore={() =>
+          modified || uploading ? openModal(CANCEL_RESTORE_MODAL) : cancelRestore()
+        }
         onDiscard={() => openModal(DISCARD_MODAL)}
         onUnschedule={() => void actions.unschedule()}
         readOnlyReason={readOnlyReason}
@@ -382,7 +391,7 @@ function EditorBody({
       )}
 
       <EditorConfirmations
-        hasUnsavedChanges={!unchanged}
+        hasUnsavedChanges={unsaved}
         onCancelStale={actions.openDialog}
         onConfirmCancelRestore={cancelRestore}
         onConfirmDiscard={discard}
@@ -394,13 +403,16 @@ function EditorBody({
         staleAction={pendingRequest?.kind ?? 'publish'}
       />
       {/* A read-only user who only opened a version has changed nothing. */}
-      <LeaveGuard active={!unchanged && !(readOnly && !modified)} onLeave={onLeave} />
+      <LeaveGuard
+        active={uploading || (!unchanged && !(readOnly && !modified))}
+        onLeave={onLeave}
+      />
 
       {view === 'versions' && (
         <VersionsView
           breakpoints={breakpoints}
           busy={busy}
-          dirty={!unchanged}
+          dirty={unsaved}
           // A publish changes the file, so the versions are loaded again.
           key={state.sha}
           mediaPublicPath={mediaPublicPath}
@@ -425,43 +437,45 @@ function EditorBody({
         className={previewShown ? 'pb-layout pb-layout--preview' : 'pb-layout'}
         hidden={view !== 'edit'}
       >
-        <PageForm
-          changes={
-            <ChangeHighlights
-              locale={locale}
-              order={order}
-              page={page}
-              published={state.published}
-              sectionShapes={sectionShapes}
-              values={values}
-            />
-          }
-          editable={editable}
-          hiddenIds={new Set(hiddenSections.keys())}
-          notice={
-            <ConnectionNotices
-              connection={site.connection}
-              hiddenSections={[...hiddenSections.values()]}
-              kind={page.kind}
-              notPublicDocuments={notPublicDocuments}
-              onCheckAgain={site.checkAgain}
-            />
-          }
-          onReorder={changeOrder}
-          open={open}
-          page={page}
-          readOnly={readOnly}
-          reorderable={
-            page.reorder !== false && canReorder(site.connection) && !readOnly && !busy
-          }
-          sections={orderedSections}
-          sectionShapes={sectionShapes}
-          seoOffered={seoOffered}
-          setOpen={setOpen}
-          setTab={setTab}
-          tab={tab}
-          values={values}
-        />
+        <BeginUploadContext value={beginUpload}>
+          <PageForm
+            changes={
+              <ChangeHighlights
+                locale={locale}
+                order={order}
+                page={page}
+                published={state.published}
+                sectionShapes={sectionShapes}
+                values={values}
+              />
+            }
+            editable={editable}
+            hiddenIds={new Set(hiddenSections.keys())}
+            notice={
+              <ConnectionNotices
+                connection={site.connection}
+                hiddenSections={[...hiddenSections.values()]}
+                kind={page.kind}
+                notPublicDocuments={notPublicDocuments}
+                onCheckAgain={site.checkAgain}
+              />
+            }
+            onReorder={changeOrder}
+            open={open}
+            page={page}
+            readOnly={readOnly}
+            reorderable={
+              page.reorder !== false && canReorder(site.connection) && !readOnly && !busy
+            }
+            sections={orderedSections}
+            sectionShapes={sectionShapes}
+            seoOffered={seoOffered}
+            setOpen={setOpen}
+            setTab={setTab}
+            tab={tab}
+            values={values}
+          />
+        </BeginUploadContext>
         {frameUrl && (
           <PreviewPane
             breakpoints={breakpoints}

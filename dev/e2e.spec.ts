@@ -204,6 +204,9 @@ test('the focal point moves with the arrow keys, not with Enter', async ({ page 
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('Shift+ArrowUp')
   await expect(dot).toHaveAttribute('style', /left: ?51%; ?top: ?40%/)
+  await expect(page.getByRole('status').filter({ hasText: 'Focal point' })).toHaveText(
+    'Focal point: 51% from the left, 40% from the top.',
+  )
 })
 
 test('a version comparison loads images through the admin', async ({ page }) => {
@@ -1233,4 +1236,173 @@ test('Unschedule takes the publish time away and keeps the draft', async ({ page
   } finally {
     await removeDraft(page, 'about-us')
   }
+})
+
+/** Opens the home page from the list, so Back leads to the list, and holds an image upload. */
+const startHomeUpload = async (page: Page): Promise<() => Promise<void>> => {
+  await openEditor(page, '')
+  await page.getByRole('link', { name: 'Home', exact: true }).click()
+  await page.waitForURL(/\/admin\/site-pages\/home$/)
+  const upload = await holdRequests(page, MEDIA_UPLOADS, answerUpload)
+  await page.locator('[data-section-panel="hero"] input[type="file"]').setInputFiles(anImage)
+  await expect.poll(upload.count).toBe(1)
+  return upload.release
+}
+
+test('leaving while an image uploads asks first', async ({ page }) => {
+  const release = await startHomeUpload(page)
+
+  await page.evaluate(() => window.history.back())
+
+  await expect(page.getByText('Leave without saving?')).toBeVisible({ timeout: 10_000 })
+  await page.getByRole('button', { name: 'Leave anyway' }).click()
+  await expect(page).toHaveURL(/\/admin\/site-pages\/?$/)
+  await release()
+})
+
+test('restoring a version while an image uploads asks first', async ({ page }) => {
+  const release = await startHomeUpload(page)
+
+  await page.getByRole('button', { name: /^Versions/ }).click()
+  await page.locator('.pb-versions__open').first().click()
+  await page.getByRole('button', { name: 'Restore this version' }).click()
+
+  await expect(page.getByText('Restore this version?')).toBeVisible({ timeout: 10_000 })
+  await release()
+})
+
+test('an image that arrives after a discard is not put in the reloaded form', async ({ page }) => {
+  await openEditor(page, 'about-us')
+  const heading = headingField(page)
+  await heading.fill(`Draft ${Date.now()}`)
+  const saveDraft = page.getByRole('button', { name: 'Save draft' })
+  await saveDraft.click()
+  const discardButton = page.getByRole('button', { name: 'Discard draft' })
+  await expect(discardButton).toBeEnabled({ timeout: 60_000 })
+  const upload = await holdRequests(page, MEDIA_UPLOADS, (route) =>
+    route.fulfill({ json: { ...uploadedImage, src: '/content-media/arrived-late.png' } }),
+  )
+  const intro = page.locator('[data-section-panel="intro"]')
+  await intro.locator('input[type="file"]').first().setInputFiles(anImage)
+  await expect.poll(upload.count).toBe(1)
+
+  await discardButton.click()
+  await expect.soft(page.getByText('your unsaved changes are lost too')).toBeVisible()
+  await page.getByRole('button', { name: 'Discard', exact: true }).click()
+  await expect(page.getByText('Draft discarded.')).toBeVisible()
+  await expect(heading).toBeEnabled({ timeout: 60_000 })
+  await upload.release()
+  await expect(intro.getByText('Uploading…')).toHaveCount(0)
+
+  await expect(intro.locator('img[src*="arrived-late"]')).toHaveCount(0)
+  await expect(saveDraft).toBeDisabled()
+})
+
+test('the arrow keys switch between the Changes and Preview tabs of a version', async ({
+  page,
+}) => {
+  await openEditor(page, 'home')
+  await page.getByRole('button', { name: /^Versions/ }).click()
+  await page.locator('.pb-versions__open').first().click()
+  const changesTab = page.getByRole('tab', { name: 'Changes' })
+  const previewTab = page.getByRole('tab', { name: 'Preview' })
+  await expect(previewTab).toHaveAttribute('tabindex', '-1')
+  await changesTab.focus()
+
+  await page.keyboard.press('ArrowRight')
+  await expect(previewTab).toBeFocused()
+  await expect(previewTab).toHaveAttribute('aria-selected', 'true')
+  await expect(changesTab).toHaveAttribute('tabindex', '-1')
+  await page.keyboard.press('ArrowRight')
+  await expect(changesTab).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(previewTab).toBeFocused()
+  await page.keyboard.press('Home')
+  await expect(changesTab).toHaveAttribute('aria-selected', 'true')
+})
+
+const servicesContent = (items: { id: string; title: { en: string } }[]) => ({
+  sections: { services: { items } },
+})
+
+test('a list row moved since a version is shown as moved', async ({ page }) => {
+  const id = 'a'.repeat(40)
+  const design = { id: 'design', title: { en: 'Design' } }
+  const code = { id: 'code', title: { en: 'Code' } }
+  await page.route('**/api/git-pages/pages/home/versions', (route) =>
+    route.fulfill({
+      json: {
+        current: servicesContent([design, code]),
+        emptyReason: null,
+        file: 'content/pages/home.json',
+        uncommitted: false,
+        versions: [{ id, author: 'Dev', date: '2026-01-01T00:00:00.000Z', message: 'Reordered' }],
+      },
+    }),
+  )
+  await page.route(`**/api/git-pages/pages/home/versions/${id}`, (route) =>
+    route.fulfill({ json: { content: servicesContent([code, design]) } }),
+  )
+  await openEditor(page, 'home')
+  await page.getByRole('button', { name: /^Versions/ }).click()
+  await page.locator('.pb-versions__open').click()
+
+  const diff = page.locator('.pb-diff')
+  await expect(diff.getByRole('button', { name: /^Item \d \(moved from \d\)$/ })).toHaveCount(1)
+  await expect(diff.getByRole('button', { name: /changed/ })).toHaveCount(0)
+})
+
+test('the suggestion the arrow keys are on is the selected one', async ({ page }) => {
+  await openEditor(page, 'home')
+  const url = page
+    .locator('[data-section-panel="hero"]')
+    .getByRole('combobox', { name: 'URL' })
+    .first()
+  await expect(page.locator('.pb-doc-controls__meta time').first()).not.toBeEmpty()
+  await url.focus()
+  const options = page.getByRole('listbox').getByRole('option')
+  // The second suggestion becomes the value, so the value and the keys' option differ.
+  await options.nth(1).click()
+  // The other language's suggestions carry it in their URL.
+  await expect(url).toHaveValue(/^\/about-us/)
+
+  await page.keyboard.press('ArrowDown')
+
+  await expect(options.first()).toHaveAttribute('aria-selected', 'true')
+  await expect(options.nth(1)).toHaveAttribute('aria-selected', 'false')
+  await expect(options.nth(1)).toHaveAttribute('aria-current', 'true')
+  await expect(page.getByRole('option', { selected: true })).toHaveCount(1)
+})
+
+test('a typed preview size keeps the focus', async ({ page }) => {
+  await openEditor(page, 'home')
+  const width = page.getByRole('spinbutton', { name: 'Width' })
+  await expect(width).not.toHaveValue('')
+
+  await width.fill('500')
+  await width.press('Enter')
+
+  await expect(page.locator('.pb-preview__area iframe')).toHaveCSS('width', '500px')
+  await expect(width).toBeFocused()
+  await expect(width).toHaveValue('500')
+  // What is no size goes back to the frame's.
+  await width.fill('0')
+  await width.press('Enter')
+  await expect(width).toHaveValue('500')
+})
+
+test('cancelling a restored version while an image uploads asks first', async ({ page }) => {
+  await openEditor(page, 'home')
+  const answer = await page.request.get('/api/git-pages/globals/header/versions')
+  const { versions } = await answer.json()
+  await page.goto(`/admin/site-pages/home?version=${versions[0].id}`)
+  await expect(page.getByText('Showing an older version.')).toBeVisible()
+  const upload = await holdRequests(page, MEDIA_UPLOADS, answerUpload)
+  await page.locator('[data-section-panel="hero"] input[type="file"]').setInputFiles(anImage)
+  await expect.poll(upload.count).toBe(1)
+
+  await page.locator('.pb-banner').getByRole('button', { name: 'Cancel' }).click()
+
+  await expect(page.getByText('Stop restoring this version?')).toBeVisible({ timeout: 10_000 })
+  await upload.release()
 })

@@ -1,5 +1,6 @@
 import type { GitPagesT } from '../translations.js'
 import type { ImageValue, Localization, SiteDocument, StoredContent } from '../types.js'
+import { movedPositions } from './changedFields.js'
 import {
   type DataField,
   dataFields,
@@ -39,8 +40,11 @@ export type FieldChange =
 
 export type ItemChange = {
   changes: FieldChange[]
+  /** For a moved item, its place in the old list. */
+  from?: number
+  /** The item's place, from 0: in the new list, and for a removed item in the old one. */
   index: number
-  status: 'added' | 'changed' | 'removed'
+  status: 'added' | 'changed' | 'moved' | 'removed'
 }
 
 export type SectionDiff = { changes: FieldChange[]; id: string; label: string }
@@ -120,6 +124,61 @@ const referenceText = (field: DataField, value: unknown, documentTitle: Document
     })
     .join(', ')
 
+/** The listed items of an array or blocks field. Items are matched by id, else by place. */
+const diffRows = (
+  field: DataField,
+  before: unknown,
+  after: unknown,
+  path: string,
+  context: DiffContext,
+  insideLocalized: boolean,
+): ItemChange[] => {
+  const beforeRows = (Array.isArray(before) ? before : []).map(asObject)
+  const afterRows = (Array.isArray(after) ? after : []).map(asObject)
+  const unmatched = new Map(beforeRows.map((row, index) => [row.id ?? index, { index, row }]))
+  const matches = afterRows.map((row, index) => {
+    const id = row.id ?? index
+    const match = unmatched.get(id)
+    unmatched.delete(id)
+    return match
+  })
+  const kept = matches.flatMap((match, index) => (match ? [{ index, was: match.index }] : []))
+  const moved = new Set(
+    movedPositions(kept.map(({ was }) => was)).map((position) => kept[position]?.index),
+  )
+  const changesOf = (was: JsonObject, now: JsonObject, row: JsonObject, index: number) =>
+    diffFields(
+      rowFields(field, row) ?? [],
+      was,
+      now,
+      `${path}.${index}`,
+      '',
+      context,
+      insideLocalized,
+    )
+  const removed = [...unmatched.values()].map(
+    ({ index, row }): ItemChange => ({
+      changes: changesOf(row, {}, row, index),
+      index,
+      status: 'removed',
+    }),
+  )
+  const others = afterRows.flatMap((row, index): ItemChange[] => {
+    const match = matches[index]
+    const changes = changesOf(match?.row ?? {}, row, row, index)
+    if (!match) {
+      return [{ changes, index, status: 'added' }]
+    }
+    if (moved.has(index)) {
+      return [{ changes, from: match.index, index, status: changes.length ? 'changed' : 'moved' }]
+    }
+    return changes.length ? [{ changes, index, status: 'changed' }] : []
+  })
+  // Stable, so a removed item comes before the one that took its place.
+  // oxlint-disable-next-line unicorn/no-array-sort -- the published types target ES2022
+  return [...removed, ...others].sort((a, b) => a.index - b.index)
+}
+
 const diffValue = (
   field: DataField,
   before: unknown,
@@ -141,29 +200,7 @@ const diffValue = (
     )
   }
   if (field.type === 'array' || field.type === 'blocks') {
-    const beforeRows: unknown[] = Array.isArray(before) ? before : []
-    const afterRows: unknown[] = Array.isArray(after) ? after : []
-    const items: ItemChange[] = []
-    for (let index = 0; index < Math.max(beforeRows.length, afterRows.length); index++) {
-      let status: ItemChange['status'] = 'changed'
-      if (index >= beforeRows.length) {
-        status = 'added'
-      } else if (index >= afterRows.length) {
-        status = 'removed'
-      }
-      const changes = diffFields(
-        rowFields(field, asObject(afterRows[index] ?? beforeRows[index])) ?? [],
-        asObject(beforeRows[index]),
-        asObject(afterRows[index]),
-        `${path}.${index}`,
-        '',
-        context,
-        insideLocalized,
-      )
-      if (status !== 'changed' || changes.length) {
-        items.push({ changes, index, status })
-      }
-    }
+    const items = diffRows(field, before, after, path, context, insideLocalized)
     return items.length ? [{ items, kind: 'array', label, path }] : []
   }
   if (isImageField(field)) {

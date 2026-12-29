@@ -13,7 +13,7 @@ import {
   useModal,
 } from '@payloadcms/ui'
 import type { JSONFieldClientProps } from 'payload'
-import React, { useRef, useState } from 'react'
+import React, { use, useRef, useState } from 'react'
 
 import { NOT_AN_IMAGE_MESSAGE, toImageValue } from '../shared/images.js'
 import { isEmptyValue } from '../shared/objects.js'
@@ -22,6 +22,7 @@ import { request, useApiUrls } from './api.js'
 import { useT } from './editorText.js'
 import { useMediaUrl } from './media.js'
 import { MediaDrawer } from './MediaDrawer.js'
+import { BeginUploadContext } from './pendingUploads.js'
 import { addressOf, pathOf } from './rowPath.js'
 
 const ACCEPT = 'image/jpeg,image/png,image/webp,image/avif,image/gif'
@@ -40,6 +41,8 @@ const ARROW_DIRECTIONS: Partial<Record<string, readonly [x: number, y: number]>>
 const clampPercent = (percent: number): number => Math.min(100, Math.max(0, percent))
 
 const percentOf = (fraction: number): number => clampPercent(Math.round(fraction * 100))
+
+type StoreImage = (next: Pick<ImageValue, 'height' | 'src' | 'width'>) => void
 
 const megabytes = (bytes: number): number => Math.round((bytes / 1024 / 1024) * 10) / 10
 
@@ -86,6 +89,9 @@ export const ImageField = ({
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string>()
+  // Announced once the viewer has moved it, not on load.
+  const [focalMoved, setFocalMoved] = useState(false)
+  const beginUpload = use(BeginUploadContext)
   const drawerSlug = useDrawerSlug('git-pages-media')
   const { closeModal, openModal } = useModal()
   // The form locks its fields while an action runs.
@@ -94,14 +100,14 @@ export const ImageField = ({
 
   /**
    * Returns how to store an image that takes a while to arrive. Payload mounts a moved row's
-   * fields anew at their new path, so the field is looked up again then; with its row gone, the
-   * image is dropped.
+   * fields anew at their new path, so the field is looked up again then; with its row gone, or
+   * the form replaced, the image is dropped.
    */
-  const storeLater = (): ((next: Pick<ImageValue, 'height' | 'src' | 'width'>) => void) => {
+  const storeLater = (isWanted: () => boolean): StoreImage => {
     const address = addressOf(getFields(), path)
     return (next) => {
       const currentPath = pathOf(getFields(), address)
-      if (currentPath === null) {
+      if (currentPath === null || !isWanted()) {
         return
       }
       const image: ImageValue = { alt: '', focalX: null, focalY: null, ...next }
@@ -110,25 +116,26 @@ export const ImageField = ({
     }
   }
 
-  const run = async (action: () => Promise<void>): Promise<void> => {
+  const run = async (action: (store: StoreImage) => Promise<void>): Promise<void> => {
     setBusy(true)
     setFailure(undefined)
+    const pending = beginUpload()
     try {
-      await action()
+      await action(storeLater(pending.isWanted))
     } catch {
       setFailure(t('uploadFailed'))
     } finally {
+      pending.done()
       setBusy(false)
     }
   }
 
   const upload = (file: File): Promise<void> =>
-    run(async () => {
+    run(async (store) => {
       if (file.size > maxBytes) {
         setFailure(t('imageTooLarge', { mb: megabytes(maxBytes) }))
         return
       }
-      const store = storeLater()
       const result = await request<{ height?: number; src?: string; width?: number }>(
         urls.media(),
         {
@@ -151,9 +158,8 @@ export const ImageField = ({
 
   const choose = (file: string): Promise<void> => {
     closeModal(drawerSlug)
-    return run(async () => {
+    return run(async (store) => {
       const src = `${publicPath}/${file}`
-      const store = storeLater()
       store({ ...(await sizeOf(mediaUrl(src))), src })
     })
   }
@@ -164,6 +170,7 @@ export const ImageField = ({
       return
     }
     const box = event.currentTarget.getBoundingClientRect()
+    setFocalMoved(true)
     setValue({
       ...value,
       focalX: percentOf((event.clientX - box.left) / box.width),
@@ -178,6 +185,7 @@ export const ImageField = ({
     }
     event.preventDefault()
     const step = event.shiftKey ? FOCAL_LEAP : FOCAL_STEP
+    setFocalMoved(true)
     setValue({
       ...value,
       focalX: clampPercent((value.focalX ?? 50) + direction[0] * step),
@@ -231,6 +239,12 @@ export const ImageField = ({
                 />
               )}
             </button>
+            <output className="pb-visually-hidden">
+              {focalMoved &&
+                value.focalX != null &&
+                value.focalY != null &&
+                t('focalPosition', { x: value.focalX, y: value.focalY })}
+            </output>
           </div>
         ) : (
           <button

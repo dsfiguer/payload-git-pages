@@ -171,7 +171,8 @@ export const LinkUrlField = ({
                   </div>
                   {entries.map(({ index, target }) => (
                     <div
-                      aria-selected={target.url === url}
+                      aria-current={target.url === url}
+                      aria-selected={index === activeIndex}
                       className="pb-link-url__option"
                       data-active={index === activeIndex}
                       id={optionId(index)}
