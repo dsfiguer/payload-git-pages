@@ -191,7 +191,7 @@ To add a section type, add it to `sections`, to a page's `sections` and to `comp
 
 | Payload | Database                    |
 | ------- | --------------------------- |
-| 3.96.0  | SQLite, MongoDB, PostgreSQL |
+| 3.97.0  | SQLite, MongoDB, PostgreSQL |
 | 3.90.0  | SQLite                      |
 | 3.83.0  | SQLite                      |
 | 3.73.0  | SQLite                      |
