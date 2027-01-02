@@ -2,7 +2,6 @@ import { TOKEN_PATTERN } from '../shared/constants.js'
 import { kindOf } from '../shared/objects.js'
 import {
   describe,
-  expectNonEmptyString,
   expectObject,
   optionError,
   rejectUnknownKeys,
@@ -73,7 +72,7 @@ export const resolveGitHub = (github: GitHubOptions | undefined): null | Resolve
     dir = '',
     repo,
     skipCi = defaults.skipCi,
-    token,
+    token: givenToken,
   } = github
   if (author !== undefined && typeof author !== 'function') {
     throw optionError(
@@ -95,6 +94,9 @@ export const resolveGitHub = (github: GitHubOptions | undefined): null | Resolve
   // saves nothing. Neither needs the token.
   const needsToken = Boolean(process.env.NODE_ENV) && process.env.NODE_ENV !== 'development'
   const tokenFix = 'Pass a token with Contents read and write on the repo.'
+  // An environment variable that is not set gives undefined or ''. The site still starts: the admin
+  // is view-only until there is a token.
+  const token = givenToken ?? ''
   if (needsToken && typeof token !== 'function') {
     if (typeof token !== 'string') {
       throw optionError(
@@ -103,8 +105,7 @@ export const resolveGitHub = (github: GitHubOptions | undefined): null | Resolve
         tokenFix,
       )
     }
-    expectNonEmptyString('github.token', token, tokenFix)
-    if (!TOKEN_PATTERN.test(token)) {
+    if (token.trim() !== '' && !TOKEN_PATTERN.test(token)) {
       throw optionError(
         'github.token',
         'the token has spaces, line breaks or other characters a token never has',

@@ -11,6 +11,7 @@ import type { PageStatus } from '../shared/status.js'
 import { type GitPagesT, STATUS_KEYS } from '../translations.js'
 import type { DocumentKind } from '../types.js'
 import { WhenText } from './editorText.js'
+import { GitHubNotice } from './GitHubNotice.js'
 import { navTextFor } from './navText.js'
 import { AdminShell, noticeOrThrow, type ShellContext } from './shell.js'
 
@@ -115,6 +116,7 @@ const Content = async ({
   } catch (error) {
     return noticeOrThrow(error, t)
   }
+  const githubProblem = deps.githubProblem()
   const unpublished = [...pages, ...globals].filter(({ status }) => status !== 'published').length
   const urls = createAdminUrls(req.payload.config.routes.admin)
   const title = navTextFor(options.admin.label, req.i18n.language)
@@ -128,14 +130,18 @@ const Content = async ({
               <h1 className="list-header__title">{title}</h1>
             </div>
           </div>
-          <div className="list-header__after-header-content">
-            <p className="collection-list__sub-header">
-              {unpublished === 0
-                ? t('everythingPublished')
-                : t('pagesUnpublished', { count: unpublished })}
-            </p>
-          </div>
+          {/* The server's copy cannot tell what is unpublished on GitHub now. */}
+          {!githubProblem && (
+            <div className="list-header__after-header-content">
+              <p className="collection-list__sub-header">
+                {unpublished === 0
+                  ? t('everythingPublished')
+                  : t('pagesUnpublished', { count: unpublished })}
+              </p>
+            </div>
+          )}
         </header>
+        {githubProblem && <GitHubNotice problem={githubProblem} />}
         <div className="collection-list__tables">
           <ItemsTable heading={t('page')} items={pages} kind="page" t={t} urls={urls} />
           {globals.length > 0 && (

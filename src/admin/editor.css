@@ -380,11 +380,17 @@
   /* Our own warning colors: Banner's type="warning" needs Payload 3.81+. */
   background: var(--theme-warning-100);
   color: var(--theme-warning-800);
+}
+/* Payload wraps a banner's children in one element, so the row is laid out there. */
+.pb-banner .banner__content {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--base);
+  gap: calc(var(--base) / 2) var(--base);
   justify-content: space-between;
+}
+.pb-banner .banner__content > span:first-child {
+  flex: 1 1 calc(var(--base) * 15);
 }
 .pb-banner__actions {
   display: flex;

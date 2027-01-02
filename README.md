@@ -172,7 +172,7 @@ To add a section type, add it to `sections`, to a page's `sections` and to `comp
 | `github.dir`          | `string`                                                       | repo root                                           | Site folder inside the repo, for monorepos.                                                                                                                                                                                                                                                                              |
 | `github.repo`         | `string`                                                       | required with `github`                              | The repo as `owner/name`. Setting `github` saves pages and images as commits instead of local files, except under `next dev`.                                                                                                                                                                                            |
 | `github.skipCi`       | `boolean`                                                      | `true`                                              | Starts the message of commits that change nothing on the site, such as drafts, with `[skip ci]`.                                                                                                                                                                                                                         |
-| `github.token`        | `string \| (() => string \| Promise<string>)`                  | required with `github`                              | A token with Contents read and write on the repo, or a function that returns one, such as for a GitHub App installation token. The function runs once per request to the plugin and once per publish-due run. It caches and refreshes the token itself.                                                                  |
+| `github.token`        | `string \| (() => string \| undefined \| Promise<string \| undefined>)` | no token: the admin is view-only                    | A token with Contents read and write on the repo, or a function that returns one, such as for a GitHub App installation token. The function runs once per request to the plugin and once per publish-due run. It caches and refreshes the token itself. Without a token the site still starts: see [Run without a GitHub token](#run-without-a-github-token). |
 | `globals`             | `GlobalDefinition[]`                                           | none                                                | Site-wide content such as menus and footers: `{ slug, label, sections, previewPage?, reorder? }`. `previewPage` is the page that shows the global in the preview, by default the first page. `reorder` works as on a page. Slugs are unique across pages and globals.                                                    |
 | `globalsDir`          | `string`                                                       | `'content/globals'`                                 | Global files, relative to the root.                                                                                                                                                                                                                                                                                      |
 | `media.dir`           | `string`                                                       | `'public/content-media'`                            | Uploaded images, relative to the root.                                                                                                                                                                                                                                                                                   |
@@ -570,6 +570,21 @@ To schedule a change, an editor chooses "Publish…", then "Later" and a time.
 
 Under `next dev` the plugin saves local files even with `github` set, so `token` may be empty and nothing is written to the live branch. `schedule.secret` is still required. Commit and push the published files and uploaded images yourself. New drafts stay on your machine, as in [How drafts stay out of git](#how-drafts-stay-out-of-git). To try commits to GitHub on your machine, run a production build with `next build` and `next start`.
 
+### Run without a GitHub token
+
+With `github` set and no token, or with a token GitHub refuses, the site starts and the admin is view-only. It shows the content files on the server, which can be older than the ones on GitHub.
+
+| Still works                                   | Off until GitHub is connected            |
+| --------------------------------------------- | ---------------------------------------- |
+| The page list and each page's fields          | Save draft, Discard draft                |
+| Live preview and the saved-draft view         | Publish, Schedule, Unschedule            |
+| Images already in the media folder            | Image uploads                            |
+| Versions, if the server has the repo's `.git` | Restoring a version, and publish-due     |
+
+A notice above the list and the editor says what is missing. After you set the token, restart the server if it reads the token from an environment variable, then choose "Check again".
+
+Nothing is saved to the server instead, because the next deploy would drop it. To edit without a token, run `next dev`, which saves local files.
+
 ### Use a GitHub App installation token
 
 Give the App Contents read and write permission on the repo. Then pass a function as `github.token`, inside `github`:
@@ -580,7 +595,7 @@ token: () => getInstallationToken(),
 
 `getInstallationToken` is your own code. The plugin calls it once per request to the plugin and once per publish-due run, and sends the token it returns. The plugin keeps no copy, so the function caches the installation token and fetches a new one before it expires.
 
-If the function throws or returns an empty value, the request fails with `GitHub refused the token`. The server log has the cause. The token itself is never logged.
+If the function throws, the admin is view-only and says `GitHub refused the token`. If it returns an empty value, there is no token, and the admin is view-only too. The server log has the cause. The token itself is never logged.
 
 ### Use GitHub Enterprise Server
 
@@ -750,9 +765,13 @@ Globals have no SEO tab. SEO values that were saved before stay in the file.
 
 If the folder is in the deploy but in another place, set `rootDir` to the folder that contains `content`. Before the first publish, default content is expected.
 
-### `GitHub refused the token. Check that it can read and write <repo>.`
+### `GitHub is not connected, so you can view the content but not change it.`
 
-Give the token Contents read and write access to the repo in `github.repo`. With a token function, the same message appears when the function throws or returns an empty value; the server log has the cause. `next start` uses GitHub on your machine too. To edit without a token, run `next dev`.
+`github` is set and `github.token` is empty. Set a token with Contents read and write access to the repo in `github.repo`, as in [Run without a GitHub token](#run-without-a-github-token). Requests that save, such as publish-due, answer `GitHub is not connected, so nothing can be saved.` `next start` uses GitHub on your machine too. To edit without a token, run `next dev`.
+
+### `GitHub refused the token, so you can view the content but not change it.`
+
+The token is wrong, has expired, or lacks access. Give it Contents read and write access to the repo in `github.repo`. With a token function, the same message appears when the function throws; the server log has the cause. Requests that save answer `GitHub refused the token. Check that it can read and write <repo>.`
 
 ### `GitHub's rules for branch <branch> refused the commit. Let the token bypass them, or set github.branch to a branch without them.`
 

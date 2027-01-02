@@ -6,6 +6,10 @@
   color: var(--theme-elevation-500);
 }
 
+.git-pages-list .pb-github-notice {
+  margin-bottom: var(--base);
+}
+
 .git-pages-list__section {
   margin-top: calc(var(--base) * 2);
 }

@@ -46,8 +46,8 @@ export type AfterPublishArgs = {
 
 export type AfterPublishFunction = (args: AfterPublishArgs) => Promise<void> | void
 
-/** A GitHub token, or a function that returns one. */
-export type GitHubTokenOption = (() => Promise<string> | string) | string
+/** A GitHub token, or a function that returns one; nothing or an empty value means there is none. */
+export type GitHubTokenOption = (() => Promise<string | undefined> | string | undefined) | string
 
 export type GitHubOptions = {
   /**
@@ -75,10 +75,10 @@ export type GitHubOptions = {
    * A token with Contents read and write on the repo, or a function that returns one (GitHub App
    * installation tokens). The function runs once per request to the plugin and once per
    * publish-due run; it caches and refreshes the token itself. A token is visible ASCII without
-   * spaces or line breaks. One that throws or returns an empty or malformed value fails the
-   * request with a `github-auth` error.
+   * spaces or line breaks. Without a token, or with one GitHub refuses, the admin is view-only: it
+   * shows the content files on the server, and everything that saves is off. Defaults to no token.
    */
-  token: GitHubTokenOption
+  token?: GitHubTokenOption
 }
 
 export type HooksOptions = {

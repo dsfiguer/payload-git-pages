@@ -89,6 +89,7 @@ const guarded =
         },
         deps: createPageDeps(runtime, req.payload, {
           hookRequest: req,
+          reading: actions.every((action) => action === 'read'),
           validationRequest: req,
         }),
         page,

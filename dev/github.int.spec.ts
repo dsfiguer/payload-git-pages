@@ -143,29 +143,26 @@ test('tries again when the branch moved during the commit', async () => {
 test.each([
   [0, [125, 250]],
   [0.5, [187.5, 375]],
-])(
-  'waits longer before each new try, by a random amount (random %d)',
-  async (random, delays) => {
-    const spy = vi.spyOn(Math, 'random').mockReturnValue(random)
-    onTestFinished(() => spy.mockRestore())
-    const waits: number[] = []
-    const { sent, storage } = fakeGitHub(
-      {
-        'PATCH /git/refs/heads/release/site': () =>
-          json({ message: 'Update is not a fast forward' }, 422),
-      },
-      (milliseconds) => {
-        waits.push(milliseconds)
-        return Promise.resolve()
-      },
-    )
+])('waits longer before each new try, by a random amount (random %d)', async (random, delays) => {
+  const spy = vi.spyOn(Math, 'random').mockReturnValue(random)
+  onTestFinished(() => spy.mockRestore())
+  const waits: number[] = []
+  const { sent, storage } = fakeGitHub(
+    {
+      'PATCH /git/refs/heads/release/site': () =>
+        json({ message: 'Update is not a fast forward' }, 422),
+    },
+    (milliseconds) => {
+      waits.push(milliseconds)
+      return Promise.resolve()
+    },
+  )
 
-    await expect(storage.commit(change)).rejects.toMatchObject({ code: 'branch-busy' })
-    expect(sent('PATCH', '/git/refs/heads/release/site')).toHaveLength(3)
-    // Between the three tries only: nothing to wait for after the last.
-    expect(waits).toEqual(delays)
-  },
-)
+  await expect(storage.commit(change)).rejects.toMatchObject({ code: 'branch-busy' })
+  expect(sent('PATCH', '/git/refs/heads/release/site')).toHaveLength(3)
+  // Between the three tries only: nothing to wait for after the last.
+  expect(waits).toEqual(delays)
+})
 
 test.each([
   [422, 'Protected branch update failed for refs/heads/release/site.'],
@@ -257,18 +254,15 @@ test.each([
 test.each([
   ['the connection drops', dropped],
   ['GitHub answers 502', serverError],
-])(
-  'an applied ref update with a later commit on top is a success when %s',
-  async (_, answer) => {
-    const { sent, storage } = unansweredUpdate('later-sha', answer, {
-      'GET /compare/commit-sha...later-sha': compared('ahead'),
-    })
+])('an applied ref update with a later commit on top is a success when %s', async (_, answer) => {
+  const { sent, storage } = unansweredUpdate('later-sha', answer, {
+    'GET /compare/commit-sha...later-sha': compared('ahead'),
+  })
 
-    await expect(storage.commit(change)).resolves.toBe('commit-sha')
-    expect(sent('POST', '/git/commits')).toHaveLength(1)
-    expect(sent('PATCH', '/git/refs/heads/release/site')).toHaveLength(1)
-  },
-)
+  await expect(storage.commit(change)).resolves.toBe('commit-sha')
+  expect(sent('POST', '/git/commits')).toHaveLength(1)
+  expect(sent('PATCH', '/git/refs/heads/release/site')).toHaveLength(1)
+})
 
 test.each([
   ['the branch did not move', null, {}],
@@ -485,12 +479,22 @@ test('a token function gives the token it returns at each request, never an olde
   expect(requests.at(-1)?.bearer).toBe('Bearer ghs_second')
 })
 
+test.each([undefined, '', '   '])(
+  'a token function that returns %j fails with github-token-missing and asks GitHub nothing',
+  async (empty) => {
+    const { requests, storage } = recordingStorage(() => empty)
+
+    await expect(storage.forRequest?.().read('a.json')).rejects.toMatchObject({
+      code: 'github-token-missing',
+    })
+    expect(requests).toEqual([])
+  },
+)
+
 const secretToken = 'ghs_secret-value-123'
 
 test.each([
   ['throws', () => Promise.reject(new Error('vault is down')), 'vault is down'],
-  ['returns nothing', () => '', 'github.token gave an empty value'],
-  ['returns spaces', () => '   ', 'github.token gave an empty value'],
   ['returns a line break', () => `${secretToken}\nX-Evil: 1`, 'a token never has'],
   ['returns a carriage return', () => `${secretToken}\r`, 'a token never has'],
   ['returns a NUL', () => `${secretToken}\0`, 'a token never has'],
@@ -771,7 +775,7 @@ test('publish-due on GitHub publishes all due pages in one commit', async () => 
     localization: false,
     options,
     storage,
-    } as unknown as Parameters<typeof publishDue>[0]
+  } as unknown as Parameters<typeof publishDue>[0]
 
   expect(await publishDue(deps, new Date())).toMatchObject({ published: ['about', 'home'] })
   expect(sent('POST', '/git/commits')).toHaveLength(1)

@@ -1,4 +1,4 @@
-import { GitPagesError } from '../errors.js'
+import { GitPagesError, isGitPagesError } from '../errors.js'
 import { isPlainFilename } from '../shared/layout.js'
 import { contentNameOf } from '../storage/contentName.js'
 import type { Actor, PageDeps } from './deps.js'
@@ -107,7 +107,7 @@ export const uploadImage = async (
       })
     } catch (error) {
       // A concurrent upload of the same image wrote the same bytes.
-      if (!(error instanceof GitPagesError && error.code === 'stale')) {
+      if (!(isGitPagesError(error) && error.code === 'stale')) {
         throw error
       }
     }

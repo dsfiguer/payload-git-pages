@@ -133,6 +133,11 @@ export const gitPages =
         ? config.onInit
         : async (payload) => {
             await config.onInit?.(payload)
+            if (options.github?.token === '' && process.env.NODE_ENV === 'production') {
+              payload.logger.warn(
+                '[@dsfiguer/payload-git-pages] github.token is not set. The admin is view-only and shows the content files on this server. Set a token with Contents read and write on the repo to save and publish.',
+              )
+            }
             runtime.engineFor(payload)
           },
     }

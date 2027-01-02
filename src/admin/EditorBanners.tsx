@@ -4,19 +4,22 @@ import { Banner, Button } from '@payloadcms/ui'
 import React from 'react'
 
 import type { PageState } from '../pages/queries.js'
+import type { GitHubProblem } from '../storage/readable.js'
 import type { GitPagesKey } from '../translations.js'
 import { DateText, useT, WhenText, withNodes } from './editorText.js'
+import { GitHubNotice } from './GitHubNotice.js'
 
 /** The version loaded into the form; `date` is null when it is not among the newest commits. */
 export type RestoredVersion = { date: null | string; id: string }
 
 /**
- * The notices above the controls: why the page is read-only, a restored version, the draft,
- * unreadable files, orphans.
+ * The notices above the controls: GitHub cannot be used, why the page is read-only, a restored
+ * version, the draft, unreadable files, orphans.
  */
 export function EditorBanners({
   busy,
   canPublish,
+  githubProblem,
   onCancelRestore,
   onDiscard,
   onUnschedule,
@@ -27,6 +30,8 @@ export function EditorBanners({
 }: {
   busy: boolean
   canPublish: boolean
+  /** Why GitHub cannot be used, so nothing can be saved; null when it can. */
+  githubProblem: GitHubProblem | null
   onCancelRestore: () => void
   onDiscard: () => void
   onUnschedule: () => void
@@ -39,9 +44,11 @@ export function EditorBanners({
   const t = useT()
   const { draft } = state
   // Discarding takes the same access as saving.
-  const canDiscard = readOnlyReason === null
+  const canDiscard = readOnlyReason === null && githubProblem === null
   return (
     <>
+      {githubProblem && <GitHubNotice problem={githubProblem} />}
+
       {readOnlyReason && (
         <Banner className="pb-banner">
           <span>{t(readOnlyReason)}</span>
@@ -91,7 +98,7 @@ export function EditorBanners({
             {scheduleEnabled && draft.publishAt && (
               <Button
                 buttonStyle="secondary"
-                disabled={busy || !canPublish}
+                disabled={busy || !canPublish || githubProblem !== null}
                 margin={false}
                 onClick={onUnschedule}
                 size="small"

@@ -10,6 +10,7 @@ import { DateText, EyeIcon, StatusText, useT } from './editorText.js'
 export function EditorControls({
   canSaveDraft,
   canStartPublish,
+  githubOff,
   onPublish,
   onSaveDraft,
   onTogglePreview,
@@ -21,6 +22,8 @@ export function EditorControls({
 }: {
   canSaveDraft: boolean
   canStartPublish: boolean
+  /** GitHub cannot be used, which is why both buttons are off. */
+  githubOff: boolean
   onPublish: () => void
   onSaveDraft: () => void
   onTogglePreview: () => void
@@ -92,11 +95,17 @@ export function EditorControls({
           disabled={!canSaveDraft}
           onClick={onSaveDraft}
           size="medium"
-          tooltip={t('saveDraftTooltip')}
+          tooltip={t(githubOff ? 'githubOffTooltip' : 'saveDraftTooltip')}
         >
           {t('saveDraft')}
         </Button>
-        <Button disabled={!canStartPublish} onClick={onPublish} ref={publishButton} size="medium">
+        <Button
+          disabled={!canStartPublish}
+          onClick={onPublish}
+          ref={publishButton}
+          size="medium"
+          tooltip={githubOff ? t('githubOffTooltip') : undefined}
+        >
           {t('publish')}
         </Button>
       </div>

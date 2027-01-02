@@ -17,6 +17,8 @@ export const gitPagesEn = {
   errorForbidden: 'You are not allowed to do this.',
   errorGithubAuth: 'GitHub refused the token. Check that it can read and write {{repo}}.',
   errorGithubNotFound: "GitHub can't find {{repo}} or branch {{branch}}.",
+  errorGithubTokenMissing:
+    'GitHub is not connected, so nothing can be saved. Set github.token in the plugin options.',
   errorInvalid: 'The page has errors: {{summary}}',
   errorLfsTracked:
     "The repo stores {{path}} with Git LFS, which this plugin can't write. Remove the LFS rule for {{dir}} in .gitattributes.",
@@ -92,6 +94,15 @@ export const gitPagesEn = {
     'Set the focal point: click the part of the image to keep in view, or use the arrow keys',
   focalPointTitle: 'Click or use the arrow keys to set the focal point',
   focalPosition: 'Focal point: {{x}}% from the left, {{y}}% from the top.',
+  githubCopy: 'This is the copy on this server. It can be older than the one on GitHub.',
+  githubMissing: 'GitHub is not connected, so you can view the content but not change it.',
+  githubMissingFix:
+    'To save, publish or upload images, ask whoever runs this site to set a GitHub token (github.token).',
+  githubOffTooltip: 'Off until GitHub is connected',
+  githubRefused: 'GitHub refused the token, so you can view the content but not change it.',
+  githubRefusedFix:
+    'Ask whoever runs this site to check that the token is valid and can read and write {{repo}}.',
+  githubStillOff: 'Still not connected to GitHub.',
   height: 'Height',
   hiddenSectionErrors: 'These errors are in sections the site does not show: {{sections}}.',
   hiddenSections:
@@ -226,6 +237,8 @@ export const gitPagesEn = {
     'This site is not in a Git repo, so it has no versions. Create a repo, then commit {{file}}. Each commit of that file is a version.',
   versionsNotCommitted:
     'No versions yet. Each commit of {{file}} is a version. After you publish, commit that file.',
+  versionsNotConnected:
+    'This server has no history of {{file}}. Its versions show here once GitHub is connected.',
   versionsNotPublished: 'No versions yet. Publishing creates the first one.',
   versionsUncommitted:
     'The latest changes are not committed, so they are not a version yet. Commit {{file}} to add them.',

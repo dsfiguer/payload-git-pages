@@ -136,9 +136,9 @@ export const createGitHubStorage = (options: GitHubStorageOptions): StoragePort 
     }
     if (typeof resolved !== 'string' || resolved.trim() === '') {
       throw new GitPagesError(
-        'github-auth',
-        { repo },
-        { cause: new Error('github.token gave an empty value') },
+        'github-token-missing',
+        {},
+        { cause: new Error('github.token is empty') },
       )
     }
     // The cause never holds the token: fetch quotes header values in its errors, and this is logged.

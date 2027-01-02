@@ -20,9 +20,10 @@ export type LoadDraftArgs = {
  * The raw JSON of the saved draft of a page or global, to pass to `getPage` or `getGlobal`; null
  * when there is no readable draft, no Payload user in `headers`, or the user fails the plugin's
  * admin gate or `read` access for the document. Read through the plugin's storage, so on a GitHub
- * site it comes from GitHub. The site reads live files itself and calls this only for a draft
- * view. Storage errors (GitHub rate limit, auth, upstream) are thrown, not answered with null,
- * since showing the live page silently would mislead the editor. For dynamic rendering only: the answer depends on the visitor, so it must not be cached
+ * site it comes from GitHub, or without a usable token from the drafts deployed with the site. The
+ * site reads live files itself and calls this only for a draft view. Other storage errors (GitHub
+ * rate limit, upstream) are thrown, not answered with null, since showing the live page silently
+ * would mislead the editor. For dynamic rendering only: the answer depends on the visitor, so it must not be cached
  * or shared.
  */
 export const loadDraft = async ({
@@ -52,6 +53,6 @@ export const loadDraft = async ({
   if (!(await canAccess(runtime.options, accessArgs('read', page, req)))) {
     return null
   }
-  const stored = await readDraft(createPageDeps(runtime, payload), page)
+  const stored = await readDraft(createPageDeps(runtime, payload, { reading: true }), page)
   return stored.file ? stored.file.content : null
 }

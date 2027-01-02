@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 
 import type { Endpoint } from 'payload'
 
-import { GitPagesError } from '../errors.js'
+import { GitPagesError, isGitPagesError } from '../errors.js'
 import { createPageDeps } from '../pages/deps.js'
 import { publishDue } from '../pages/scheduler.js'
 import { endpointPaths } from '../shared/routes.js'
@@ -42,7 +42,7 @@ export const cronEndpoints = (): Endpoint[] =>
             ),
           )
         } catch (error) {
-          if (error instanceof GitPagesError && error.code === 'stale') {
+          if (isGitPagesError(error) && error.code === 'stale') {
             // The usual message says "since you opened it", which means nothing to a scheduler.
             return Response.json(
               {

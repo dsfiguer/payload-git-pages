@@ -100,9 +100,9 @@ test.each([
     '[@dsfiguer/payload-git-pages] schedule.secret: expected a string, received undefined. Generate one with openssl rand -hex 32.',
   ],
   [
-    'a GitHub token that is not set',
-    { github: { repo: 'acme/site', token: undefined } },
-    '[@dsfiguer/payload-git-pages] github.token: expected a string or a function, received undefined. Pass a token with Contents read and write on the repo.',
+    'a GitHub token that is not a string',
+    { github: { repo: 'acme/site', token: 42 } },
+    '[@dsfiguer/payload-git-pages] github.token: expected a string or a function, received number. Pass a token with Contents read and write on the repo.',
   ],
   [
     'a GitHub token with a line break, without printing it',
@@ -239,20 +239,19 @@ test('under next dev, a mistake in the other github options is still reported', 
   )
 })
 
-test('a missing token is accepted without NODE_ENV, as in the payload CLI, and refused in production', async () => {
-  const github = { repo: 'acme/site', token: undefined }
-  onTestFinished(() => {
-    vi.unstubAllEnvs()
-  })
+test.each([undefined, ''])(
+  'a production site starts with GitHub storage while its token is %j',
+  async (token) => {
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    vi.stubEnv('NODE_ENV', 'production')
 
-  vi.stubEnv('NODE_ENV', undefined)
-  await expect(build({ github })).resolves.toBeDefined()
+    const config = await build({ github: { repo: 'acme/site', token } })
 
-  vi.stubEnv('NODE_ENV', 'production')
-  await expect(build({ github })).rejects.toThrow(
-    '[@dsfiguer/payload-git-pages] github.token: expected a string or a function, received undefined. Pass a token with Contents read and write on the repo.',
-  )
-})
+    expect(getRuntime(config).storage.kind).toBe('github')
+  },
+)
 
 const githubOptions = (): Record<string, unknown> => ({
   github: {

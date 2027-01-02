@@ -18,6 +18,8 @@ import { temporaryDirectory } from './helpers/temporaryDirectory.js'
 const rootDir = path.join(temporaryDirectory, 'load-site')
 const liveFile = path.join(rootDir, 'content/pages/home.json')
 
+const scheduleSecret = 'load-schedule-secret'
+
 const options: GitPagesOptions = {
   pages: [{ slug: 'home', label: 'Home', sections: [{ id: 'hero', type: 'hero' }] }],
   rootDir,
@@ -36,6 +38,8 @@ const config = buildConfig({
   secret: 'test-secret',
   telemetry: false,
 })
+
+const draftFile = path.join(rootDir, 'content/pages/_drafts/home.json')
 
 let payload: Payload
 let token: string
@@ -93,7 +97,11 @@ afterAll(async () => {
 })
 
 /** Swaps in the runtime of a config with `github` for this test; returns the URLs it requests. */
-const withGitHub = (github: NonNullable<GitPagesOptions['github']>): string[] => {
+const withGitHub = (
+  github: NonNullable<GitPagesOptions['github']>,
+  answer: (url: string) => Response = () =>
+    Response.json({ message: 'Not Found' }, { status: 404 }),
+): string[] => {
   const requests: string[] = []
   const runtime = getRuntime(payload.config)
   const local = { ...runtime }
@@ -102,10 +110,11 @@ const withGitHub = (github: NonNullable<GitPagesOptions['github']>): string[] =>
   })
   Object.assign(
     runtime,
-    createRuntime(resolveOptions({ ...options, github }), {
+    createRuntime(resolveOptions({ ...options, github, schedule: { secret: scheduleSecret } }), {
       fetch: (input) => {
-        requests.push(input instanceof Request ? input.url : String(input))
-        return Promise.resolve(Response.json({ message: 'Not Found' }, { status: 404 }))
+        const url = input instanceof Request ? input.url : String(input)
+        requests.push(url)
+        return Promise.resolve(answer(url))
       },
     }),
   )
@@ -178,4 +187,165 @@ test('draftHeaders shows the draft to an admin and the live page to a visitor', 
     draftShown: false,
     heading: 'Live heading',
   })
+})
+
+const draftWith = (draftHeading: string): string =>
+  JSON.stringify({
+    author: null,
+    base: null,
+    blocked: null,
+    by: 'Ana',
+    content: { sections: { hero: { heading: draftHeading } }, seo: {} },
+    note: '',
+    publishAt: '2000-01-01T00:00:00.000Z',
+    scheduledBy: null,
+  })
+
+const writeDraft = async (text: string): Promise<void> => {
+  await fs.mkdir(path.dirname(draftFile), { recursive: true })
+  await fs.writeFile(draftFile, text)
+}
+
+const asAdmin = async (
+  method: 'GET' | 'POST',
+  route: string,
+  body?: unknown,
+  authorization = `JWT ${token}`,
+): Promise<{ body: unknown; status: number }> => {
+  const response = await send(route, {
+    headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+    method,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+  return { body: await response.json(), status: response.status }
+}
+
+const badCredentials = (): Response =>
+  Response.json({ message: 'Bad credentials' }, { status: 401 })
+
+const unusableTokens = [
+  { code: 'github-token-missing', state: 'no token', status: 503, tokenOption: () => undefined },
+  { code: 'github-auth', state: 'a refused token', status: 502, tokenOption: () => 'expired' },
+]
+
+test.each(unusableTokens)(
+  'with $state, the list, the page, its versions and its draft come from the files on the server',
+  async ({ tokenOption }) => {
+    await writeDraft(draftWith('Draft heading'))
+    withGitHub({ dir: 'site', repo: 'acme/site', token: tokenOption }, badCredentials)
+
+    expect(await asAdmin('GET', '/pages')).toMatchObject({
+      body: { pages: [{ label: 'Home', slug: 'home' }] },
+      status: 200,
+    })
+    expect(await asAdmin('GET', '/pages/home')).toMatchObject({
+      body: {
+        content: { sections: { hero: { heading: 'Draft heading' } } },
+        published: { sections: { hero: { heading: 'Live heading' } } },
+        uncommitted: false,
+      },
+      status: 200,
+    })
+    expect(await asAdmin('GET', '/pages/home/versions')).toMatchObject({
+      body: { emptyReason: 'not-connected', versions: [] },
+      status: 200,
+    })
+    expect(await heading({ draftHeaders: new Headers({ Authorization: `JWT ${token}` }) })).toEqual(
+      { draftShown: true, heading: 'Draft heading' },
+    )
+  },
+)
+
+test.each(unusableTokens)(
+  'with $state, every action that saves is refused and the files on the server stay as they are',
+  async ({ code, status, tokenOption }) => {
+    const draft = draftWith('Draft heading')
+    await writeDraft(draft)
+    withGitHub({ repo: 'acme/site', token: tokenOption }, badCredentials)
+    const { body } = await asAdmin('GET', '/pages/home')
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the endpoint answers a JSON object
+    const { draftSha, sha } = body as Record<string, unknown>
+    const input = {
+      data: { sections: { hero: { heading: 'Changed' } }, seo: {} },
+      expectedDraftSha: draftSha,
+      expectedSha: sha,
+      publishAt: '2999-01-01T00:00:00.000Z',
+    }
+
+    const answers: Record<string, unknown> = {
+      'publish-due': await asAdmin('POST', '/publish-due', {}, `Bearer ${scheduleSecret}`),
+    }
+    const actions = ['draft', 'draft/discard', 'publish', 'schedule', 'unschedule']
+    for (const action of actions) {
+      answers[action] = await asAdmin('POST', `/pages/home/${action}`, input)
+    }
+    const refused = { body: { code }, status }
+    expect(answers).toMatchObject(
+      Object.fromEntries(['publish-due', ...actions].map((action) => [action, refused])),
+    )
+    expect(await fs.readFile(liveFile, 'utf8')).toBe(pageWith('Live heading'))
+    expect(await fs.readFile(draftFile, 'utf8')).toBe(draft)
+  },
+)
+
+test('once there is a token, the page comes from GitHub again', async () => {
+  let current: string | undefined
+  withGitHub({ repo: 'acme/site', token: () => current }, (url) =>
+    url.includes('/contents/content/pages/home.json')
+      ? Response.json({
+          type: 'file',
+          content: btoa(pageWith('GitHub heading')),
+          encoding: 'base64',
+          sha: 'github-sha',
+        })
+      : url.includes('/git/ref/heads/main')
+        ? Response.json({ object: { sha: 'head-sha' } })
+        : Response.json({ message: 'Not Found' }, { status: 404 }),
+  )
+  const shown = { content: { sections: { hero: { heading: 'Live heading' } } } }
+  expect((await asAdmin('GET', '/pages/home')).body).toMatchObject(shown)
+
+  current = 'ghp_new'
+
+  expect((await asAdmin('GET', '/pages/home')).body).toMatchObject({
+    content: { sections: { hero: { heading: 'GitHub heading' } } },
+    sha: 'github-sha',
+  })
+})
+
+test("another GitHub failure is reported, not hidden behind the server's copy", async () => {
+  withGitHub({ repo: 'acme/site', token: 'token' }, () =>
+    Response.json({ message: 'Server Error' }, { status: 500 }),
+  )
+
+  expect(await asAdmin('GET', '/pages/home')).toMatchObject({
+    body: { code: 'upstream' },
+    status: 502,
+  })
+})
+
+test("a storage error from the build's other copy of the plugin still shows the server's files", async () => {
+  vi.resetModules()
+  const otherCopy = await import('../src/errors.js')
+  const error = new otherCopy.GitPagesError('github-token-missing')
+  const failing = (): Promise<never> => Promise.reject(error)
+  withGitHub({ repo: 'acme/site', token: 'token' })
+  const runtime = getRuntime(payload.config)
+  runtime.storage = {
+    commit: failing,
+    historyProblem: failing,
+    kind: 'github',
+    list: failing,
+    log: failing,
+    read: failing,
+    uncommitted: failing,
+  }
+
+  expect(await asAdmin('GET', '/pages/home')).toMatchObject({
+    body: { content: { sections: { hero: { heading: 'Live heading' } } } },
+    status: 200,
+  })
+  expect(
+    await asAdmin('POST', '/pages/home/draft/discard', { expectedDraftSha: null }),
+  ).toMatchObject({ body: { code: 'github-token-missing' }, status: 503 })
 })

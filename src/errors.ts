@@ -11,6 +11,7 @@ export type ErrorCode =
   | 'forbidden'
   | 'github-auth'
   | 'github-not-found'
+  | 'github-token-missing'
   | 'invalid'
   | 'lfs-tracked'
   | 'not-found'
@@ -49,6 +50,7 @@ const errorTable: Record<ErrorCode, { i18nKey: ErrorKey; status: number }> = {
   forbidden: { i18nKey: 'errorForbidden', status: 403 },
   'github-auth': { i18nKey: 'errorGithubAuth', status: 502 },
   'github-not-found': { i18nKey: 'errorGithubNotFound', status: 502 },
+  'github-token-missing': { i18nKey: 'errorGithubTokenMissing', status: 503 },
   invalid: { i18nKey: 'errorInvalid', status: 400 },
   'lfs-tracked': { i18nKey: 'errorLfsTracked', status: 503 },
   'not-found': { i18nKey: 'errorNotFound', status: 404 },
@@ -97,8 +99,12 @@ export class GitPagesError extends Error {
   }
 }
 
+/**
+ * By name, not `instanceof`: a Next.js build bundles this module once for the API routes and once
+ * for the admin views, and the storage made in one throws errors that the other must recognise.
+ */
 export const isGitPagesError = (error: unknown): error is GitPagesError =>
-  error instanceof GitPagesError
+  error instanceof Error && error.name === 'GitPagesError'
 
 /**
  * The JSON response for `error`: `{ code, message, errors }`, `errors` being the field messages by

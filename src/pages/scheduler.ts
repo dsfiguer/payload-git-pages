@@ -1,7 +1,7 @@
 import { cleanNote, publishMessage } from '../shared/commitMessage.js'
 import { normalizePage, serializeContent } from '../shared/content.js'
 import { type Blocked, type DraftFile, serializeDraft } from '../shared/draftFile.js'
-import { GitPagesError } from '../errors.js'
+import { isGitPagesError } from '../errors.js'
 import { slugOfFile } from '../shared/layout.js'
 import type { FileChange } from '../storage/port.js'
 import type { DocumentKind, SiteDocument, StoredContent } from '../types.js'
@@ -247,7 +247,7 @@ export const publishDue = async (deps: PageDeps, now: Date): Promise<PublishDueR
       done.push({ ...batch, sha: await commitBatch(deps, batch) })
     } catch (error) {
       // A stale write wrote nothing: a page that is live already is another run's to report.
-      const stale = error instanceof GitPagesError && error.code === 'stale'
+      const stale = isGitPagesError(error) && error.code === 'stale'
       // oxlint-disable-next-line no-await-in-loop -- reads what that write left
       if (!stale && (await wentLive(deps, batch))) {
         done.push({ ...batch, sha: null })

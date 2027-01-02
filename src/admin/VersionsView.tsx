@@ -39,6 +39,7 @@ const EMPTY_KEYS: Record<NonNullable<VersionListing['emptyReason']>, GitPagesKey
   'git-unavailable': 'versionsNoGit',
   'no-repository': 'versionsNoRepo',
   'not-committed': 'versionsNotCommitted',
+  'not-connected': 'versionsNotConnected',
   'not-published': 'versionsNotPublished',
 }
 

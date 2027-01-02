@@ -62,6 +62,7 @@ const loadEditorProps = async ({
   return {
     breakpoints: options.preview.breakpoints,
     gitHosted: deps.storage.kind === 'github',
+    githubProblem: deps.githubProblem(),
     initialData: data,
     initialState: await buildPageFormState({ data, pageSlug: page.slug, req }),
     locale,
@@ -125,7 +126,9 @@ const Editor = async ({
         {...editorProps}
         canEdit={canEdit}
         canPublish={canPublish}
-        key={`${page.slug}:${locale ?? ''}`}
+        // Once GitHub answers again the form starts over: a save must not put the server's old copy
+        // over newer content.
+        key={`${page.slug}:${locale ?? ''}:${editorProps.githubProblem ? 'server-copy' : ''}`}
       />
     </>
   )

@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PageState } from '../pages/queries.js'
 import { shownOrder, shownSections } from '../shared/order.js'
 import type { FocusTarget } from '../shared/previewProtocol.js'
+import type { GitHubProblem } from '../storage/readable.js'
 import type { GitPagesKey } from '../translations.js'
 import type { DocumentContent, PreviewBreakpoint, SiteDocument } from '../types.js'
 import {
@@ -54,6 +55,8 @@ export type PageEditorProps = {
   draftUrl: null | string
   /** Saves go to GitHub, so a save is live once the host rebuilds. */
   gitHosted: boolean
+  /** Why GitHub cannot be used: the editor then shows the server's copy, read-only; null when it can. */
+  githubProblem: GitHubProblem | null
   /** This locale's values (no fallback): the form's data. */
   initialData: DocumentContent
   initialState: FormState
@@ -93,7 +96,7 @@ const readOnlyReasonOf = ({ canEdit, canPublish, state }: PageEditorProps): GitP
 
 /** Payload's form over this page's group in the schema collection; paths are content paths. */
 export function PageEditor(props: PageEditorProps): React.JSX.Element {
-  const { initialData, initialState, page } = props
+  const { githubProblem, initialData, initialState, page } = props
   const serverErrors = useServerErrors()
   const requestFormState = useFormStateRequest(page.slug, serverErrors)
   const onChange = useCallback(
@@ -112,7 +115,7 @@ export function PageEditor(props: PageEditorProps): React.JSX.Element {
       <Form
         el="div"
         initialState={formInitialState}
-        isInitializing={readOnlyReason !== null}
+        isInitializing={readOnlyReason !== null || githubProblem !== null}
         onChange={[onChange]}
       >
         <EditorBody {...props} readOnlyReason={readOnlyReason} serverErrors={serverErrors} />
@@ -126,6 +129,7 @@ function EditorBody({
   canPublish,
   draftUrl,
   gitHosted,
+  githubProblem,
   initialState,
   locale,
   mediaPublicPath,
@@ -139,7 +143,7 @@ function EditorBody({
   state,
 }: PageEditorProps & { readOnlyReason: GitPagesKey | null; serverErrors: ServerErrors }) {
   const t = useT()
-  const readOnly = readOnlyReason !== null
+  const readOnly = readOnlyReason !== null || githubProblem !== null
   const [tab, setTab] = useState<EditorTab>('content')
   const [view, setView] = useState<'edit' | 'versions'>('edit')
   const [showPreview, setShowPreview] = useState(true)
@@ -337,6 +341,7 @@ function EditorBody({
       <EditorBanners
         busy={busy}
         canPublish={canPublish}
+        githubProblem={githubProblem}
         onCancelRestore={() =>
           modified || uploading ? openModal(CANCEL_RESTORE_MODAL) : cancelRestore()
         }
@@ -353,6 +358,7 @@ function EditorBody({
         canStartPublish={
           editable && !(readOnly || busy || (unchanged && !state.draftSha) || !canPublish)
         }
+        githubOff={githubProblem !== null}
         onPublish={actions.openDialog}
         onSaveDraft={() => void actions.saveDraft()}
         onTogglePreview={() => setShowPreview((shown) => !shown)}

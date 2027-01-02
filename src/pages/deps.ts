@@ -7,7 +7,9 @@ import type { Runtime } from '../runtime.js'
 import { createLayout, type Layout } from '../shared/layout.js'
 import { localeCodes } from '../shared/locales.js'
 import { asObject, isObject, kindOf } from '../shared/objects.js'
+import { createLocalStorage } from '../storage/local.js'
 import type { StoragePort } from '../storage/port.js'
+import { createReadableStorage, type GitHubProblem } from '../storage/readable.js'
 import type { Author, DocumentKind, Localization, SiteDocument, UserRef } from '../types.js'
 import { loadUser } from './users.js'
 
@@ -27,6 +29,11 @@ export type PageDeps = {
   }) => Promise<void>
   clock: () => Date
   engine: FieldEngine
+  /**
+   * Why what was read so far is the server's copy and not GitHub's; null while GitHub answers, on
+   * local storage and without `reading`.
+   */
+  githubProblem: () => GitHubProblem | null
   layout: Layout
   localization: Localization
   /** The stored user `ref` names, or null when there is none to validate as; see `loadUser`. */
@@ -74,18 +81,55 @@ export const previewSlugOf = (document: SiteDocument): string =>
 export type PageDepsRequests = {
   /** The request the action runs in, which `hooks.afterPublish` receives; without it the hook does not run. */
   hookRequest?: PayloadRequest
+  /** Nothing will be saved, so without a usable GitHub token the server's copy may be read instead. */
+  reading?: boolean
   /** Supplies the language and user for validation. */
   validationRequest?: Pick<PayloadRequest, 'i18n' | 'user'>
 }
 
+/** The last GitHub problem logged per runtime: every view meets it again, the log needs it once. */
+const loggedProblems = new WeakMap<Runtime, string>()
+
+const logGitHubProblem = (runtime: Runtime, payload: Payload, error: unknown): void => {
+  const { cause, message } = error instanceof Error ? error : new Error(String(error))
+  const problem = `${message} ${String(cause)}`
+  if (loggedProblems.get(runtime) === problem) {
+    return
+  }
+  loggedProblems.set(runtime, problem)
+  payload.logger.warn({
+    err: cause ?? error,
+    msg: `[@dsfiguer/payload-git-pages] ${message} Until then the admin is view-only and shows the content files on this server.`,
+  })
+}
+
 /** The storage for one request; `forRequest` exists on GitHub storage only. */
-const storageOf = (storage: StoragePort): StoragePort =>
-  storage.kind === 'github' ? (storage.forRequest?.() ?? storage) : storage
+const storageOf = (
+  runtime: Runtime,
+  payload: Payload,
+  reading: boolean,
+): Pick<PageDeps, 'githubProblem' | 'storage'> => {
+  const { options, storage } = runtime
+  if (storage.kind !== 'github') {
+    return { githubProblem: () => null, storage }
+  }
+  const github = storage.forRequest?.() ?? storage
+  if (!reading) {
+    return { githubProblem: () => null, storage: github }
+  }
+  const readable = createReadableStorage({
+    github,
+    onProblem: (error) => logGitHubProblem(runtime, payload, error),
+    repo: options.github?.repo ?? '',
+    serverCopy: createLocalStorage({ rootDir: options.rootDir }),
+  })
+  return { githubProblem: readable.problem, storage: readable.storage }
+}
 
 export const createPageDeps = (
   runtime: Runtime,
   payload: Payload,
-  { hookRequest, validationRequest }: PageDepsRequests = {},
+  { hookRequest, reading = false, validationRequest }: PageDepsRequests = {},
 ): PageDeps => ({
   afterPublish: async ({ kind, sha, slug }) => {
     const { afterPublish } = runtime.options.hooks
@@ -147,7 +191,7 @@ export const createPageDeps = (
     ? { i18n: validationRequest.i18n, user: validationRequest.user }
     : undefined,
   sharp: payload.config.sharp ?? null,
-  storage: storageOf(runtime.storage),
+  ...storageOf(runtime, payload, reading),
 })
 
 /** Who performs an action: `name` goes into the draft file, `author` into the commit. */

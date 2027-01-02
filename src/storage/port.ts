@@ -31,8 +31,11 @@ export type CommitInput = {
   quiet?: boolean
 }
 
-/** Why there is no history to read: git cannot be used, or the site is in no repository. */
-export type HistoryProblem = 'git-unavailable' | 'no-repository'
+/**
+ * Why there is no history to read: git cannot be used, the site is in no repository, or GitHub has
+ * no usable token and the server's copy has no history of its own.
+ */
+export type HistoryProblem = 'git-unavailable' | 'no-repository' | 'not-connected'
 
 /**
  * Where page files and images live. Paths are relative to the site root and come from
